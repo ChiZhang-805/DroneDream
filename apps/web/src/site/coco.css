@@ -6,3 +6,15 @@
 
 .dd-site[data-page="coco"]{--site-header-foreground:#30283a;--site-nav-foreground:#6d6473;--site-nav-foreground-strong:#30283a;--site-nav-outline:#d8cdc5;--site-nav-hover:#f0e8e0;--site-nav-active-background:#8d4312;--site-nav-active-foreground:#fff;--site-menu-surface:#fffaf4;--site-menu-muted:#6d6473;--site-menu-divider:#e3dcd8}
 .dd-site[data-page="coco"] .site-header{background:#fffaf4ef;backdrop-filter:blur(18px)}
+
+@media(max-width:600px){
+  .dd-site[data-page="coco"] .site-auth-backdrop{padding:16px}
+  .dd-site[data-page="coco"] .site-auth-dialog{max-height:calc(100svh - 32px);padding:22px 20px}
+  .dd-site[data-page="coco"] .site-auth-dialog>*{min-width:0}
+  .dd-site[data-page="coco"] .site-auth-header{flex-wrap:wrap;gap:12px}
+  .dd-site[data-page="coco"] .site-auth-brand{height:34px;max-width:100%}
+  .dd-site[data-page="coco"] .site-auth-brand .brand-lockup{max-width:100%}
+  .dd-site[data-page="coco"] .site-auth-header-actions{width:100%;justify-content:flex-end}
+  .dd-site[data-page="coco"] .site-auth-dialog h2{white-space:normal}
+  .dd-site[data-page="coco"] .site-auth-recovery-options button{min-width:0}
+}
