@@ -7,12 +7,15 @@ source lives in `apps/web/src/site`; the generated release is
 
 ## CoCo companion
 
-`/coco/` is the CoCo iPhone product, account-help and privacy entry. It shares
-DroneDream's existing account/recovery dialogs and links back to the desktop
-product; it does not create another authentication service. CoCo remains a
-private TestFlight app with no public invitation or download button. Its native
-Profile links to this website; GitHub appears only as the explicit source-code
-resource. Native app previews and verification continue to use the iOS build.
+The website navigation has a small CoCo mascot image. It opens a compact account,
+help and privacy panel over the existing website, not a separate marketing page.
+`/coco/` is a compatibility entry for the iPhone App; `#account` opens the existing
+DroneDream recovery dialog and `#privacy` opens the concise data panel. No new
+authentication service or public TestFlight invitation is created.
+
+Visual checks use realistic phone viewports (430 × 932 and 375 × 667), with all
+images loaded before capturing. Full-page screenshots are labelled separately
+from single-screen previews. Native App verification uses the iOS build.
 
 ## Public website topology
 

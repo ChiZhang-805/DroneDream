@@ -53,7 +53,8 @@ import { authorizationIdFromLocation } from "./oauthConsentPolicy";
 import { OrganizationPage } from "./OrganizationPage";
 import { PricingPage } from "./PricingPage";
 import { ProductPage } from "./ProductPage";
-import { CocoPage } from "./CocoPage";
+import { CocoEntry } from "./CocoEntry";
+import cocoImage from "./assets/coco.png";
 import {
   fallbackEditionAvailability,
   isEditionAvailabilityDocument,
@@ -586,6 +587,9 @@ export function SiteApp() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [policyOpen, setPolicyOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [cocoOpen, setCocoOpen] = useState(() => window.location.pathname.replace(/\/+$/u, "") === "/coco" && window.location.hash !== "#account");
+  const [cocoContext, setCocoContext] = useState(() => window.location.pathname.startsWith("/coco"));
+  const closeCoco = useCallback(() => setCocoOpen(false), []);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("sign-in");
   const [authEmail, setAuthEmail] = useState("");
@@ -621,7 +625,7 @@ export function SiteApp() {
   const path = window.location.pathname.replace(/\/+$/u, "") || "/";
   const classicMode = path === "/classic" || path.startsWith("/classic/");
   const routePath = classicMode ? path.slice("/classic".length) || "/" : path;
-  const sitePage = routePath === "/coco" ? "coco" : routePath === "/manual"
+  const sitePage = routePath === "/manual"
     ? "manual"
     : routePath === "/product"
       ? "product"
@@ -698,7 +702,7 @@ export function SiteApp() {
     return () => { active = false; };
   }, [accountId]);
 
-  const pageMetadata = sitePage === "coco" ? { title: "CoCo · DroneDream", description: "Meet CoCo, your iPhone companion. Account help, privacy and support." } : sitePage === "privacy"
+  const pageMetadata = sitePage === "privacy"
     ? {
         title: "DroneDream Privacy Policy",
         description: "How DroneDream accesses, uses, stores, and shares account and service information.",
@@ -940,6 +944,10 @@ export function SiteApp() {
     setAccountMenuOpen(false);
     setAuthOpen(true);
   }, []);
+
+  useEffect(() => {
+    if (routePath === "/coco" && window.location.hash === "#account") openAccount("recovery-choice");
+  }, [openAccount, routePath]);
 
   const localizedAuthError = useCallback((reason: unknown): string => {
     const message = reason instanceof Error ? reason.message : "";
@@ -1272,7 +1280,7 @@ export function SiteApp() {
     ["Community", experienceHref("/community/")],
     ...(sitePage === "cli" ? [["CLI", experienceHref("/cli/")] as const] : []),
   ] as const;
-  const currentNavigationTarget = sitePage === "coco" ? "/coco/" : sitePage === "home"
+  const currentNavigationTarget = sitePage === "home"
     ? experienceHref("/")
     : sitePage === "product"
       ? experienceHref("/product/")
@@ -1305,6 +1313,7 @@ export function SiteApp() {
       className="dd-site"
       data-locale={locale}
       data-page={sitePage}
+      data-coco={cocoContext || undefined}
       data-experience={classicMode ? "classic" : "modern"}
     >
       <a className="site-skip-link" href="#main-content">{copy.skip}</a>
@@ -1322,9 +1331,14 @@ export function SiteApp() {
               key={target}
               href={target}
               aria-current={target === currentNavigationTarget ? "page" : undefined}
-              onClick={closeMenu}
+              aria-label={label === "CoCo" ? "CoCo" : undefined}
+              title={label === "CoCo" ? "CoCo" : undefined}
+              onClick={(event) => {
+                closeMenu();
+                if (label === "CoCo") { event.preventDefault(); setCocoContext(true); setCocoOpen(true); }
+              }}
             >
-              {label}
+              {label === "CoCo" ? <img className="coco-nav-image" src={cocoImage} alt="" /> : label}
             </a>
           ))}
         </nav>
@@ -1441,9 +1455,7 @@ export function SiteApp() {
       </header>
 
       <main id="main-content">
-        {sitePage === "coco" ? (
-          <CocoPage onAccount={() => openAccount("sign-in")} onRecovery={() => openAccount("recovery-choice")} />
-        ) : sitePage === "manual" ? (
+        {sitePage === "manual" ? (
           <ManualPage locale={locale} />
         ) : sitePage === "cli" ? (
           <CliPage release={release} />
@@ -1510,7 +1522,7 @@ export function SiteApp() {
         )}
       </main>
 
-      {sitePage === "home" || sitePage === "coco" || sitePage === "privacy" || sitePage === "terms" ? (
+      {sitePage === "home" || sitePage === "privacy" || sitePage === "terms" ? (
         <footer className="site-footer">
           <div className="site-shell">
             <a className="site-footer-brand" href="/" aria-label="DroneDream home">
@@ -1518,13 +1530,16 @@ export function SiteApp() {
             </a>
             <p>{copy.footerLine}</p>
             <nav className="site-footer-policy-links" aria-label="Legal documents">
-              <a href="/coco/">CoCo</a>
               <a href="/privacy/">Privacy Policy</a>
               <a href="/terms/">Terms of Service</a>
             </nav>
           </div>
         </footer>
       ) : null}
+
+      {cocoOpen ? <CocoEntry onClose={closeCoco}
+        onAccount={() => { setCocoOpen(false); openAccount("sign-in"); }}
+        onRecovery={() => { setCocoOpen(false); openAccount("recovery-choice"); }} /> : null}
 
       {policyOpen ? (
         <Suspense

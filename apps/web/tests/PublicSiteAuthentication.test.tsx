@@ -124,17 +124,28 @@ describe("public website account authentication", () => {
     ].forEach((mock) => mock.mockClear());
   });
 
-  it("opens CoCo account help through the shared account and recovery dialogs", async () => {
+  it("opens the compact CoCo image entry and shared account help", async () => {
     window.history.replaceState(null, "", "/coco/");
     render(<I18nProvider><SiteApp /></I18nProvider>);
-    expect(screen.getByRole("heading", { name: /A little companion/ })).toBeInTheDocument();
+    const panel = screen.getByRole("dialog", { name: "CoCo" });
+    expect(screen.queryByRole("heading", { name: /A little companion/ })).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Privacy & data" }));
     expect(screen.getByRole("link", { name: "Full privacy policy" })).toHaveAttribute("href", "/privacy/");
-    fireEvent.click(screen.getByRole("button", { name: "Manage account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to CoCo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Your account" }));
     const signIn = await screen.findByRole("dialog", { name: "Sign in" });
     expect(within(signIn).getByLabelText("Email address")).toBeInTheDocument();
     fireEvent.click(within(signIn).getByRole("button", { name: "Close account dialog" }));
-    fireEvent.click(screen.getByRole("button", { name: "Sign-in help & recovery" }));
+    fireEvent.click(screen.getByRole("link", { name: "CoCo", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign-in help", exact: true }));
     expect(await screen.findByRole("dialog", { name: "Recover account" })).toBeInTheDocument();
+  });
+
+  it("opens App help links directly in shared recovery", async () => {
+    window.history.replaceState(null, "", "/coco/#account");
+    render(<I18nProvider><SiteApp /></I18nProvider>);
+    expect(await screen.findByRole("dialog", { name: "Recover account" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "CoCo" })).not.toBeInTheDocument();
   });
 
   it("starts Google, GitHub, and Slack sign-in from circular provider buttons", async () => {
