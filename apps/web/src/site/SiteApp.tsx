@@ -587,6 +587,7 @@ export function SiteApp() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [policyOpen, setPolicyOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [cocoSection, setCocoSection] = useState(window.location.hash);
   const [cocoOpen, setCocoOpen] = useState(() => window.location.pathname.replace(/\/+$/u, "") === "/coco" && window.location.hash !== "#account");
   const [cocoContext, setCocoContext] = useState(() => window.location.pathname.startsWith("/coco"));
   const closeCoco = useCallback(() => setCocoOpen(false), []);
@@ -946,7 +947,15 @@ export function SiteApp() {
   }, []);
 
   useEffect(() => {
-    if (routePath === "/coco" && window.location.hash === "#account") openAccount("recovery-choice");
+    const followCoCoLink = () => {
+      if (routePath !== "/coco") return;
+      setCocoSection(window.location.hash);
+      if (window.location.hash === "#account") { setCocoOpen(false); openAccount("recovery-choice"); }
+      else if (window.location.hash === "#privacy") { setAuthOpen(false); setCocoOpen(true); }
+    };
+    followCoCoLink();
+    window.addEventListener("hashchange", followCoCoLink);
+    return () => window.removeEventListener("hashchange", followCoCoLink);
   }, [openAccount, routePath]);
 
   const localizedAuthError = useCallback((reason: unknown): string => {
@@ -1335,7 +1344,7 @@ export function SiteApp() {
               title={label === "CoCo" ? "CoCo" : undefined}
               onClick={(event) => {
                 closeMenu();
-                if (label === "CoCo") { event.preventDefault(); setCocoContext(true); setCocoOpen(true); }
+                if (label === "CoCo") { event.preventDefault(); setCocoContext(true); setCocoSection(""); setCocoOpen(true); }
               }}
             >
               {label === "CoCo" ? <img className="coco-nav-image" src={cocoImage} alt="" /> : label}
@@ -1537,7 +1546,7 @@ export function SiteApp() {
         </footer>
       ) : null}
 
-      {cocoOpen ? <CocoEntry onClose={closeCoco}
+      {cocoOpen ? <CocoEntry key={cocoSection} initialPrivacy={cocoSection === "#privacy"} onClose={closeCoco}
         onAccount={() => { setCocoOpen(false); openAccount("sign-in"); }}
         onRecovery={() => { setCocoOpen(false); openAccount("recovery-choice"); }} /> : null}
 

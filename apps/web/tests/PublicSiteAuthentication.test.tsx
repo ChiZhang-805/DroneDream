@@ -148,6 +148,23 @@ describe("public website account authentication", () => {
     expect(screen.queryByRole("dialog", { name: "CoCo" })).not.toBeInTheDocument();
   });
 
+  it("follows CoCo help links without requiring a page reload", async () => {
+    window.history.replaceState(null, "", "/coco/");
+    render(<I18nProvider><SiteApp /></I18nProvider>);
+    expect(screen.getByRole("dialog", { name: "CoCo" })).toBeInTheDocument();
+    act(() => {
+      window.history.replaceState(null, "", "/coco/#account");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(await screen.findByRole("dialog", { name: "Recover account" })).toBeInTheDocument();
+    act(() => {
+      window.history.replaceState(null, "", "/coco/#privacy");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(await screen.findByRole("dialog", { name: "Privacy & data" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Recover account" })).not.toBeInTheDocument();
+  });
+
   it("starts Google, GitHub, and Slack sign-in from circular provider buttons", async () => {
     authMock.state.googleEnabled = true;
     authMock.state.githubEnabled = true;

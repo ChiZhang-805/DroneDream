@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import robot from "./assets/coco.png";
 import "./coco.css";
 
-type Props = { onAccount: () => void; onRecovery: () => void; onClose: () => void };
+type Props = { onAccount: () => void; onRecovery: () => void; onClose: () => void; initialPrivacy: boolean };
 
-export function CocoEntry({ onAccount, onRecovery, onClose }: Props) {
-  const [privacy, setPrivacy] = useState(window.location.hash === "#privacy");
+export function CocoEntry({ onAccount, onRecovery, onClose, initialPrivacy }: Props) {
+  const [privacy, setPrivacy] = useState(initialPrivacy);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
