@@ -53,6 +53,7 @@ import { authorizationIdFromLocation } from "./oauthConsentPolicy";
 import { OrganizationPage } from "./OrganizationPage";
 import { PricingPage } from "./PricingPage";
 import { ProductPage } from "./ProductPage";
+import { CocoPage } from "./CocoPage";
 import {
   fallbackEditionAvailability,
   isEditionAvailabilityDocument,
@@ -83,6 +84,7 @@ const content = {
     navLabel: "Primary navigation",
     nav: [
       ["Product", "/product/"],
+      ["CoCo", "/coco/"],
       ["Pricing", "/pricing/"],
       ["Manual", "/manual/"],
       ["Community", "/community/"],
@@ -304,6 +306,7 @@ const content = {
     navLabel: "主导航",
     nav: [
       ["产品", "/product/"],
+      ["CoCo", "/coco/"],
       ["价格", "/pricing/"],
       ["说明书", "/manual/"],
       ["社区", "/community/"],
@@ -618,7 +621,7 @@ export function SiteApp() {
   const path = window.location.pathname.replace(/\/+$/u, "") || "/";
   const classicMode = path === "/classic" || path.startsWith("/classic/");
   const routePath = classicMode ? path.slice("/classic".length) || "/" : path;
-  const sitePage = routePath === "/manual"
+  const sitePage = routePath === "/coco" ? "coco" : routePath === "/manual"
     ? "manual"
     : routePath === "/product"
       ? "product"
@@ -695,7 +698,7 @@ export function SiteApp() {
     return () => { active = false; };
   }, [accountId]);
 
-  const pageMetadata = sitePage === "privacy"
+  const pageMetadata = sitePage === "coco" ? { title: "CoCo · DroneDream", description: "Meet CoCo, your iPhone companion. Account help, privacy and support." } : sitePage === "privacy"
     ? {
         title: "DroneDream Privacy Policy",
         description: "How DroneDream accesses, uses, stores, and shares account and service information.",
@@ -1263,12 +1266,13 @@ export function SiteApp() {
   const headerNavigation = [
     ["Home", experienceHref("/")],
     ["Products", experienceHref("/product/")],
+    ["CoCo", "/coco/"],
     ["Pricing", experienceHref("/pricing/")],
     ["Manual", experienceHref("/manual/")],
     ["Community", experienceHref("/community/")],
     ...(sitePage === "cli" ? [["CLI", experienceHref("/cli/")] as const] : []),
   ] as const;
-  const currentNavigationTarget = sitePage === "home"
+  const currentNavigationTarget = sitePage === "coco" ? "/coco/" : sitePage === "home"
     ? experienceHref("/")
     : sitePage === "product"
       ? experienceHref("/product/")
@@ -1437,7 +1441,9 @@ export function SiteApp() {
       </header>
 
       <main id="main-content">
-        {sitePage === "manual" ? (
+        {sitePage === "coco" ? (
+          <CocoPage onAccount={() => openAccount("sign-in")} onRecovery={() => openAccount("recovery-choice")} />
+        ) : sitePage === "manual" ? (
           <ManualPage locale={locale} />
         ) : sitePage === "cli" ? (
           <CliPage release={release} />
@@ -1504,7 +1510,7 @@ export function SiteApp() {
         )}
       </main>
 
-      {sitePage === "home" || sitePage === "privacy" || sitePage === "terms" ? (
+      {sitePage === "home" || sitePage === "coco" || sitePage === "privacy" || sitePage === "terms" ? (
         <footer className="site-footer">
           <div className="site-shell">
             <a className="site-footer-brand" href="/" aria-label="DroneDream home">
@@ -1512,6 +1518,7 @@ export function SiteApp() {
             </a>
             <p>{copy.footerLine}</p>
             <nav className="site-footer-policy-links" aria-label="Legal documents">
+              <a href="/coco/">CoCo</a>
               <a href="/privacy/">Privacy Policy</a>
               <a href="/terms/">Terms of Service</a>
             </nav>

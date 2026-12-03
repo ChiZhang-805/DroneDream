@@ -124,6 +124,19 @@ describe("public website account authentication", () => {
     ].forEach((mock) => mock.mockClear());
   });
 
+  it("opens CoCo account help through the shared account and recovery dialogs", async () => {
+    window.history.replaceState(null, "", "/coco/");
+    render(<I18nProvider><SiteApp /></I18nProvider>);
+    expect(screen.getByRole("heading", { name: /A little companion/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Full privacy policy" })).toHaveAttribute("href", "/privacy/");
+    fireEvent.click(screen.getByRole("button", { name: "Manage account" }));
+    const signIn = await screen.findByRole("dialog", { name: "Sign in" });
+    expect(within(signIn).getByLabelText("Email address")).toBeInTheDocument();
+    fireEvent.click(within(signIn).getByRole("button", { name: "Close account dialog" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign-in help & recovery" }));
+    expect(await screen.findByRole("dialog", { name: "Recover account" })).toBeInTheDocument();
+  });
+
   it("starts Google, GitHub, and Slack sign-in from circular provider buttons", async () => {
     authMock.state.googleEnabled = true;
     authMock.state.githubEnabled = true;

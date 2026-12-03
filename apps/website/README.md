@@ -5,6 +5,15 @@ the independent DroneDream product and download website. The React and Three.js
 source lives in `apps/web/src/site`; the generated release is
 `apps/web/site-dist`.
 
+## CoCo companion
+
+`/coco/` is the CoCo iPhone product, account-help and privacy entry. It shares
+DroneDream's existing account/recovery dialogs and links back to the desktop
+product; it does not create another authentication service. CoCo remains a
+private TestFlight app with no public invitation or download button. Its native
+Profile links to this website; GitHub appears only as the explicit source-code
+resource. Native app previews and verification continue to use the iOS build.
+
 ## Public website topology
 
 - GitHub Pages is the global entry point until the project domain has working
