@@ -44,7 +44,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           [[ "$RELEASE_TAG" =~ ^runtime-v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
-          echo "RELEASE_OUTPUT=$RUNNER_TEMP/runtime-releases/$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "RELEASE_OUTPUT=$(dirname "$GITHUB_WORKSPACE")/runtime-releases/$RELEASE_TAG" >> "$GITHUB_ENV"
 
       - name: Preserve signed package before checkout
         if: ${{ inputs.resume_signed }}
@@ -255,11 +255,14 @@ jobs:
           fi
           draft_target=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)
           [[ "$draft_target" == "$source_commit" ]] || { echo "draft source differs from signed package" >&2; exit 2; }
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id")
+          [[ "$release_id" =~ ^[0-9]+$ ]]
           for asset in "$output"/*; do
             name=$(basename "$asset")
             digest="sha256:$(sha256sum "$asset" | cut -d ' ' -f 1)"
-            remote=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
-              --jq ".assets[] | select(.name == \"$name\") | .digest")
+            remote=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100" \
+              --jq ".[] | select(.name == \"$name\") | .digest")
             if [[ -n "$remote" ]]; then
               [[ "$remote" == "$digest" ]] || { echo "existing draft asset differs: $name" >&2; exit 2; }
               echo "Verified uploaded asset: $name"
