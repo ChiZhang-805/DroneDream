@@ -2,7 +2,7 @@ import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { ExperienceTrackPreview } from "../features/experiment/ExperienceTrackPreview";
+import { ExperienceTrackPreview } from "../features/experiment/TrackPreview";
 import {
   FIXED_SCENARIO_TEMPLATES,
   type FixedScenarioId,

@@ -18,7 +18,7 @@ import {
 } from "../features/autonomy/agentCore";
 import {
   categoryLabel, harnessCategoryColors, puzzlePath, type PuzzleConnector,
-} from "../features/autonomy/harnessVisualLayout";
+} from "../features/autonomy/harnessLayout";
 import { useI18n } from "../i18n/I18nProvider";
 import "./AutonomyPlugins.css";
 

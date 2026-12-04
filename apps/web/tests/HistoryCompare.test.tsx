@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { History } from "../src/pages/History";
 import { apiClient } from "../src/api/client";
-import { fetchAllHistoryJobs } from "../src/features/history/fetchAllHistoryJobs";
+import { fetchAllHistoryJobs } from "../src/features/history/historyJobs";
 import { I18nProvider } from "../src/i18n/I18nProvider";
 
 function renderPage(locale: "en" | "zh-CN" = "en") {

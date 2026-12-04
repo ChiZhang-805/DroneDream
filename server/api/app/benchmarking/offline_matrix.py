@@ -23,8 +23,8 @@ from app.benchmarking.contracts import (
     BenchmarkProposalV1,
     canonical_sha256,
 )
-from app.benchmarking.llm_arm_contracts import BenchmarkLLMTurnRequestV1
-from app.benchmarking.llm_fixture_runtime import (
+from app.benchmarking.llm_contracts import BenchmarkLLMTurnRequestV1
+from app.benchmarking.llm_fixtures import (
     BenchmarkLLMFixtureExecutionError,
     execute_offline_llm_arm,
 )

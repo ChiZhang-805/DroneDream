@@ -735,22 +735,22 @@ class HarnessOutputEnvelope(_StrictModel):
 
 _CANONICAL_SCHEMA_MODELS: Final[tuple[tuple[str, str, type[_StrictModel]], ...]] = (
     (
-        "managed-plugin-manifest.v1.schema.json",
+        "plugin",
         "urn:dronedream:schema:model-harness:managed-plugin-manifest:v1",
         ManagedPluginManifest,
     ),
     (
-        "control-plane-receipt.v1.schema.json",
+        "receipt",
         "urn:dronedream:schema:model-harness:control-plane-receipt:v1",
         HarnessControlPlaneReceipt,
     ),
     (
-        "harness-input.v1.schema.json",
+        "input",
         "urn:dronedream:schema:model-harness:input:v1",
         HarnessInputEnvelope,
     ),
     (
-        "harness-output.v1.schema.json",
+        "output",
         "urn:dronedream:schema:model-harness:output:v1",
         HarnessOutputEnvelope,
     ),
@@ -761,12 +761,16 @@ def canonical_contract_json_schemas() -> dict[str, dict[str, object]]:
     """Generate the public schemas bound exactly to the runtime Pydantic models."""
 
     schemas: dict[str, dict[str, object]] = {}
-    for filename, schema_id, model in _CANONICAL_SCHEMA_MODELS:
+    for name, schema_id, model in _CANONICAL_SCHEMA_MODELS:
         schema = dict(model.model_json_schema(mode="validation"))
         schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
         schema["$id"] = schema_id
-        schemas[filename] = schema
-    return schemas
+        schemas[name] = schema
+    return {"schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "urn:dronedream:schema:model-harness:bundle",
+        "$defs": schemas,
+    }}
 
 
 def harness_input_sha256(input_envelope: HarnessInputEnvelope) -> str:

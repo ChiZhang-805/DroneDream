@@ -32,39 +32,39 @@ DEFAULT_EDITION_PROFILE = "unified-sim-lab"
 FIELD_EDITION_PROFILE = "field-lightweight"
 SIM_EDITION_PROFILE = "sim-only"
 AUTONOMY_EDITION_PROFILE = "autonomy-full"
-SIM_PROFILE_PATH = "release/desktop/config/engine-pack-profiles/sim-only.v1.json"
+SIM_PROFILE_PATH = "release/desktop/config/engine-pack-profiles/sim.json"
 EDITION_PROFILES = {
     DEFAULT_EDITION_PROFILE,
     FIELD_EDITION_PROFILE,
     SIM_EDITION_PROFILE,
     AUTONOMY_EDITION_PROFILE,
 }
-RUNTIME_CONTRACT_REGISTRY_PATH = "release/desktop/config/runtime-contract-registry.v1.json"
+RUNTIME_CONTRACT_REGISTRY_PATH = "release/desktop/config/runtime.json"
 RUNTIME_DISTRIBUTION_BASE_PATHS = (
     "LICENSE",
     "runtime/installer/THIRD_PARTY_NOTICES.md",
     RUNTIME_CONTRACT_REGISTRY_PATH,
-    "release/desktop/config/capabilities/core-capabilities.v1.json",
-    "release/desktop/config/editions/autonomy.v1.json",
-    "release/desktop/config/editions/field.v1.json",
-    "release/desktop/config/editions/lab.v1.json",
-    "release/desktop/config/editions/sim.v1.json",
-    "release/desktop/config/safety/edition-execution-gate.v1.json",
-    "release/desktop/config/upstream-sources.v1.json",
-    "release/desktop/config/vehicle-packs/amovlab-mfp450-pixhawk6c.v1.json",
-    "release/desktop/config/vehicle-packs/amovlab-p450-px4.v1.json",
-    "release/desktop/config/vehicle-packs/bitcraze-crazyflie-2-1-plus.v1.json",
-    "release/desktop/config/vehicle-packs/holybro-qav250-pixhawk6c-mini.v1.json",
-    "release/desktop/config/vehicle-packs/holybro-s500-v2-pixhawk6c.v1.json",
-    "release/desktop/config/vehicle-packs/holybro-x500-v2-pixhawk6.v1.json",
-    "release/desktop/config/vehicle-packs/holybro-x650-pixhawk6.v1.json",
-    "release/desktop/config/vehicle-packs/px4-gazebo-x500-reference.v1.json",
-    "release/desktop/config/vehicle-packs/registry.v1.json",
+    "release/desktop/config/capabilities/core.json",
+    "release/desktop/config/editions/autonomy.json",
+    "release/desktop/config/editions/field.json",
+    "release/desktop/config/editions/lab.json",
+    "release/desktop/config/editions/sim.json",
+    "release/desktop/config/safety/execution.json",
+    "release/desktop/config/upstream.json",
+    "release/desktop/config/vehicle-packs/mfp450.json",
+    "release/desktop/config/vehicle-packs/p450.json",
+    "release/desktop/config/vehicle-packs/crazyflie.json",
+    "release/desktop/config/vehicle-packs/qav250.json",
+    "release/desktop/config/vehicle-packs/s500.json",
+    "release/desktop/config/vehicle-packs/x500.json",
+    "release/desktop/config/vehicle-packs/x650.json",
+    "release/desktop/config/vehicle-packs/x500-sim.json",
+    "release/desktop/config/vehicle-packs/registry.json",
 )
 UNIFIED_DESKTOP_CONTRACT_PATHS = (
-    "release/desktop/config/updates/edition-browser-auth.v1.json",
-    "release/desktop/config/updates/edition-coexistence.v1.json",
-    "release/desktop/config/updates/edition-runtime-update-families.v1.json",
+    "release/desktop/config/updates/auth.json",
+    "release/desktop/config/updates/coexistence.json",
+    "release/desktop/config/updates/families.json",
 )
 SOURCE_BASE_PATHS = (
     "server/api/app",
@@ -90,22 +90,22 @@ SIM_PROFILE_MANIFEST_KEYS = {
 }
 SIM_FORBIDDEN_PAYLOAD_PATHS = {
     "server/api/app/distribution_safety.py",
-    "release/desktop/config/editions/field.v1.json",
-    "release/desktop/config/editions/lab.v1.json",
-    "release/desktop/config/runtime-contract-registry.sim-only.v1.json",
-    "release/desktop/config/safety/edition-execution-gate.v1.json",
-    "release/desktop/config/schemas/edition-execution-authorization.schema.json",
-    "release/desktop/config/schemas/edition-execution-gate-policy.schema.json",
-    "release/desktop/config/schemas/vehicle-pack-registry.schema.json",
-    "release/desktop/scripts/edition_safety_contract.py",
-    "release/desktop/config/vehicle-packs/amovlab-mfp450-pixhawk6c.v1.json",
-    "release/desktop/config/vehicle-packs/amovlab-p450-px4.v1.json",
-    "release/desktop/config/vehicle-packs/bitcraze-crazyflie-2-1-plus.v1.json",
-    "release/desktop/config/vehicle-packs/holybro-qav250-pixhawk6c-mini.v1.json",
-    "release/desktop/config/vehicle-packs/holybro-s500-v2-pixhawk6c.v1.json",
-    "release/desktop/config/vehicle-packs/holybro-x500-v2-pixhawk6.v1.json",
-    "release/desktop/config/vehicle-packs/holybro-x650-pixhawk6.v1.json",
-    "release/desktop/config/vehicle-packs/registry.sim-only.v1.json",
+    "release/desktop/config/editions/field.json",
+    "release/desktop/config/editions/lab.json",
+    "release/desktop/config/runtime-sim.json",
+    "release/desktop/config/safety/execution.json",
+    "release/desktop/config/schemas/authorization.schema.json",
+    "release/desktop/config/schemas/execution.schema.json",
+    "release/desktop/config/schemas/vehicles.schema.json",
+    "release/desktop/scripts/edition_safety.py",
+    "release/desktop/config/vehicle-packs/mfp450.json",
+    "release/desktop/config/vehicle-packs/p450.json",
+    "release/desktop/config/vehicle-packs/crazyflie.json",
+    "release/desktop/config/vehicle-packs/qav250.json",
+    "release/desktop/config/vehicle-packs/s500.json",
+    "release/desktop/config/vehicle-packs/x500.json",
+    "release/desktop/config/vehicle-packs/x650.json",
+    "release/desktop/config/vehicle-packs/registry-sim.json",
 }
 
 
@@ -125,7 +125,7 @@ def _load_module(path: Path, name: str) -> ModuleType:
 
 def _load_profile_contract(repository_root: Path) -> ModuleType:
     return _load_module(
-        repository_root / "release/desktop/scripts/engine_pack_profile_contract.py",
+        repository_root / "release/desktop/scripts/engine_profile.py",
         "dronedream_engine_pack_profile_contract",
     )
 
@@ -163,25 +163,27 @@ def _sim_profile(repository_root: Path) -> tuple[ModuleType, dict[str, Any]]:
     try:
         upstream = distribution_contract.validate_upstream_source_inventory(
             _load_json(
-                repository_root / "release/desktop/config/upstream-sources.v1.json",
+                repository_root / "release/desktop/config/upstream.json",
                 "upstream source inventory",
             )
         )
-        capability_path = repository_root / "release/desktop/config/capabilities/core-capabilities.v1.json"
+        capability_path = repository_root / "release/desktop/config/capabilities/core.json"
         capability = distribution_contract.validate_capability_policy(
             _load_json(capability_path, "capability policy")
         )
-        pack_path = repository_root / "release/desktop/config/vehicle-packs/px4-gazebo-x500-reference.v1.json"
+        pack_path = repository_root / "release/desktop/config/vehicle-packs/x500-sim.json"
         pack_relative = pack_path.relative_to(repository_root).as_posix()
         pack = distribution_contract.validate_vehicle_pack_manifest(
             _load_json(pack_path, "X500 Vehicle Pack"),
             upstream_inventory=upstream,
             capability_policy_sha256=sha256_file(capability_path),
         )
-        source_registry_path = repository_root / "release/desktop/config/vehicle-packs/registry.v1.json"
+        source_registry_path = (
+            repository_root / "release/desktop/config/vehicle-packs/registry.json"
+        )
         distribution_contract.validate_vehicle_pack_registry(
             _load_json(
-                repository_root / "release/desktop/config/vehicle-packs/registry.sim-only.v1.json",
+                repository_root / "release/desktop/config/vehicle-packs/registry-sim.json",
                 "Sim-only Vehicle Pack registry",
             ),
             vehicle_packs_by_path={pack_relative: pack},
@@ -194,7 +196,7 @@ def _sim_profile(repository_root: Path) -> tuple[ModuleType, dict[str, Any]]:
         )
         distribution_contract.validate_edition_manifest(
             _load_json(
-                repository_root / "release/desktop/config/editions/sim.v1.json",
+                repository_root / "release/desktop/config/editions/sim.json",
                 "Sim edition",
             ),
             policy=capability,
@@ -749,7 +751,7 @@ def validate_manifest(manifest: Any) -> dict[str, Any]:
         if path_set & SIM_FORBIDDEN_PAYLOAD_PATHS:
             raise EnginePackError("Sim-only Engine Pack contains a forbidden payload")
         if {path for path in path_set if path.startswith("release/desktop/config/editions/")} != {
-            "release/desktop/config/editions/sim.v1.json"
+            "release/desktop/config/editions/sim.json"
         }:
             raise EnginePackError("Sim-only Engine Pack edition inventory drifted")
         if {
@@ -757,8 +759,8 @@ def validate_manifest(manifest: Any) -> dict[str, Any]:
             for path in path_set
             if path.startswith("release/desktop/config/vehicle-packs/") and path.endswith(".json")
         } != {
-            "release/desktop/config/vehicle-packs/px4-gazebo-x500-reference.v1.json",
-            "release/desktop/config/vehicle-packs/registry.v1.json",
+            "release/desktop/config/vehicle-packs/x500-sim.json",
+            "release/desktop/config/vehicle-packs/registry.json",
         }:
             raise EnginePackError("Sim-only Engine Pack Vehicle Pack inventory drifted")
         profile_record = next(

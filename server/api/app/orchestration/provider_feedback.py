@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from app import models, schemas
-from app.optimization.candidate_evidence_ledger import (
+from app.optimization.candidate_evidence import (
     candidate_evidence_chain_matches_current,
     candidate_evidence_receipt_required,
 )

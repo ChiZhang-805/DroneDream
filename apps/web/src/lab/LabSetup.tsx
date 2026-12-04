@@ -21,9 +21,9 @@ import {
   parseLabEvidencePreview,
   MAX_LAB_EVIDENCE_BYTES,
 } from "./evidencePreview";
-import { useEvidenceImport } from "./useEvidenceImport";
-import { LabCalibrationWorkspace } from "./LabCalibrationWorkspace";
-import vehiclePackAdapterJson from "./vehicle-pack-adapter.v1.json";
+import { useEvidenceImport } from "./useEvidence";
+import { LabCalibrationWorkspace } from "./Calibration";
+import vehiclePackAdapterJson from "./vehicle.json";
 import "./lab.css";
 
 type Workspace = "simulation" | "hardware";

@@ -1,9 +1,9 @@
-import { getAuthAccessToken } from "../auth/authTokenStore";
+import { getAuthAccessToken } from "../auth/tokenStore";
 import {
   FetchDeadlineError,
   FetchResponseSizeError,
   fetchWithDeadline,
-} from "../../api/fetchWithDeadline";
+} from "../../api/fetchDeadline";
 import type { SoftwareEditionId } from "../licensing/softwareLicense";
 
 export type AdminRange = "7d" | "30d" | "90d";

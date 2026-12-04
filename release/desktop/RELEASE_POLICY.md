@@ -13,7 +13,7 @@ Git commit count is the update build number.
   `five-edition-v<version>-build-<buildNumber>`.
 - Exactly twenty immutable build assets: installer, updater signature, SHA-256
   checksum, and build receipt for each of Universal, SIM, LAB, FIELD, and
-  AUTONOMY.
+  AGENT.
 - Five permanent updater-channel releases:
   `desktop-<edition>-channel`.
 - Each updater-channel release contains exactly one `latest-<edition>.json` file.
@@ -96,7 +96,7 @@ verify its public downloads and all five updater manifests. Then run the command
 below to finish retention cleanup. Draft builds never count as rollback releases.
 
 ```powershell
-& apps/desktop/scripts/publish-five-edition-release.ps1 `
+& apps/desktop/scripts/publish-release.ps1 `
   -HandoffRoot "Q:\DroneDream-Workspace\Build\codex-builds\core-five-msvc" `
   -PruneObsoleteReleases `
   -Confirm:$false

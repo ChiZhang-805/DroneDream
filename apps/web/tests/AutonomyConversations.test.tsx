@@ -1,26 +1,30 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Link, Outlet, RouterProvider, createMemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AutonomyConversationSidebar } from "../src/components/AutonomyConversationSidebar";
+import { AutonomyConversationSidebar } from "../src/components/MissionSidebar";
 import { acquireAutonomyPlanning } from "../src/features/autonomy/conversationActivity";
+import { saveAutonomyAssetLibrary } from "../src/features/autonomy/assetLibrary";
 import { autonomyConversationPath, deleteAutonomyConversation, listAutonomyConversations, loadAutonomyConversation, newAutonomyConversation, preserveLegacyAutonomyConversation, saveAutonomyConversation, setAutonomyConversationPinned } from "../src/features/autonomy/conversationStore";
 import { defaultAutonomyWorkspace, saveAutonomyWorkspace } from "../src/features/autonomy/workspaceStore";
-import { storeAutonomyHandoff } from "../src/features/experiment/assistantTaskRouter";
+import { storeAutonomyHandoff } from "../src/features/experiment/assistantRouter";
 import { registerExperimentWorkspace, updateExperimentWorkspace } from "../src/features/experiment/workspaceRegistry";
 import { I18nProvider } from "../src/i18n/I18nProvider";
-import { AutonomyLive, AutonomyMaps, AutonomyOverview, AutonomyPlatform } from "../src/pages/AutonomyPlatform";
+import { AgentCoreLiveMission, AutonomyLive, AutonomyMaps, AutonomyOverview, AutonomyPlatform } from "../src/pages/AutonomyPlatform";
 
-const mocks = vi.hoisted(() => ({ plan: vi.fn(), reconcile: vi.fn(), bindCatalog: vi.fn(), boundThread: vi.fn(), runtime: vi.fn(), setup: vi.fn(), execute: vi.fn(), sources: vi.fn(), frame: vi.fn(), telemetry: vi.fn(), voiceStart: vi.fn(), voiceStop: vi.fn(), owner: null as null | { id: string } }));
+const mocks = vi.hoisted(() => ({ plan: vi.fn(), reconcile: vi.fn(), bindCatalog: vi.fn(), boundThread: vi.fn(), runtime: vi.fn(), evidence: vi.fn(), setup: vi.fn(), execute: vi.fn(), sources: vi.fn(), frame: vi.fn(), telemetry: vi.fn(), voiceStart: vi.fn(), voiceStop: vi.fn(), owner: null as null | { id: string } }));
+const bootstrap = vi.hoisted(() => vi.fn());
 vi.mock("../src/features/auth/AuthContext", () => ({ useOptionalAuth: () => ({ account: mocks.owner }) }));
-vi.mock("../src/theme/EditionThemeProvider", () => ({ useEditionTheme: () => ({ id: "autonomy" }) }));
-vi.mock("../src/features/settings/ModelAccessContext", () => ({ useModelAccess: () => ({
+vi.mock("../src/theme/ThemeProvider", () => ({ useEditionTheme: () => ({ id: "autonomy" }) }));
+vi.mock("../src/features/settings/AccessContext", async (original) => ({
+  ...await original<typeof import("../src/features/settings/AccessContext")>(),
+  useModelAccess: () => ({
   settings: { accessMode: "platform", managedProvider: "kimi", managedModel: "kimi-test" },
   profiles: [], selectAccessMode: vi.fn(), selectManagedModel: vi.fn(), selectProfile: vi.fn(),
 }) }));
-vi.mock("../src/components/AssistantModelPicker", () => ({ AssistantModelPicker: () => <span>Test model picker</span> }));
-vi.mock("../src/features/experiment/useVoiceInput", () => ({ useVoiceInput: () => ({ state: "idle", supported: true, start: mocks.voiceStart, stop: mocks.voiceStop, cancel: vi.fn() }) }));
-vi.mock("../src/features/settings/cloudModelAccess", async (original) => ({
-  ...await original<typeof import("../src/features/settings/cloudModelAccess")>(),
+vi.mock("../src/components/ModelPicker", () => ({ AssistantModelPicker: () => <span>Test model picker</span> }));
+vi.mock("../src/features/experiment/useVoice", () => ({ useVoiceInput: () => ({ state: "idle", supported: true, start: mocks.voiceStart, stop: mocks.voiceStop, cancel: vi.fn() }) }));
+vi.mock("../src/features/settings/cloudAccess", async (original) => ({
+  ...await original<typeof import("../src/features/settings/cloudAccess")>(),
   DEFAULT_MANAGED_MODEL_CATALOG: [{ provider: "kimi", model: "kimi-test", available: true }],
   completeManagedModelCatalog: () => [{ provider: "kimi", model: "kimi-test", available: true }],
   managedModelAvailableForAssistant: () => true,
@@ -29,8 +33,11 @@ vi.mock("../src/features/settings/cloudModelAccess", async (original) => ({
 vi.mock("../src/features/autonomy/agentCore", async (original) => ({
   ...await original<typeof import("../src/features/autonomy/agentCore")>(),
   getAgentCoreStatus: async () => ({ available: true }),
-  getAgentCoreBootstrap: async () => ({ plugins: [] }),
+  getAgentCoreBootstrap: bootstrap,
+  listAgentCoreAssetSourceAdapters: async () => [],
+  listAgentCoreAssetImportJobs: async () => [],
   getAgentCoreRuntimeStatus: mocks.runtime,
+  getAgentCoreExecutionEvidence: mocks.evidence,
   startAgentCoreRuntimeSetup: mocks.setup,
   getAgentCoreLiveSources: mocks.sources,
   getAgentCoreLiveFrame: mocks.frame,
@@ -47,13 +54,13 @@ vi.mock("../src/features/autonomy/agentCore", async (original) => ({
     obstacles: [[-1, -1, 0, 1, 1, 0.2]],
   }),
 }));
-vi.mock("../src/features/autonomy/agentCorePlanning", async (original) => ({
-  ...await original<typeof import("../src/features/autonomy/agentCorePlanning")>(),
+vi.mock("../src/features/autonomy/corePlanning", async (original) => ({
+  ...await original<typeof import("../src/features/autonomy/corePlanning")>(),
   getBoundAgentCoreThread: mocks.boundThread,
   executeBoundAgentCoreMission: mocks.execute,
 }));
-vi.mock("../src/features/autonomy/assetPairBinding", async (original) => ({
-  ...await original<typeof import("../src/features/autonomy/assetPairBinding")>(),
+vi.mock("../src/features/autonomy/pairBinding", async (original) => ({
+  ...await original<typeof import("../src/features/autonomy/pairBinding")>(),
   bindCatalogAssetPair: mocks.bindCatalog,
   reconcileAgentCoreWorkspace: mocks.reconcile,
 }));
@@ -113,11 +120,13 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   mocks.owner = null;
+  bootstrap.mockReset().mockResolvedValue({ plugins: [], asset_versions: [], asset_qualification_jobs: [] });
   mocks.plan.mockReset().mockResolvedValue({ compiledPlan: null, planningBrief: "你指的是哪个取件处？", planningRunId: "test-plan" });
   mocks.reconcile.mockReset().mockImplementation(async (workspace) => workspace);
   mocks.bindCatalog.mockReset().mockImplementation(async (workspace) => workspace);
   mocks.boundThread.mockReset().mockResolvedValue({ thread_id: "core-test", state: "awaiting_confirmation", messages: [] });
   mocks.runtime.mockReset().mockResolvedValue({ runtime_available: true, resources_ready: true, provisioned: true, issue: null });
+  mocks.evidence.mockReset().mockResolvedValue({ result: null });
   mocks.setup.mockReset().mockResolvedValue({ schema_version: "dronedream.autonomy.runtime-setup.v1", operation_id: "setup-test", phase: "queued", progress: 0, active: true, error: null, failed_phase: null, started_at: "now", updated_at: "now" });
   mocks.execute.mockReset().mockResolvedValue({ state: "executing", execution_id: "execution-test" });
   mocks.sources.mockReset().mockResolvedValue({ sources: [] });
@@ -128,6 +137,70 @@ beforeEach(() => {
 });
 
 describe("autonomy conversation persistence", () => {
+  it.each([true, false])("keeps goal confirmation separate from execution success (Chinese=%s)", async (chinese) => {
+    const workspace = defaultAutonomyWorkspace();
+    workspace.mission.conversationId = "outcome-test";
+    mocks.boundThread.mockResolvedValue({ thread_id: "core-test", state: "failed", messages: [{
+      message_id: "outcome-message", role: "assistant", kind: "error",
+      content: chinese ? "English source message" : "中文来源消息",
+      metadata: { issue: "TASK_GOAL_UNCONFIRMED" }, created_at: new Date().toISOString(),
+    }] });
+    mocks.evidence.mockResolvedValue({ result: {
+      status: "failed", contract_id: "mission-test", workflow_evidence_chain_head: "a".repeat(64),
+      workflow_result_sha256: "b".repeat(64),
+      mission_outcome: { execution_requirements_met: true, goal_status: "unconfirmed", model_review: "rejected" },
+      observation_input_summary: { capture_action_count: 1, supplied_capture_count: 1, image_count: 1,
+        issue_codes: ["INFLIGHT_OBSERVATION_UNCONFIRMED"] },
+      completion_assessment: { accepted: false, issue_codes: ["OBSERVATION_GOAL_UNCONFIRMED"], observations: [{
+        step_id: "observe-hall", record_sha256: "c".repeat(64), image_sha256: "d".repeat(64),
+        status: "uncertain", findings: "A building facade is visible.",
+        limitations: "The entrance sign is obscured.",
+      }] },
+      gates: { landing_confirmed: true }, measurements: {
+        pose_sample_count: 12, ros_observation_rows: 12, minimum_goal_distance_m: 0.1, landing_state: "ON_GROUND",
+      }, runtime_interruption_count: 0, plugin_hook_receipt_count: 0,
+    } });
+    const router = createMemoryRouter([{ path: "/", element: <AgentCoreLiveMission
+      chinese={chinese} workspace={workspace} planningModel={workspace.mission.planningModel} accountId={null}
+    /> }]);
+    render(<I18nProvider><RouterProvider router={router} /></I18nProvider>);
+    expect(await screen.findByRole("heading", { name: chinese ? "目标未确认" : "Goal unconfirmed" })).toBeVisible();
+    expect(screen.getByText(chinese ? "画面审阅" : "Image review")).toBeVisible();
+    expect(screen.getByText(chinese ? "飞行中的观察未能确认目标；已保留画面和判断记录。"
+      : "The in-flight observation could not confirm the target. Images and review records were retained.")).toBeVisible();
+    expect(screen.getByText(chinese ? "仍不确定" : "Uncertain")).toBeVisible();
+    expect(screen.getByText("A building facade is visible.")).toBeVisible();
+    expect(screen.getByText("The entrance sign is obscured.", { exact: false })).toBeVisible();
+    expect(screen.getByText(chinese
+      ? "飞行执行已通过核验，但任务目标尚未确认。请查看任务记录中的评审结果。"
+      : "Flight execution passed verification, but the task goal remains unconfirmed. Review the assessment in the task record.")).toBeVisible();
+  });
+
+  it.each([true, false])("explains unavailable image review without inventing findings (Chinese=%s)", async (chinese) => {
+    const workspace = defaultAutonomyWorkspace();
+    workspace.mission.conversationId = "visual-unavailable";
+    mocks.boundThread.mockResolvedValue({ thread_id: "visual-unavailable", state: "failed", messages: [] });
+    mocks.evidence.mockResolvedValue({ result: {
+      status: "failed", contract_id: "mission-test", workflow_evidence_chain_head: "a".repeat(64),
+      workflow_result_sha256: "b".repeat(64),
+      completion_assessment: { accepted: false, issue_codes: [], observations: [] },
+      mission_outcome: { execution_requirements_met: true, goal_status: "unconfirmed", model_review: "unavailable" },
+      observation_input_summary: { capture_action_count: 1, supplied_capture_count: 0, image_count: 0,
+        issue_codes: ["COMPLETION_MODEL_IMAGE_INPUT_UNAVAILABLE"] },
+      gates: { landing_confirmed: true }, measurements: {
+        pose_sample_count: 12, ros_observation_rows: 12, minimum_goal_distance_m: null, landing_state: "ON_GROUND",
+      }, runtime_interruption_count: 0, plugin_hook_receipt_count: 0,
+    } });
+    const router = createMemoryRouter([{ path: "/", element: <AgentCoreLiveMission
+      chinese={chinese} workspace={workspace} planningModel={workspace.mission.planningModel} accountId={null}
+    /> }]);
+    render(<I18nProvider><RouterProvider router={router} /></I18nProvider>);
+    expect(await screen.findByText(chinese
+      ? "当前模型未声明图像输入能力，拍摄画面尚未完成审阅。"
+      : "The selected model does not declare image input support. Captured images have not been reviewed.")).toBeVisible();
+    expect(screen.queryByText("A building facade is visible.")).not.toBeInTheDocument();
+  });
+
   it("restores the Chatbot prompt without submitting or replacing the mission assets", async () => {
     storeAutonomyHandoff("Bring me a coffee.");
     renderWorkspace("/autonomy?from=tuning-chat");
@@ -181,6 +254,48 @@ describe("autonomy conversation persistence", () => {
     const corridor = await within(dialog).findByRole("img", { name: "Interactive 3D view of Kumpula Campus" });
     expect(corridor).toBeVisible();
     expect(screen.getByRole("region", { name: "Map repository" })).not.toContainElement(corridor);
+  });
+
+  it("paginates built-in, bound and imported maps together in groups of six", async () => {
+    const customMap = { ...defaultAutonomyWorkspace().mapPack, id: "custom-campus", name: "Custom Campus", agentCoreAssetId: "custom-campus", compilerSceneId: null };
+    saveAutonomyAssetLibrary("local", "autonomy", {
+      schemaVersion: 2, aircraft: [], maps: [customMap],
+      externalAssets: [1, 2, 3].map(i => ({
+        schemaVersion: 1, kind: "map", id: `test-campus-${i}`, name: `Test Campus ${i}`,
+        sourceApplication: "Gazebo", sourceFormat: "ddpkg", version: "0.1.0",
+        maturity: "visual_only", contentSha256: "a".repeat(64), qualificationId: null,
+        importedAt: "2026-11-14T00:00:00Z",
+      })),
+    });
+    renderWorkspace("/autonomy/maps");
+    const cards = within(await screen.findByRole("region", { name: "Map repository" }));
+    expect(cards.getAllByRole("article")).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(cards.getAllByRole("article")).toHaveLength(4);
+    expect(cards.getByText("Custom Campus")).toBeVisible();
+    expect(cards.getAllByRole("article")[3]).toHaveTextContent("Test Campus 3");
+    fireEvent.doubleClick(cards.getByRole("button", { name: "Test Campus 3" }));
+    const details = within(await screen.findByRole("dialog", { name: "Test Campus 3" }));
+    expect(details.getByText("Visualization only")).toBeVisible();
+    fireEvent.click(details.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(cards.getByText("Kumpula Campus")).toBeVisible();
+  });
+
+  it("shows the latest imported lighting revision once after loading the map repository", async () => {
+    const versions = ["Daylight campus", "Original campus"].map((name, i) => ({
+      asset_id: "test-campus", content_sha256: (i ? "a" : "b").repeat(64),
+      kind: "map", maturity: "visual_only", asset_ir: { name },
+      imported_at: i ? "2026-11-14T00:00:00Z" : "2026-11-15T00:00:00Z",
+    }));
+    bootstrap.mockResolvedValue({ plugins: [], asset_versions: versions, asset_qualification_jobs: [] });
+    renderWorkspace("/autonomy/maps");
+    fireEvent.click(await screen.findByRole("button", { name: "Next page" }));
+    const cards = within(screen.getByRole("region", { name: "Map repository" }));
+    expect(cards.getAllByRole("article")).toHaveLength(1);
+    expect(cards.getByRole("button", { name: "Daylight campus" })).toBeVisible();
+    expect(cards.queryByText("Original campus")).toBeNull();
   });
 
   it("uses the interface language for the built-in map repository name", async () => {

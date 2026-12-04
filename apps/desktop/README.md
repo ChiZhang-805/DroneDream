@@ -122,7 +122,7 @@ The validated report path is shown in the error dialog and lives under
 `X:\DroneDream\Downloads\diagnostics`; it therefore survives rollback and
 ordinary desktop uninstall together with the resumable download cache. Reports
 are capped at 512 KiB each, ten files, and 5 MiB total, with credential-like
-lines redacted. See `../../docs/development/14-runtime-release.md` for the complete ownership
+lines redacted. See `../../docs/development/runtime-release.md` for the complete ownership
 and retention contract.
 
 The desktop installer and installer-driven runtime workflow consume the
@@ -279,7 +279,7 @@ installer asset, so the application can update without mixing products or
 rewriting historical binaries. Public installer names are
 `DroneDream-<Edition>-<version>.exe`; raw Tauri bundle names remain internal to
 the build. See `../../docs/release/code-signing.md`,
-`../../release/desktop/config/updates/edition-runtime-update-families.v1.json`, and
+`../../release/desktop/config/updates/families.json`, and
 `../../docs/release/signpath.md` for the contracts.
 
 For this 16 GB development machine, keep `CARGO_BUILD_JOBS=4` and never compile

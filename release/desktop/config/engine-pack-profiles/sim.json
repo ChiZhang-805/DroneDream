@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "kind": "dronedream-engine-pack-profile",
+  "profileId": "sim-only",
+  "profileVersion": "1.0.0",
+  "includesLargeSimulator": true,
+  "hardwarePayloadAllowed": false,
+  "allowedEditionIds": [
+    "sim"
+  ],
+  "allowedVehiclePackIds": [
+    "px4-gazebo-x500-reference"
+  ],
+  "sourceRoots": [
+    "server/api/alembic",
+    "server/api/alembic.ini",
+    "server/api/app",
+    "server/api/pyproject.toml",
+    "server/worker/drone_dream_worker",
+    "server/worker/pyproject.toml",
+    "tools/simulators"
+  ],
+  "excludedSourcePaths": [
+    "server/api/app/distribution_safety.py"
+  ],
+  "directPayloadPaths": [
+    "LICENSE",
+    "release/desktop/config/capabilities/core.json",
+    "release/desktop/config/editions/sim.json",
+    "release/desktop/config/engine-pack-profiles/sim.json",
+    "release/desktop/config/schemas/capabilities.schema.json",
+    "release/desktop/config/schemas/edition.schema.json",
+    "release/desktop/config/schemas/engine.schema.json",
+    "release/desktop/config/schemas/sources.schema.json",
+    "release/desktop/config/schemas/vehicle-profile.schema.json",
+    "release/desktop/config/schemas/vehicle.schema.json",
+    "release/desktop/config/upstream.json",
+    "release/desktop/config/vehicle-packs/x500-sim.json",
+    "release/desktop/scripts/distribution_contract.py",
+    "release/desktop/scripts/engine_profile.py",
+    "runtime/installer/THIRD_PARTY_NOTICES.md"
+  ],
+  "sourceMappings": [
+    {
+      "payloadPath": "release/desktop/config/runtime.json",
+      "sourcePath": "release/desktop/config/runtime-sim.json",
+      "sourceSha256": "947850bf965215f68f0f4f9059a7c5383fbb766bf40a2e99643591362ed46d79"
+    },
+    {
+      "payloadPath": "release/desktop/config/vehicle-packs/registry.json",
+      "sourcePath": "release/desktop/config/vehicle-packs/registry-sim.json",
+      "sourceSha256": "dcd5a23e945b439a9898424c768e05a99688922de030f916f98c1036128b4353"
+    }
+  ],
+  "forbiddenPayloadPaths": [
+    "release/desktop/config/editions/field.json",
+    "release/desktop/config/editions/lab.json",
+    "release/desktop/config/runtime-sim.json",
+    "release/desktop/config/safety/execution.json",
+    "release/desktop/config/schemas/authorization.schema.json",
+    "release/desktop/config/schemas/execution.schema.json",
+    "release/desktop/config/schemas/vehicles.schema.json",
+    "release/desktop/config/vehicle-packs/crazyflie.json",
+    "release/desktop/config/vehicle-packs/mfp450.json",
+    "release/desktop/config/vehicle-packs/p450.json",
+    "release/desktop/config/vehicle-packs/qav250.json",
+    "release/desktop/config/vehicle-packs/registry-sim.json",
+    "release/desktop/config/vehicle-packs/s500.json",
+    "release/desktop/config/vehicle-packs/x500.json",
+    "release/desktop/config/vehicle-packs/x650.json",
+    "release/desktop/scripts/edition_safety.py",
+    "server/api/app/distribution_safety.py"
+  ],
+  "forbiddenPayloadPrefixes": [
+    "release/desktop/tests"
+  ]
+}

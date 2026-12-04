@@ -1,8 +1,7 @@
 import type { BrandEditionId } from "../../brand/edition-brand.generated";
-import { apiClient } from "../../api/client";
 import { orchestrateAssistantTurn } from "../experiment/assistantOrchestration";
 import { activeAssistantTenantContext } from "../experiment/workspaceRegistry";
-import type { ManagedModelCatalogEntry } from "../settings/cloudModelAccess";
+import type { ManagedModelCatalogEntry } from "../settings/cloudAccess";
 import {
   autonomyAircraftRadiusM,
   isAutonomyAircraftAssetQualified,
@@ -34,7 +33,7 @@ import type {
 import {
   inspectAgentCoreAssetBindings,
   planWithAgentCore,
-} from "./agentCorePlanning";
+} from "./corePlanning";
 import { AgentCoreRequestError, type AgentCoreMissionPrepareSummary } from "./agentCore";
 import { taskUsesChinese } from "./missionPresentation";
 import type { AutonomyClarification } from "./workspaceStore";
@@ -356,8 +355,8 @@ export async function planAutonomyMission(
 
   // AGENT owns a hash-bound local planning and execution authority. Imported
   // assets qualified by that Core must never be reconstructed from the public
-  // shell's bundled School Map/My Drone defaults. Try the Core first and, when
-  // present, return its PreparedMission projection without a second compiler.
+  // shell's bundled School Map/My Drone defaults. Installed editions return
+  // the Core projection; only public demos reach the preview branch below.
   if (requiresAgentCoreRuntime(input.edition, input.publicDemo)) {
     try {
       const coreSummary = await planWithAgentCore({
@@ -448,64 +447,6 @@ export async function planAutonomyMission(
     }
   }
 
-  if (!input.publicDemo) {
-    try {
-      const workflow = await apiClient.compileTaskWorkflow({
-        request_id: `autonomy:${input.conversationId}:${input.turnId}`,
-        conversation_id: input.conversationId,
-        edition: input.edition,
-        requested_task_type: "mission_autonomy",
-        message: input.instruction,
-        locale: input.chinese ? "zh-CN" : "en",
-        conversation_summary: input.workspace.mission.planningBrief.slice(0, 4_000),
-        context: [
-          {
-            key: "autonomy.harness",
-            value: JSON.stringify(autonomyModelContext(harnessRequest, harnessInspection)).slice(0, 4_000),
-            source: "asset_receipt",
-          },
-          {
-            key: "planning.model",
-            value: `${input.selectedModel.accessMode}:${input.selectedModel.provider}:${input.selectedModel.model}`,
-            source: "workspace",
-          },
-          {
-            key: "autonomy.request_purpose",
-            value: input.requestPurpose,
-            source: "workspace",
-          },
-          ...(input.runtimeContext ? [{
-            key: "autonomy.runtime_interruption",
-            value: JSON.stringify(input.runtimeContext).slice(0, 4_000),
-            source: "workspace" as const,
-          }] : []),
-        ],
-        requested_tool_ids: [],
-      });
-      planningRunId = workflow.contract_id;
-      if (workflow.status === "blocked") {
-        harnessInspection = {
-          ...harnessInspection,
-          status: "blocked",
-          planning_ready: false,
-          blockers: [...new Set([...harnessInspection.blockers, ...workflow.blockers])],
-        };
-        planningBrief = autonomyAssetBlockerMessage(harnessInspection, input.chinese);
-      }
-    } catch {
-      harnessInspection = {
-        ...harnessInspection,
-        status: "blocked",
-        planning_ready: false,
-        blockers: [...new Set([
-          ...harnessInspection.blockers,
-          "The deterministic task workflow could not be compiled.",
-        ])],
-      };
-      planningBrief = autonomyAssetBlockerMessage(harnessInspection, input.chinese);
-    }
-  }
-
   try {
     if (!harnessInspection.planning_ready) {
       throw new Error("The deterministic workflow gate blocked model planning.");
@@ -562,9 +503,8 @@ export async function planAutonomyMission(
         blockers: [...new Set([...harnessInspection.blockers, ...plannerArtifact.blockers])],
       };
     }
-  } catch (reason) {
+  } catch {
     planningBrief = planningBrief || autonomyAssetBlockerMessage(harnessInspection, input.chinese);
-    if (!input.publicDemo) throw reason;
   }
 
   if (!harnessInspection.planning_ready) {
@@ -589,35 +529,17 @@ export async function planAutonomyMission(
       harness_context_sha256: harnessInspection.context_sha256,
       aircraft: harnessRequest.aircraft,
       map_pack: harnessRequest.map_pack,
-      planner_binding: input.publicDemo || !plannerArtifact || !planningRunId || !planningArtifactSha256
-        ? null
-        : {
-            schema_version: "dronedream.autonomy.planner-binding.v1",
-            status: "draft",
-            run_id: planningRunId,
-            provider: input.selectedModel.provider,
-            model: input.selectedModel.model,
-            artifact_sha256: planningArtifactSha256,
-            goal: plannerArtifact.goal,
-            aircraft_id: plannerArtifact.asset_bindings.aircraft_id,
-            aircraft_version: plannerArtifact.asset_bindings.aircraft_version,
-            map_id: plannerArtifact.asset_bindings.map_id,
-            map_version: plannerArtifact.asset_bindings.map_version,
-            context_sha256: plannerArtifact.asset_bindings.context_sha256,
-            task_graph: plannerArtifact.task_graph,
-          },
+      planner_binding: null,
     },
   );
-  const compileResult = input.publicDemo
-    ? createLocalAutonomyPreview(
-        missionIdForScene(compileRequest.scene_id, compileRequest.natural_language),
-        compileRequest,
-      )
-    : await apiClient.compileAutonomyMission(compileRequest);
+  const compileResult = createLocalAutonomyPreview(
+    missionIdForScene(compileRequest.scene_id, compileRequest.natural_language),
+    compileRequest,
+  );
   const compiledPlan = missionPlanSnapshot(
     compileResult,
     input.workspace,
-    input.publicDemo ? "local-preview" : "backend",
+    "local-preview",
     compileRequest.asset_context?.planner_binding ?? null,
   );
   return {

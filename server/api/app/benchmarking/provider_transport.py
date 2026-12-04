@@ -18,16 +18,16 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app import secrets as job_secrets
-from app.benchmarking.llm_durable_runtime import (
+from app.benchmarking.llm_runtime import (
     BenchmarkDurableLLMBlocked,
     BenchmarkProviderTransportResult,
 )
-from app.benchmarking.provider_execution_contract import (
+from app.benchmarking.provider_contract import (
     BenchmarkProviderExecutionConfigV1,
     BenchmarkProviderRequestEnvelope,
 )
 from app.orchestration.events import record_event
-from app.orchestration.provider_request_accounting import ProviderUsage
+from app.orchestration.request_accounting import ProviderUsage
 
 _ClientFactory = Callable[..., Any]
 

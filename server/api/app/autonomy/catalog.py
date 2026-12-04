@@ -6,8 +6,8 @@ import hashlib
 import json
 from typing import Literal, TypedDict
 
+from app.autonomy.campus_map import get_school_map_gazebo_summary
 from app.autonomy.models import RoutePoint, TerrainObject, TerrainScene, Vector3
-from app.autonomy.school_map_artifact import get_school_map_gazebo_summary
 
 
 def _point(

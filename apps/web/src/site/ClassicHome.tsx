@@ -1,6 +1,6 @@
 import { Download, TerminalSquare } from "lucide-react";
 
-import { DroneLaunchScene } from "../components/DroneLaunchScene";
+import { DroneLaunchScene } from "../components/LaunchScene";
 import type { WebsiteRelease } from "./release";
 
 const WEBSITE_DRONE_THEME = Object.freeze({

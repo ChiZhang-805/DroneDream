@@ -47,8 +47,8 @@ user numbers, student eligibility, reputation, or a guaranteed acceptance decisi
    private incubation history, real session exports, and account data remain
    excluded. The release must bind the exact public Core commit it builds.
 2. The author explicitly granted MIT rights to School Map and My Drone on
-   2026-09-16. Core's `docs/default-assets-license.md` and hash-scoped
-   `runtime/default-assets-licenses.json` supply the later grant without changing
+   2026-09-16. Core's `docs/asset-license.md` and hash-scoped
+   `runtime/asset-licenses.json` supply the later grant without changing
    the historical `NOASSERTION` metadata or qualification-bound archive bytes.
    Third-party dependencies, weights, and datasets still need their own verified
    redistribution terms; the grant does not relicense them.
@@ -145,7 +145,7 @@ browser configuration are not SignPath credentials; do not replace them to apply
 The secret is already in GitHub Actions Secrets. Do not resend it in chat or
 commit it to source. An API token and a Tauri updater key serve different purposes.
 
-Run `python apps/desktop/scripts/check-signpath-readiness.py` to inspect configured
+Run `python apps/desktop/scripts/check-signing.py` to inspect configured
 names and repository visibility without reading or printing secret values.
 Configuration presence does not prove acceptance, correct permissions, complete
 public-source licensing, or flight qualification.

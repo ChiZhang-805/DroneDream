@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AutonomyCompileRequest } from "../../types/api";
-import { loadAutonomyAssetLibrary } from "./assetLibraryStore";
+import { loadAutonomyAssetLibrary } from "./assetLibrary";
 import { createLocalAutonomyPreview } from "./missionAutonomy";
 import {
   defaultAutonomyWorkspace,

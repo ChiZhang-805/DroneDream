@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any
 
+from app.autonomy.campus_map import VEHICLE_COLLISION_DIAMETER_M
 from app.autonomy.credentials import (
     fixed_adapter_vehicle_identity_sha256,
 )
@@ -33,15 +34,14 @@ from app.autonomy.models import (
     SimulationExecutionStatus,
     Vector3,
 )
-from app.autonomy.px4_x500_vehicle import (
+from app.autonomy.qualification import VehiclePackQualificationRequest
+from app.autonomy.runtime import AutonomyRuntimeError, RuntimeSessionRegistry, runtime_sessions
+from app.autonomy.service import compile_autonomy_mission, school_mission_profile
+from app.autonomy.x500 import (
     PX4_X500_DRY_MASS_KG,
     PX4_X500_MAXIMUM_THRUST_N,
     TAKEOUT_PAYLOAD_MASS_KG,
 )
-from app.autonomy.qualification import VehiclePackQualificationRequest
-from app.autonomy.runtime import AutonomyRuntimeError, RuntimeSessionRegistry, runtime_sessions
-from app.autonomy.school_map_artifact import VEHICLE_COLLISION_DIAMETER_M
-from app.autonomy.service import compile_autonomy_mission, school_mission_profile
 
 MAX_EXECUTIONS = 32
 MAX_JSON_EVIDENCE_BYTES = 4 * 1024 * 1024
@@ -177,13 +177,13 @@ def _read_json(path: Path, *, maximum_bytes: int = MAX_JSON_EVIDENCE_BYTES) -> d
 
 def _runner_path() -> Path:
     installed_candidates = (
-        Path("/opt/dronedream/engine/current/tools/simulators/school_map_px4_mission.py"),
-        Path("/opt/dronedream/source/tools/simulators/school_map_px4_mission.py"),
+        Path("/opt/dronedream/engine/current/tools/simulators/school_mission.py"),
+        Path("/opt/dronedream/source/tools/simulators/school_mission.py"),
     )
     for candidate in installed_candidates:
         if candidate.is_file():
             return candidate
-    return Path(__file__).resolve().parents[4] / "tools/simulators/school_map_px4_mission.py"
+    return Path(__file__).resolve().parents[4] / "tools/simulators/school_mission.py"
 
 
 def _run_root() -> Path:

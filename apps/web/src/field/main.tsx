@@ -3,8 +3,8 @@ import ReactDOM from "react-dom/client";
 
 import { AuthProvider } from "../features/auth/AuthContext";
 import { AppUpdaterProvider } from "../desktop/updaterContext";
-import { EditionThemeProvider } from "../theme/EditionThemeProvider";
-import { FieldLocaleProvider } from "./FieldLocaleProvider";
+import { EditionThemeProvider } from "../theme/ThemeProvider";
+import { FieldLocaleProvider } from "./LocaleProvider";
 import { FieldRoot } from "./FieldRoot";
 import "../brand/edition-brand.generated.css";
 import "../styles.css";

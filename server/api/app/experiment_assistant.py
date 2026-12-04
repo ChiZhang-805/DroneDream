@@ -19,7 +19,6 @@ from pydantic import ValidationError
 
 from app import schemas
 from app.config import get_settings
-from app.llm_provider_policy import llm_base_url_is_allowed
 from app.model_harness.control_plane import (
     HarnessInputEnvelope,
     HarnessOutputEnvelope,
@@ -30,6 +29,7 @@ from app.model_harness.control_plane import (
 from app.model_harness.domains import OPTIMIZATION_CONTROL_TUNING_DOMAIN
 from app.model_harness.runtime import runtime_handler
 from app.parameters import get_parameter, list_parameters
+from app.provider_policy import llm_base_url_is_allowed
 
 FieldKind = Literal["string", "enum", "number", "integer", "boolean", "seed_list"]
 

@@ -29,11 +29,11 @@ from app.benchmarking.contracts import (
     canonical_json_bytes,
     canonical_sha256,
 )
-from app.benchmarking.llm_arm_contracts import (
+from app.benchmarking.llm_contracts import (
     BENCHMARK_LLM_ARM_POLICIES_SHA256,
     require_llm_arm_policy,
 )
-from app.benchmarking.provider_execution_contract import (
+from app.benchmarking.provider_contract import (
     BENCHMARK_DIRECT_RESERVATION_REASON,
     BENCHMARK_PROVIDER_BASE_URLS,
     BenchmarkProviderExecutionConfigV1,

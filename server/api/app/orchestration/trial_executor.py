@@ -51,7 +51,7 @@ from app.orchestration.attempt_evidence import (
     trial_attempt_claim_matches_current_inputs,
 )
 from app.orchestration.events import record_event
-from app.orchestration.outcome_contract_guard import check_job_outcome_contract
+from app.orchestration.outcome_guard import check_job_outcome_contract
 from app.orchestration.qualification_receipts import (
     record_qualification_trial_receipt,
 )

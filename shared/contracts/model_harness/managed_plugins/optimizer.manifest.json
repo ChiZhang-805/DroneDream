@@ -8,7 +8,7 @@
     "entrypoint": "select_optimizer_tool",
     "module": "app.orchestration.decision_harness",
     "source_path": "server/api/app/orchestration/decision_harness.py",
-    "source_sha256": "276fcf6791788a825368c15dc70d45442cc1d7e21020e47378603756b4d903b8"
+    "source_sha256": "8e23df4fe78d12d485ed7bda1e8cc8ec56bba0daf339f2f0537c9e0d6586feb5"
   },
   "plugin_id": "dronedream.managed.optimizer",
   "schema_version": "dronedream.managed-plugin-manifest.v1",

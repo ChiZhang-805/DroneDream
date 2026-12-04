@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { getAuthAccessToken, setAuthAccessToken } from "../src/features/auth/authTokenStore";
+import { getAuthAccessToken, setAuthAccessToken } from "../src/features/auth/tokenStore";
 
 import {
   AuthProvider,
@@ -11,7 +11,7 @@ import {
 import {
   activateDesktopAuthSession,
   ADOPT_DESKTOP_AUTH_EVENT,
-} from "../src/features/auth/desktopAuthActivation";
+} from "../src/features/auth/desktopActivation";
 
 const authMock = vi.hoisted(() => {
   const state = {

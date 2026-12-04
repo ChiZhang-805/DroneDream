@@ -454,7 +454,7 @@ def test_adaptive_review_uses_bounded_t3_and_t4_without_expansion(
 ) -> None:
     monkeypatch.setenv("DRONEDREAM_SOURCE_COMMIT", "a" * 40)
     from app.orchestration import cognitive_budget, cognitive_review
-    from app.orchestration.harness_budget_planner import HarnessProposalSummary
+    from app.orchestration.budget_planner import HarnessProposalSummary
 
     with Session(cognitive_db.engine) as db:
         job = _create_harness_job(
@@ -548,7 +548,7 @@ def test_adaptive_review_invalid_diagnosis_fails_closed_without_t4(
 ) -> None:
     monkeypatch.setenv("DRONEDREAM_SOURCE_COMMIT", "b" * 40)
     from app.orchestration import cognitive_budget, cognitive_review
-    from app.orchestration.harness_budget_planner import HarnessProposalSummary
+    from app.orchestration.budget_planner import HarnessProposalSummary
 
     with Session(cognitive_db.engine) as db:
         job = _create_harness_job(
@@ -629,7 +629,7 @@ def test_adaptive_review_can_stop_at_three_turns_when_only_diagnosis_is_triggere
 ) -> None:
     monkeypatch.setenv("DRONEDREAM_SOURCE_COMMIT", "c" * 40)
     from app.orchestration import cognitive_budget, cognitive_review
-    from app.orchestration.harness_budget_planner import HarnessProposalSummary
+    from app.orchestration.budget_planner import HarnessProposalSummary
 
     with Session(cognitive_db.engine) as db:
         job = _create_harness_job(
@@ -704,7 +704,7 @@ def test_adaptive_review_can_run_t4_directly_after_t2_for_high_risk_evidence(
 ) -> None:
     monkeypatch.setenv("DRONEDREAM_SOURCE_COMMIT", "d" * 40)
     from app.orchestration import cognitive_budget, cognitive_review
-    from app.orchestration.harness_budget_planner import HarnessProposalSummary
+    from app.orchestration.budget_planner import HarnessProposalSummary
 
     with Session(cognitive_db.engine) as db:
         job = _create_harness_job(

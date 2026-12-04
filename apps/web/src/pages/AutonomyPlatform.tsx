@@ -4,6 +4,7 @@ import {
   Blocks,
   Cable,
   Camera,
+  ChevronLeft,
   ChevronRight,
   CircleUserRound,
   Cpu,
@@ -51,14 +52,14 @@ import {
 import type { BrandEditionId } from "../brand/edition-brand.generated";
 import { apiClient } from "../api/client";
 import { openAppSettings } from "../appSettings";
-import { MapImportDialog } from "../features/autonomy/MapImportDialog";
-import { AircraftImportDialog } from "../features/autonomy/AircraftImportDialog";
-import { AssetInterpretButton } from "../features/autonomy/AssetInterpretButton";
+import { MapImportDialog } from "../features/autonomy/MapImport";
+import { AircraftImportDialog } from "../features/autonomy/AircraftImport";
+import { AssetInterpretButton } from "../features/autonomy/AssetInterpret";
 import { AUTONOMY_CONVERSATIONS_CHANGED, autonomyConversationId, autonomyConversationPath, loadAutonomyConversation, newAutonomyConversation, preserveLegacyAutonomyConversation, saveAutonomyConversation, isAutonomyConversationDeleted, listAutonomyConversations, updateAutonomyConversation } from "../features/autonomy/conversationStore";
 import { acquireAutonomyPlanning, useAutonomyPlanning, useAutonomyProgress, publishAutonomyProgress } from "../features/autonomy/conversationActivity";
 import { PreparationProgress } from "../features/autonomy/PreparationProgress";
-import { InlineMissionMap } from "../features/autonomy/InlineMissionMap";
-import { MissionPlanCard } from "../features/autonomy/MissionPlanCard";
+import { InlineMissionMap } from "../features/autonomy/MissionMap";
+import { MissionPlanCard } from "../features/autonomy/PlanCard";
 import { conversationUsesChinese, taskUsesChinese } from "../features/autonomy/missionPresentation";
 import {
   clarificationBrief,
@@ -67,7 +68,7 @@ import {
   clarificationOtherAnswer,
   presentAutonomyClarification,
 } from "../features/autonomy/clarificationPresentation";
-import { RepositoryAsset3DView, type CatalogBuildingSelection, type CatalogMapMetadata, type CatalogVehicleMetadata } from "../features/autonomy/RepositoryAsset3DView";
+import { RepositoryAsset3DView, type CatalogBuildingSelection, type CatalogMapMetadata, type CatalogVehicleMetadata } from "../features/autonomy/AssetPreview";
 import {
   catalogAssetDefinitions,
   catalogAssetKey,
@@ -75,8 +76,8 @@ import {
   unrepresentedExternalAssets,
   type CatalogAssetKind,
 } from "../features/autonomy/assetPresentation";
-import { bindCatalogAssetPair, bindVerifiedAssetPair, externalAssetReferenceFromVersion, reconcileAgentCoreWorkspace } from "../features/autonomy/assetPairBinding";
-import { AssistantModelPicker } from "../components/AssistantModelPicker";
+import { bindCatalogAssetPair, bindVerifiedAssetPair, externalAssetReferenceFromVersion, reconcileAgentCoreWorkspace } from "../features/autonomy/pairBinding";
+import { AssistantModelPicker } from "../components/ModelPicker";
 import {
   defaultAutonomyWorkspace,
   isAutonomyAircraftAssetQualified,
@@ -94,7 +95,7 @@ import {
   withExternalAutonomyAsset,
   type AutonomyAssetLibrary,
   type AutonomyExternalAssetReference,
-} from "../features/autonomy/assetLibraryStore";
+} from "../features/autonomy/assetLibrary";
 import {
   autonomyMapPackQualified,
   planAutonomyMission,
@@ -151,26 +152,26 @@ import {
   reconcilePairSelection,
   selectedPair,
   type PairCatalogChoice,
-} from "../features/autonomy/assetPairSelection";
+} from "../features/autonomy/pairSelection";
 import {
   executeBoundAgentCoreMission,
   getBoundAgentCoreThread,
   submitRuntimeMessageToBoundAgentCore,
-} from "../features/autonomy/agentCorePlanning";
+} from "../features/autonomy/corePlanning";
 import { useOptionalAuth } from "../features/auth/AuthContext";
 import { publicDemoConsole } from "../features/demo/publicDemo";
-import { consumeAutonomyHandoff, loadAutonomyHandoff } from "../features/experiment/assistantTaskRouter";
-import { useVoiceInput } from "../features/experiment/useVoiceInput";
+import { consumeAutonomyHandoff, loadAutonomyHandoff } from "../features/experiment/assistantRouter";
+import { useVoiceInput } from "../features/experiment/useVoice";
 import { createExperimentWorkspaceId } from "../features/experiment/workspaceRegistry";
 import {
   completeManagedModelCatalog,
   DEFAULT_MANAGED_MODEL_CATALOG,
   getManagedModelCatalog,
   managedModelAvailableForAssistant,
-} from "../features/settings/cloudModelAccess";
-import { useModelAccess } from "../features/settings/ModelAccessContext";
+} from "../features/settings/cloudAccess";
+import { useModelAccess } from "../features/settings/AccessContext";
 import { localeSafeError, useI18n } from "../i18n/I18nProvider";
-import { useEditionTheme } from "../theme/EditionThemeProvider";
+import { useEditionTheme } from "../theme/ThemeProvider";
 import type { AutonomyAssetConnector } from "../types/api";
 
 type WorkspaceContext = {
@@ -396,6 +397,11 @@ function localizedAutonomyError(
 ): string {
   const raw = value instanceof Error ? value.message : String(value ?? "");
   const code = raw.split(":", 1)[0];
+  if (code === "TASK_GOAL_UNCONFIRMED") {
+    return chinese
+      ? "飞行执行已通过核验，但任务目标尚未确认。请查看任务记录中的评审结果。"
+      : "Flight execution passed verification, but the task goal remains unconfirmed. Review the assessment in the task record.";
+  }
   if (
     code === "MODEL_REQUEST_TOO_LARGE"
     || code === "MODEL_CONSENSUS_INSUFFICIENT_RESPONSES"
@@ -590,6 +596,8 @@ export function AutonomyAssetConnectorPanel({
           (version.kind === kind || (kind === "map" && version.kind === "world"))
           && (kind === "map" || ["simulation_ready", "flight_ready", "qualified"].includes(version.maturity))
         ))
+        // Core returns newest first. Registration prepends and replaces the same asset ID.
+        .reverse()
         .forEach((version) => registerExternalAsset(
           version,
           qualificationIdForAssetVersion(version, bootstrap.asset_qualification_jobs),
@@ -889,6 +897,7 @@ export function AutonomyAssetQualificationPanel({ chinese }: { chinese: boolean 
     ))?.job_id || bootstrap.asset_qualification_jobs[0]?.job_id || null);
     bootstrap.asset_versions
       .filter((version) => version.maturity === "qualified")
+      .reverse()
       .forEach((version) => registerExternalAsset(
         version,
         qualificationIdForAssetVersion(version, bootstrap.asset_qualification_jobs),
@@ -2886,16 +2895,34 @@ export function AutonomyMaps() {
     edition,
     removeAsset,
     assetLibrary,
+    selectMap,
     selectCatalogMap,
+    workspace,
   } = useAutonomyWorkspace();
   const [details, setDetails] = useState<RepositoryDetails | null>(null);
   const [selectedRepositoryMapId, setSelectedRepositoryMapId] = useState<string | null>(null);
   const [defaultResources, setDefaultResources] = useState<AgentCoreMapResource[]>([]);
+  const [requestedPage, setRequestedPage] = useState(0);
   const removedMapIds = assetLibrary.removedMapIds ?? [];
   const catalogDefinitions = catalogAssetDefinitions("map").filter((definition) => (
     !removedMapIds.includes(definition.resourceId)
     && !(definition.assetId && removedMapIds.includes(definition.assetId))
   ));
+  const customMaps = assetLibrary.maps.filter(map => !catalogAssetKey("map", map.agentCoreAssetId || map.id, map.name));
+  const externalMaps = unrepresentedExternalAssets("map", [
+    ...catalogDefinitions.map(item => ({ id: item.resourceId, name: item.en })),
+    ...customMaps.map(map => ({ id: map.agentCoreAssetId || map.id, name: map.name })),
+  ], assetLibrary.externalAssets);
+  const mapsPerPage = 6;
+  const importOffset = catalogDefinitions.length + customMaps.length;
+  const totalMaps = importOffset + externalMaps.length;
+  const pageCount = Math.max(1, Math.ceil(totalMaps / mapsPerPage));
+  const page = Math.min(requestedPage, pageCount - 1);
+  const start = page * mapsPerPage;
+  const end = start + mapsPerPage;
+  const visibleCatalog = catalogDefinitions.slice(start, end);
+  const visibleCustom = customMaps.slice(Math.max(0, start - catalogDefinitions.length), Math.max(0, end - catalogDefinitions.length));
+  const visibleImports = externalMaps.slice(Math.max(0, start - importOffset), Math.max(0, end - importOffset));
   const openMapDetails = useCallback((
     mapPack: AutonomyMapPack,
     resource: AgentCoreMapResource | undefined,
@@ -2910,7 +2937,7 @@ export function AutonomyMaps() {
       [chinese ? "分辨率" : "Resolution", `${mapPack.resolutionM} m`],
       [chinese ? "建筑" : "Buildings", String(resource?.analysis.building_count ?? resource?.analysis.model_count ?? "—")],
       [chinese ? "范围" : "Size", `${(resource?.analysis.bounds_m ?? mapPack.boundsM).x} × ${(resource?.analysis.bounds_m ?? mapPack.boundsM).y} × ${(resource?.analysis.bounds_m ?? mapPack.boundsM).z} m`],
-      [chinese ? "来源" : "Source", resource?.analysis.source_page ?? (resource?.source.source_type === "bundled_ddpkg" ? "City of Helsinki open data" : resource?.source.source_type ?? "DroneDream")],
+      [chinese ? "来源" : "Source", resource?.analysis.source_page ?? (resource?.source.source_type === "bundled_ddpkg" ? "City of Helsinki open data" : resource?.source.source_type ?? "—")],
     ],
   }), [chinese]);
 
@@ -2942,6 +2969,11 @@ export function AutonomyMaps() {
       <h1 className="sr-only">{chinese ? "地图" : "Maps"}</h1>
       <div className="autonomy-repository-toolbar">
         <p>{chinese ? "双击卡片查看详情" : "Double-click a card for details"}</p>
+        {pageCount > 1 && <nav className="fixed-scenarios-pagination" aria-label={chinese ? "地图分页" : "Map pages"}>
+          <button type="button" aria-label={chinese ? "上一页" : "Previous page"} disabled={page === 0} onClick={() => setRequestedPage(page - 1)}><ChevronLeft aria-hidden="true" /></button>
+          <span aria-live="polite">{page + 1} / {pageCount}</span>
+          <button type="button" aria-label={chinese ? "下一页" : "Next page"} disabled={page === pageCount - 1} onClick={() => setRequestedPage(page + 1)}><ChevronRight aria-hidden="true" /></button>
+        </nav>}
         <AutonomyAssetConnectorPanel kind="map" chinese={chinese} compact />
       </div>
       <div
@@ -2949,7 +2981,7 @@ export function AutonomyMaps() {
         role="region"
         aria-label={chinese ? "地图仓库" : "Map repository"}
       >
-        {catalogDefinitions.map((definition) => {
+        {visibleCatalog.map((definition) => {
           const mapPack = assetLibrary.maps.find((candidate) => catalogAssetKey(
             "map",
             candidate.agentCoreAssetId?.trim() || candidate.id,
@@ -2985,12 +3017,26 @@ export function AutonomyMaps() {
             <button type="button" className="autonomy-repository-delete" aria-label={chinese ? "删除地图" : "Delete map"} onClick={() => removeAsset("map", mapPack?.agentCoreAssetId || definition.assetId || definition.resourceId)}><Trash2 aria-hidden="true" /></button>
           </article>;
         })}
-        {unrepresentedExternalAssets("map", catalogDefinitions.map((item) => ({ id: item.resourceId, name: item.en })), assetLibrary.externalAssets).map((asset) => {
+        {visibleCustom.map(map => <article key={map.id} data-selected={workspace.mapPack.id === map.id}>
+          <button type="button" className="autonomy-repository-card-surface"
+            onClick={() => selectMap(map.id)} onDoubleClick={() => openMapDetails(map, undefined, map.name)}>
+            <RepositoryAssetPreview kind="map" previewUrl={null} previewKey={null} name={map.name} />
+            <span className="autonomy-repository-copy"><strong>{map.name}</strong></span>
+          </button>
+          <button type="button" className="autonomy-repository-delete" aria-label={chinese ? "删除地图" : "Delete map"} onClick={() => removeAsset("map", map.agentCoreAssetId || map.id)}><Trash2 aria-hidden="true" /></button>
+        </article>)}
+        {visibleImports.map((asset) => {
           const name = asset.name;
           return <article key={`${asset.id}:${asset.contentSha256}`}>
             <button type="button" className="autonomy-repository-card-surface" onDoubleClick={() => setDetails({
               title: name, kind: "map", previewKey: null,
-              rows: [[chinese ? "格式" : "Format", asset.sourceFormat], [chinese ? "来源" : "Source", asset.sourceApplication]],
+              rows: [
+                [chinese ? "状态" : "Status", asset.maturity === "visual_only"
+                  ? (chinese ? "仅可浏览" : "Visualization only")
+                  : asset.maturity.replaceAll("_", " ")],
+                [chinese ? "格式" : "Format", asset.sourceFormat],
+                [chinese ? "来源" : "Source", asset.sourceApplication || "—"],
+              ],
             })}>
               <RepositoryAssetPreview kind="map" previewUrl={null} previewKey={null} name={name} />
               <span className="autonomy-repository-copy"><strong>{name}</strong></span>
@@ -2999,13 +3045,8 @@ export function AutonomyMaps() {
             <button type="button" className="autonomy-repository-delete" aria-label={chinese ? "删除地图" : "Delete map"} onClick={() => removeAsset("external", asset.id, asset.contentSha256)}><Trash2 aria-hidden="true" /></button>
           </article>;
         })}
-        {(() => {
-          const externalCount = unrepresentedExternalAssets("map", catalogDefinitions.map((item) => ({ id: item.resourceId, name: item.en })), assetLibrary.externalAssets).length;
-          return catalogDefinitions.length + externalCount < 6
-            ? REPOSITORY_PENDING_SLOTS.slice(0, 6 - catalogDefinitions.length - externalCount)
-              .map((slot) => <RepositoryPendingCard key={`map-pending-${slot}`} kind="map" index={slot} chinese={chinese} />)
-            : null;
-        })()}
+        {totalMaps < mapsPerPage && REPOSITORY_PENDING_SLOTS.slice(0, mapsPerPage - totalMaps)
+          .map((slot) => <RepositoryPendingCard key={`map-pending-${slot}`} kind="map" index={slot} chinese={chinese} />)}
       </div>
       {details ? <RepositoryDetailsDialog chinese={chinese} details={details} onClose={() => setDetails(null)} /> : null}
     </section>
@@ -3452,6 +3493,11 @@ export function AgentCoreLiveMission({
   const evidenceResult = executionEvidence?.result;
   const evidenceGates = evidenceResult ? Object.values(evidenceResult.gates) : [];
   const passedEvidenceGates = evidenceGates.filter(Boolean).length;
+  const observationReviews = evidenceResult?.completion_assessment?.observations ?? [];
+  const observationInput = evidenceResult?.observation_input_summary;
+  const observationInputIncomplete = Boolean(observationInput
+    && observationInput.supplied_capture_count < observationInput.capture_action_count);
+  const inflightObservationUnconfirmed = observationInput?.issue_codes.includes("INFLIGHT_OBSERVATION_UNCONFIRMED") === true;
   if (compact) return <div className="autonomy-mission-start-controls">
     <button className="btn btn-primary" type="button" disabled={accepted || working || runtimeReady !== true || thread?.state !== "awaiting_confirmation" || !workspace.mission.planningRunId} onClick={() => void start()}><Play aria-hidden="true" />{thread?.state === "failed" ? (chinese ? "运行失败" : "Run failed") : thread?.state === "completed" ? (chinese ? "已完成" : "Completed") : working ? (chinese ? "正在启动" : "Starting") : accepted || ["executing", "holding", "landing"].includes(thread?.state ?? "") ? (chinese ? "正在运行" : "Running") : (chinese ? "开始仿真" : "Start simulation")}</button>
     {thread?.state === "failed" ? <p role="alert">{statusMessages.filter((message) => message.kind === "error").at(-1)?.content || (chinese ? "本次运行已结束，未取得成功完成的证据。请保留对话和运行日志以便排查。" : "This run ended without successful completion evidence. Keep the conversation and logs for diagnosis.")}</p> : null}
@@ -3489,7 +3535,7 @@ export function AgentCoreLiveMission({
       {evidenceResult ? (
         <section className="agent-core-execution-evidence">
           <header>
-            <div><small>{chinese ? "闭环验收证据" : "Closed-loop acceptance evidence"}</small><h3>{evidenceResult.status === "verified" ? (chinese ? "已验证" : "Verified") : (chinese ? "未通过" : "Failed")}</h3></div>
+            <div><small>{chinese ? "闭环验收证据" : "Closed-loop acceptance evidence"}</small><h3>{evidenceResult.status === "verified" ? (chinese ? "已验证" : "Verified") : evidenceResult.mission_outcome?.execution_requirements_met && evidenceResult.mission_outcome.goal_status === "unconfirmed" ? (chinese ? "目标未确认" : "Goal unconfirmed") : (chinese ? "未通过" : "Failed")}</h3></div>
             <strong>{passedEvidenceGates} / {evidenceGates.length} {chinese ? "项门禁通过" : "gates passed"}</strong>
           </header>
           <dl>
@@ -3500,6 +3546,32 @@ export function AgentCoreLiveMission({
             <div><dt>{chinese ? "运行时改道" : "Runtime replans"}</dt><dd>{evidenceResult.runtime_interruption_count}</dd></div>
             <div><dt>{chinese ? "插件回执" : "Plugin receipts"}</dt><dd>{evidenceResult.plugin_hook_receipt_count}</dd></div>
           </dl>
+          {observationReviews.length > 0 || observationInputIncomplete || inflightObservationUnconfirmed ? (
+            <details open>
+              <summary>{chinese ? "画面审阅" : "Image review"}</summary>
+              {inflightObservationUnconfirmed ? <p>{chinese
+                ? "飞行中的观察未能确认目标；已保留画面和判断记录。"
+                : "The in-flight observation could not confirm the target. Images and review records were retained."}</p> : null}
+              {observationInputIncomplete ? <p>{observationInput?.issue_codes.includes("COMPLETION_MODEL_IMAGE_INPUT_UNAVAILABLE")
+                ? (chinese ? "当前模型未声明图像输入能力，拍摄画面尚未完成审阅。" : "The selected model does not declare image input support. Captured images have not been reviewed.")
+                : (chinese ? "部分拍摄画面未能送入审阅，观察目标仍未确认。" : "Some captured images could not be supplied for review. The observation goal remains unconfirmed.")}</p> : null}
+              {observationReviews.length > 0 ? (
+              <ol>
+                {observationReviews.map((observation) => (
+                  <li key={`${observation.step_id}:${observation.record_sha256}`}>
+                    <strong>{observation.status === "sufficient"
+                      ? (chinese ? "画面证据充分" : "Sufficient visual evidence")
+                      : observation.status === "insufficient"
+                        ? (chinese ? "画面证据不足" : "Insufficient visual evidence")
+                        : (chinese ? "仍不确定" : "Uncertain")}</strong>
+                    <p>{observation.findings}</p>
+                    {observation.limitations ? <p><strong>{chinese ? "尚不能确认：" : "Not established: "}</strong>{observation.limitations}</p> : null}
+                  </li>
+                ))}
+              </ol>
+              ) : null}
+            </details>
+          ) : null}
           <footer>
             <span>{chinese ? "任务合同" : "Contract"}<code>{evidenceResult.contract_id}</code></span>
             <span>{chinese ? "证据链头" : "Evidence chain head"}<code>{evidenceResult.workflow_evidence_chain_head}</code></span>
@@ -3507,7 +3579,7 @@ export function AgentCoreLiveMission({
           </footer>
         </section>
       ) : null}
-      {statusMessages.length ? <ol className="agent-core-runtime-events">{statusMessages.map((message) => <li key={message.message_id} data-kind={message.kind}><time>{new Date(message.created_at).toLocaleTimeString()}</time><span>{localizedAutonomyError(message.content, chinese, message.kind === "error" ? { zh: "运行时发生错误，请查看错误码与证据记录。", en: "A runtime error occurred. Review the error code and evidence record." } : { zh: "运行状态已更新。", en: "Runtime status updated." })}</span></li>)}</ol> : null}
+      {statusMessages.length ? <ol className="agent-core-runtime-events">{statusMessages.map((message) => <li key={message.message_id} data-kind={message.kind}><time>{new Date(message.created_at).toLocaleTimeString()}</time><span>{localizedAutonomyError(message.metadata?.issue === "TASK_GOAL_UNCONFIRMED" ? "TASK_GOAL_UNCONFIRMED" : message.content, chinese, message.kind === "error" ? { zh: "运行时发生错误，请查看错误码与证据记录。", en: "A runtime error occurred. Review the error code and evidence record." } : { zh: "运行状态已更新。", en: "Runtime status updated." })}</span></li>)}</ol> : null}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
-import domainPolicyContract from "../../../../shared/contracts/model_harness/domain-policy.v1.json" with {
+import domainPolicyContract from "../../../../shared/contracts/model_harness/policy.json" with {
   type: "json",
 };
 

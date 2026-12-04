@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.auth import get_current_user
 from app.autonomy.asset_connectors import get_asset_connector_catalog
+from app.autonomy.campus_map import get_school_map_gazebo_artifact
 from app.autonomy.catalog import get_bundled_map_manifest, list_scenes
 from app.autonomy.credentials import (
     QualificationCredentialConflict,
@@ -49,7 +50,6 @@ from app.autonomy.qualification import (
     qualify_vehicle_pack,
 )
 from app.autonomy.runtime import AutonomyRuntimeError, runtime_sessions
-from app.autonomy.school_map_artifact import get_school_map_gazebo_artifact
 from app.autonomy.service import AutonomyCompileError, compile_autonomy_mission
 from app.autonomy.simulation_execution import simulation_executions
 from app.db import get_db
@@ -406,7 +406,7 @@ def read_runtime_session(
 
 
 @router.post("/runtime/sessions/{session_id}/observations")
-async def ingest_runtime_observation(
+async def ingest_observation(
     session_id: str,
     observation: RuntimeObservation,
     current_user: Annotated[models.User, Depends(get_current_user)],

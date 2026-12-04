@@ -24,22 +24,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.config import get_settings
 from app.optimization.experimental_types import ExperimentalOptimizerStrategy
-from app.orchestration.cognitive_budget import (
-    CognitiveTurnBlocked,
-    CognitiveTurnPending,
-    begin_cognitive_turn,
-    cancel_cognitive_turn_if_job_terminal,
-    empty_tool_outputs_sha256,
-    finish_cognitive_turn,
-    recover_existing_cognitive_turn,
-    sha256_json,
-)
-from app.orchestration.events import record_event
-from app.orchestration.experience_memory import (
-    materialize_verified_terminal_job_experiences,
-    retrieve_cross_job_memory,
-)
-from app.orchestration.harness_budget_planner import (
+from app.orchestration.budget_planner import (
     HARNESS_BUDGET_POLICY_VERSION,
     HARNESS_BUDGET_PROMPT_VERSION,
     HARNESS_PLAN_REVISION_PROMPT_VERSION,
@@ -64,6 +49,21 @@ from app.orchestration.harness_budget_planner import (
     validate_generation_plan,
     validate_plan_revision,
 )
+from app.orchestration.cognitive_budget import (
+    CognitiveTurnBlocked,
+    CognitiveTurnPending,
+    begin_cognitive_turn,
+    cancel_cognitive_turn_if_job_terminal,
+    empty_tool_outputs_sha256,
+    finish_cognitive_turn,
+    recover_existing_cognitive_turn,
+    sha256_json,
+)
+from app.orchestration.events import record_event
+from app.orchestration.experience_memory import (
+    materialize_verified_terminal_job_experiences,
+    retrieve_cross_job_memory,
+)
 from app.orchestration.harness_context import (
     HARNESS_DECISION_TRACE_SCHEMA_VERSION,
     HARNESS_EVIDENCE_SCHEMA_VERSION,
@@ -80,13 +80,13 @@ from app.orchestration.harness_context import (
     provider_tool_manifest,
     selectable_harness_tools,
 )
-from app.orchestration.llm_parameter_proposer import (
+from app.orchestration.parameter_proposer import (
     OpenAIClientLike,
     OpenAIJsonClient,
     bind_provider_request_accounting,
     load_job_api_key,
 )
-from app.orchestration.provider_request_accounting import (
+from app.orchestration.request_accounting import (
     provider_request_outcome_pending,
 )
 
@@ -654,11 +654,7 @@ def _multi_plan_binding(
     generation = payload.get("generation")
     evidence_sha256 = _strict_hex(payload.get("evidence_sha256"), length=64)
     raw_prompt_sha256 = payload.get("prompt_sha256")
-    prompt_sha256 = (
-        None
-        if raw_prompt_sha256 is None
-        else _strict_hex(raw_prompt_sha256, length=64)
-    )
+    prompt_sha256 = None if raw_prompt_sha256 is None else _strict_hex(raw_prompt_sha256, length=64)
     if (
         decision_id is None
         or isinstance(generation, bool)
@@ -683,12 +679,8 @@ def _validated_compiled_plan(
     """Recompile a persisted plan and require exact canonical-byte semantics."""
 
     try:
-        opportunity = HarnessBudgetOpportunity.model_validate_json(
-            _canonical_json(raw_opportunity)
-        )
-        compiled = HarnessCompiledGenerationPlan.model_validate_json(
-            _canonical_json(raw_plan)
-        )
+        opportunity = HarnessBudgetOpportunity.model_validate_json(_canonical_json(raw_opportunity))
+        compiled = HarnessCompiledGenerationPlan.model_validate_json(_canonical_json(raw_plan))
         plan = HarnessGenerationPlan(
             schema_version="1.0",
             decision="continue",
@@ -725,11 +717,7 @@ def _revision_binding(
     generation = payload.get("generation")
     plan_sha256 = _strict_hex(payload.get("compiled_plan_sha256"), length=64)
     raw_prompt_sha256 = payload.get("prompt_sha256")
-    prompt_sha256 = (
-        None
-        if raw_prompt_sha256 is None
-        else _strict_hex(raw_prompt_sha256, length=64)
-    )
+    prompt_sha256 = None if raw_prompt_sha256 is None else _strict_hex(raw_prompt_sha256, length=64)
     if (
         decision_id is None
         or revision_id is None
@@ -738,8 +726,7 @@ def _revision_binding(
         or generation < 1
         or plan_sha256 is None
         or (raw_prompt_sha256 is not None and prompt_sha256 is None)
-        or payload.get("revision_prompt_version")
-        != HARNESS_PLAN_REVISION_PROMPT_VERSION
+        or payload.get("revision_prompt_version") != HARNESS_PLAN_REVISION_PROMPT_VERSION
     ):
         return None
     return decision_id, revision_id, generation, plan_sha256, prompt_sha256
@@ -748,9 +735,7 @@ def _revision_binding(
 def _selected_refs(payload: dict[str, object]) -> tuple[str, ...] | None:
     raw = payload.get("selected_proposal_refs")
     if not isinstance(raw, list) or any(
-        not isinstance(item, str)
-        or len(item) > 32
-        or not item.startswith("proposal_")
+        not isinstance(item, str) or len(item) > 32 or not item.startswith("proposal_")
         for item in raw
     ):
         return None
@@ -850,10 +835,9 @@ def _generation_plan_history(
             start = starts[0]
             if not isinstance(start.payload_json, dict):
                 continue
-            if (
-                _multi_plan_binding(dict(start.payload_json)) != result_binding
-                or _event_happened_after(start, decision_event)
-            ):
+            if _multi_plan_binding(
+                dict(start.payload_json)
+            ) != result_binding or _event_happened_after(start, decision_event):
                 continue
             plan_wall = _bounded_number(result_payload.get("plan_decision_wall_ms"))
             if plan_wall is None:
@@ -899,9 +883,8 @@ def _generation_plan_history(
             if not isinstance(start.payload_json, dict):
                 continue
             start_payload = dict(start.payload_json)
-            if (
-                _multi_plan_binding(start_payload) != result_binding
-                or _event_happened_after(start, decision_event)
+            if _multi_plan_binding(start_payload) != result_binding or _event_happened_after(
+                start, decision_event
             ):
                 continue
             raw_opportunity = start_payload.get("opportunity")
@@ -912,8 +895,7 @@ def _generation_plan_history(
                 decision_source != "deterministic_fallback"
                 or decision_payload.get("source") != "deterministic_fallback"
                 or not isinstance(decision_payload.get("reason"), str)
-                or result_payload.get("fallback_reason")
-                != decision_payload.get("reason")
+                or result_payload.get("fallback_reason") != decision_payload.get("reason")
                 or len(starts) > 1
             ):
                 continue
@@ -936,14 +918,12 @@ def _generation_plan_history(
             compiled is None
             or compiled.generation != generation
             or result_payload.get("plan_sha256") != compiled.plan_sha256
-            or result_payload.get("planned_candidates")
-            != compiled.projected_candidate_count
+            or result_payload.get("planned_candidates") != compiled.projected_candidate_count
             or result_payload.get("projected_trial_upper_bound")
             != compiled.projected_trial_upper_bound
             or result_payload.get("projected_critical_path_latency_budget_ms")
             != compiled.projected_critical_path_latency_budget_ms
-            or result_payload.get("projected_cpu_budget_ms")
-            != compiled.projected_cpu_budget_ms
+            or result_payload.get("projected_cpu_budget_ms") != compiled.projected_cpu_budget_ms
         ):
             continue
 
@@ -1034,8 +1014,7 @@ def _generation_plan_history(
                 continue
             revision_start = revision_starts[0]
             if not isinstance(revision_start.payload_json, dict) or (
-                _revision_binding(dict(revision_start.payload_json))
-                != revision_binding
+                _revision_binding(dict(revision_start.payload_json)) != revision_binding
                 or _event_happened_after(revision_start, revision_event)
             ):
                 continue
@@ -1044,25 +1023,21 @@ def _generation_plan_history(
             if (
                 revision_source != "deterministic_fallback"
                 or not isinstance(revision_payload.get("reason"), str)
-                or result_payload.get("revision_fallback_reason")
-                != revision_payload.get("reason")
+                or result_payload.get("revision_fallback_reason") != revision_payload.get("reason")
                 or len(revision_starts) > 1
             ):
                 continue
             if revision_starts:
                 revision_start = revision_starts[0]
                 if not isinstance(revision_start.payload_json, dict) or (
-                    _revision_binding(dict(revision_start.payload_json))
-                    != revision_binding
+                    _revision_binding(dict(revision_start.payload_json)) != revision_binding
                     or _event_happened_after(revision_start, revision_event)
                 ):
                     continue
             typed_revision_source = "deterministic_fallback"
 
         raw_tool_calls = result_payload.get("tool_calls")
-        if not isinstance(raw_tool_calls, list) or len(raw_tool_calls) != len(
-            compiled.calls
-        ):
+        if not isinstance(raw_tool_calls, list) or len(raw_tool_calls) != len(compiled.calls):
             continue
         tool_memories: list[HarnessToolCallExecutionMemory] = []
         tool_rows_valid = True
@@ -1073,8 +1048,7 @@ def _generation_plan_history(
                     raw_call.get("tool_id") != compiled_call.tool_id,
                     raw_call.get("allocation") != compiled_call.allocation,
                     raw_call.get("parallel_safe") != compiled_call.parallel_safe,
-                    raw_call.get("latency_budget_ms")
-                    != compiled_call.latency_budget_ms,
+                    raw_call.get("latency_budget_ms") != compiled_call.latency_budget_ms,
                     raw_call.get("cpu_budget_ms") != compiled_call.cpu_budget_ms,
                 )
             ):
@@ -1085,8 +1059,7 @@ def _generation_plan_history(
             elapsed_ms = _bounded_number(raw_call.get("elapsed_ms"))
             cpu_ms = _bounded_number(raw_call.get("cpu_ms"))
             if (
-                raw_status
-                not in {"completed", "tool_error", "cost_budget_exceeded"}
+                raw_status not in {"completed", "tool_error", "cost_budget_exceeded"}
                 or isinstance(raw_proposal_count, bool)
                 or not isinstance(raw_proposal_count, int)
                 or elapsed_ms is None
@@ -1156,10 +1129,7 @@ def _generation_plan_history(
             or not isinstance(dispatched_trials, int)
             or dispatched_trials < 0
             or abs(actual_cpu - sum(item.cpu_ms for item in tool_memories)) > 0.01
-            or (
-                tool_memories
-                and tool_wall + 0.01 < max(item.elapsed_ms for item in tool_memories)
-            )
+            or (tool_memories and tool_wall + 0.01 < max(item.elapsed_ms for item in tool_memories))
             or (status == "dispatched" and len(result_refs) != dispatched_candidates)
             or (status == "search_space_exhausted" and result_refs)
         ):
@@ -1248,9 +1218,7 @@ def _compile_cross_job_memory(
         current_job=current_job,
         current_snapshot=current_snapshot,
     )
-    return current_snapshot.model_copy(
-        update={"cross_job_memory": cross_job_memory}
-    )
+    return current_snapshot.model_copy(update={"cross_job_memory": cross_job_memory})
 
 
 def _fallback(

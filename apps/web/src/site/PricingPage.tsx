@@ -21,7 +21,7 @@ import {
   useState,
 } from "react";
 
-import { PaymentBrandMark } from "../components/PaymentBrandMark";
+import { PaymentBrandMark } from "../components/PaymentBrand";
 import {
   CloudModelAccessError,
   createBillingCheckout,
@@ -31,8 +31,8 @@ import {
   type ManagedModelBillingScope,
   type ManagedModelPlanId,
   type PaymentMethod,
-} from "../features/settings/cloudModelAccess";
-import { useModalFocus } from "../hooks/useModalFocus";
+} from "../features/settings/cloudAccess";
+import { useModalFocus } from "../hooks/useFocus";
 
 type SiteLocale = "en" | "zh-CN";
 type PaidPlanId = "plus" | "pro";

@@ -1,6 +1,6 @@
 # DroneDream 开发、发布与验收手册
 
-更新日期：2026-10-22。
+更新日期：2026-12-02。
 
 本文合并旧的代码交接、构建说明、测试清单、存储清理规则和阶段性验收结论。具体命令会随仓库变化；执行前以仓库 README、脚本参数和当前 Git 状态为准。
 
@@ -20,6 +20,13 @@
 
 ## 2. 修改原则
 
+- 短名和职责合并覆盖整个项目，截图或当前任务链不是范围边界。按目录上下文命名，协议版本保留在数据中；第三方、冻结评测、历史授权和回执必须先核对真实消费者，不能机械去掉数字或改写历史摘要。
+- 文件改名须一次核对源路径、目标不存在、全部目标间的大小写/无扩展名冲突，以及前后字节一致。引用迁移按实际路径或模块标识处理，不能用子串替换误改另一脚本、数据库迁移或 JSX 结束标签。组件、样式、同名测试、打包路径、排序要求及当前构建摘要一起更新；没有实际必要就不保留转发副本。
+- Python 模块改名只迁移导入和实际模块路径；同名公共函数、Pydantic 字段、argparse 目的字段及动态加载器分别核对，不能全局替换词法标识符。Rust 文件短名与固定 Runtime 所依赖的 crate 接口名称也分开维护。检查正则中的转义文件名、无扩展名导入、Dockerfile、环境模板和生成样式，不能只搜索普通字符串。
+- 当前构建输入发生迁移时，先更新受标记的源码摘要，再更新引用该 manifest 的整文件摘要；按实际字节计算，统一换行后再冻结。历史视觉/飞行资格、源数据与许可证摘要不随源码变化重算。打包校验从当前索引比对资产身份和内容摘要，不用早期固定文件数量代替。
+- API 测试在收集前显式设置 `APP_ENV=test`、`DATABASE_URL=sqlite:///:memory:` 和对应 `PYTHONPATH`，避免导入 `app.main` 时初始化默认开发库。测试缺少依赖、资产摘要不一致或历史授权不明确时分别记录，不能通过改写资格、跳过测试或延长业务期限制造全绿结果。
+- Core 完整 Python 回归需要 `dev,map-preparation,local-policy,local-policy-training,local-policy-refinement,local-vision-training` extras；Shapely、Torch/Torchvision、ONNX 的版本必须匹配项目约束，使用工作区隔离环境，不能替换用户全局训练环境。地图工具依赖见 `tools/requirements-maps.txt`，照片训练依赖见 `tools/requirements-training.txt`。照片输入和尺度的 CPU 检查必须实际运行；CUDA 投影测试在无 CUDA 环境时明确报告未执行，不计为通过。
+- 平台跳过不能只记录后结束：Linux/POSIX 和真实 SDFormat 检查可在已有构建器的隔离容器运行，结果写回同一测试证据目录。Core 的 Torch 2.13 与照片渲染的 Torch 2.4/gsplat 使用各自匹配环境；不能把 CPU wheel、设备可见性或安装依赖当作 GPU 回归通过。缺少冻结物理实验包或真实模型回放时必须保留缺证结论，不能生成替身冒充原始运行。
 - 用户输入按模糊自然语言设计，不能把地图、机型、航点和算法参数转嫁给用户。
 - 页面删掉说明性文字时，只移除展示；底层权限、安全和完整性校验仍保留在其职责层。
 - 地图、飞行器和模型包使用版本化身份。升级内置资产必须依据发布清单中的明确替换关系迁移；不能任意替换用户上传资产的固定版本。
@@ -107,7 +114,7 @@ Go to the building where the computer science labs are and collect the package.
 
 这五条资格证明的是各自正式地图包、X500 Depth 精确包和对应代表性路线的物理可执行性，不等于 411 个建筑交接点、任意自然语言任务或全部动态障碍条件均已逐点飞行验证。
 
-2026-11-04 六机型×六地图复核使用真实 PX4 SITL、Gazebo Harmonic、实际机型 SDF、当前地图碰撞、遥测、返航和落地门槛。X500 Depth、X500 Front LiDAR、X500 Gimbal、Standard VTOL 均为 6/6；Quadtailsitter 在 Kumpula、Kalasatama、Vuosaari 为 3/6；Tiltrotor 的多旋翼地图模式在 Kumpula、Vuosaari 为 2/6，合计 29/36 个精确配对。新增两款机型均实际挂载前向彩色与深度传感器，Gazebo 已观察到图像、深度与点云主题。Tiltrotor 地图模式使用真实 Tiltrotor 机体、竖直旋翼和 Standard VTOL 4004 多旋翼分配器；固定翼转换未验收，不得由本次结果继承。Tiltrotor–Kalasatama 因估计器姿态翻转失败，其余未开放组合仍保持不可选。最终 29 个组合均以当前六张地图源码重新打包并生成资格收据，机器可读索引在 `Agent-Core/app/desktop/src-tauri/resources/default-assets/index.json`，本轮实飞证据在 `TestRuns/aircraft-map-acceptance`。
+2026-11-04 六机型×六地图复核使用真实 PX4 SITL、Gazebo Harmonic、实际机型 SDF、当前地图碰撞、遥测、返航和落地门槛。X500 Depth、X500 Front LiDAR、X500 Gimbal、Standard VTOL 均为 6/6；Quadtailsitter 在 Kumpula、Kalasatama、Vuosaari 为 3/6；Tiltrotor 的多旋翼地图模式在 Kumpula、Vuosaari 为 2/6，合计 29/36 个精确配对。新增两款机型均实际挂载前向彩色与深度传感器，Gazebo 已观察到图像、深度与点云主题。Tiltrotor 地图模式使用真实 Tiltrotor 机体、竖直旋翼和 Standard VTOL 4004 多旋翼分配器；固定翼转换未验收，不得由本次结果继承。Tiltrotor–Kalasatama 因估计器姿态翻转失败，其余未开放组合仍保持不可选。最终 29 个组合均以当前六张地图源码重新打包并生成资格收据，机器可读索引在 `Agent-Core/app/desktop/src-tauri/resources/default-assets/index.json`，本轮实飞证据在 `TestRuns/compatibility/acceptance`。
 
 本轮物理运行均明确记录 `natural_language_acceptance: false`。另用自然、略含糊的 `Go have a look near the Chemicum handoff and come back.` 调用真实规划链；插件隔离器和精确资产已进入运行，但 DroneDream 专用 DeepSeek 账户返回 HTTP 402，因此自然语言验收为阻塞而不是通过。不得用单元测试、确定性路线或其他项目的 Key 补写成功结论。
 
@@ -157,6 +164,22 @@ Runtime 内容发生变化时必须递增 `DRONEDREAM_RUNTIME_VERSION`，并在�
 
 ## 9. 清理规则
 
+### 工作区验收目录
+
+`TestRuns/` 按要复查的对象分为 `aircraft/`（单机型）、`compatibility/`（机型与地图组合）、`scenes/`（场景与相机）和 `software/`（软件、安装及升级）。类别下用小写短名，多个单词用连字符。一个测试只有一组结果时直接放文件。多次运行需要分别留证时才增加机型、地图或运行编号这一层，已有证据不得覆盖。
+
+旧收据内的路径记录的是运行当时的位置，保留原文。按下表在工作区查找同一批文件。
+
+| 原 TestRuns 目录 | 现位置 |
+| --- | --- |
+| `aircraft`、`tiltrotor-topic-probe` | 原机型记录仍在 `aircraft/`，主题探针在 `aircraft/tiltrotor-topics/`。 |
+| `aircraft-map-matrix`、`aircraft-map-adjustment`、`aircraft-map-acceptance` | 分别在 `compatibility/matrix/`、`adjustment/`、`acceptance/`，保留原机型及地图子路径。 |
+| `helsinki-map-qualification`、`aircraft-map-qualified` | 分别在 `compatibility/helsinki/`、`compatibility/vuosaari-tiltrotor/`；后者直接存放原 Tiltrotor／Vuosaari 运行文件。 |
+| `aircraft-map-matrix-formal`、`aircraft-map-planning` | 两次 X500 Front LiDAR 的 Kumpula 输入与规划记录分别在 `compatibility/kumpula/inputs/`、`compatibility/kumpula/planning/`。 |
+| `formal-kumpula-qualification` 及同前缀的四组诊断 | 在 `compatibility/kumpula/` 按 `baseline`、`executor`、`mavsdk`、`world-name`、`flight-control` 查找。前四组是 X500 Front LiDAR；最后一组保留三个机型子目录。 |
+| `maps`、`city-maps`、`photo-scenes` | 分别在 `scenes/geometry/`、`scenes/cities/`、`scenes/photos/`。 |
+| `DroneDream`、`startup`、`runtime-setup`、`Runtime-Upgrade-Recovery` | 分别在 `software/integration/`、`software/startup/`、`software/runtime-setup/`、`software/runtime-recovery/`。 |
+
 - GitHub Actions 只保留四个工作流定义，每种工作流只保留时间最新的一条运行记录。每个现有工作流结束时删除自身更旧的已完成记录；正在运行或排队的任务不在执行中删除，结束后由同一规则再次收敛为每种一条。尚未运行过的发布工作流不为填充历史而启动。此限制不删除 Release、Tag、更新渠道或 Git 源码历史。
 
 ### 可重新生成
@@ -180,10 +203,21 @@ Runtime 内容发生变化时必须递增 `DRONEDREAM_RUNTIME_VERSION`，并在�
 - 用户实验数据及其数据库关联。
 - 无法证明来源、哈希或可恢复性的唯一安装器和唯一测试证据。
 
-用户当前要求：需要删除的文件统一移动到 `Pending-User-Deletion`，由用户最终删除。项目代理不直接永久删除保留或未分类材料。
+确认可丢弃的文件统一移入工作区 `Trash/`，由用户最终删除。Git 恢复包保存在 `Archive/`。移动前后按相对路径、文件数和字节数核对。保留上述发布回滚集、用户实验数据和迁移证据。
 
 ## 10. 历史资料的处理
 
 旧 `Documents/Code-Handoff` 中的大量 `source-inventory-*.json` 是不同时点生成的完整源码清单，单份约 24–30 MiB，彼此高度重叠；它们不是当前源码，也不应继续作为日常文档。旧课程代码、PPT 生成脚本、图片素材、阶段交接和过时运行命令同样不进入精简后的文档主目录。
 
 历史材料移动前后在内存和对话中核对路径、文件数、总字节及必要摘要；不新增审计、扫描或整理报告。需要追溯旧阶段时优先查 Git 历史和已有的运行收据，不恢复整批重复源码清单。
+
+### 已合并的构建与界面经验
+
+以下保留原 `BUILD_AND_RELEASE_LESSONS.md` 的有效经验，后续直接更新本手册，不再新增独立事故笔记。
+
+- 设置页需要检查所有界面语言的文字裁切和内部滚动。2026-08-13 的历史检查使用 860×500 设置面板及 1337×800、1440×900 窗口；这只是当时的检查范围，不能替代当前布局与安装版验收。
+- 网站构建使用发布配置要求的 `VITE_SUPABASE_PUBLISHABLE_KEY`，不能沿用旧匿名密钥变量名。构建环境值只传入相应子进程，不污染 Vitest 等后续检查。构建失败后确认未发布半成品，修复再重新生成产物。
+- 数据库迁移的联表 CTE 应显式限定 `cards.created_at`、`cards.card_id` 等同名列，并在事务末尾检查预期库存；失败应回滚，不能留下部分数据。
+- 前端 npm 命令从当前 `apps/web` 运行，或从仓库根使用 `npm --prefix apps/web …`。旧笔记中的 `frontend` 路径已退役。
+- 首次偏好加载不能因语言或外观等展示状态变化而反复执行；需要保留初始化时的 fallback 快照，避免后续保存触发重新加载。
+- `dist`、`site-dist`、临时数据库工具目录和探索性截图属于生成物。保留最终验证证据，再将被替代的产物移入 `Trash/`；密钥不得进入构建日志、截图、提交或文档。

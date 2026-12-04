@@ -8,7 +8,7 @@ Product runtime value:
 
 * ``real_cli`` → :class:`RealCliSimulatorAdapter` (subprocess
   adapter driven by ``REAL_SIMULATOR_COMMAND`` and the JSON file protocol
-  documented in ``docs/development/08-px4-gazebo.md``)
+  documented in ``docs/development/px4.md``)
 
 ``mock`` and ``real_stub`` remain registered only for isolated regression
 tests. They are deliberately rejected outside ``APP_ENV=test`` so neither a

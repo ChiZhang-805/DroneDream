@@ -14,8 +14,8 @@ import { ArtifactsPanel } from "../components/ArtifactsPanel";
 import {
   TrajectoryReplay,
 } from "../components/TrajectoryReplay";
-import { GazeboLivePanel } from "../components/GazeboLivePanel";
-import { selectReplayArtifactsForTrial } from "../components/trajectoryReplayUtils";
+import { GazeboLivePanel } from "../components/GazeboPanel";
+import { selectReplayArtifactsForTrial } from "../components/replayUtils";
 import { localeSafeError, useI18n } from "../i18n/I18nProvider";
 
 const ACTIVE_TRIAL_POLL_INTERVAL_MS = 4000;

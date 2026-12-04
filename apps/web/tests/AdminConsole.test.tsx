@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AdminAccessContext,
   type AdminAccessContextValue,
-} from "../src/features/admin/AdminAccessContext";
-import { AdminAccessProvider } from "../src/features/admin/AdminAccessProvider";
+} from "../src/features/admin/AccessContext";
+import { AdminAccessProvider } from "../src/features/admin/AccessProvider";
 import { exportAdminUsers } from "../src/features/admin/adminConsole";
 import { AuthProvider } from "../src/features/auth/AuthContext";
 import { I18nProvider } from "../src/i18n/I18nProvider";

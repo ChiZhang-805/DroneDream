@@ -21,7 +21,7 @@ import { DataTable, type Column } from "../components/DataTable";
 import { Loading, ErrorState, Empty } from "../components/States";
 import { ComparisonChart } from "../components/ComparisonChart";
 import { ArtifactsPanel } from "../components/ArtifactsPanel";
-import { GazeboLivePanel } from "../components/GazeboLivePanel";
+import { GazeboLivePanel } from "../components/GazeboPanel";
 import { OptimizationInsights } from "../components/OptimizationInsights";
 import {
   optimizerStrategyDescription,
@@ -29,11 +29,11 @@ import {
 } from "../features/experiment/optimizerStrategies";
 import { optimizerUsesModelAccess } from "../types/api";
 import { localeSafeError, useI18n } from "../i18n/I18nProvider";
-import { issueManagedModelGrant } from "../features/settings/cloudModelAccess";
+import { issueManagedModelGrant } from "../features/settings/cloudAccess";
 
 // Polling interval for active jobs. The frontend only polls; all state
 // transitions are driven by the backend worker process (Phase 3+). See
-// docs/development/05-api-reference.md §12.
+// docs/development/api.md §12.
 const ACTIVE_POLL_INTERVAL_MS = 4000;
 
 function CandidateCell({

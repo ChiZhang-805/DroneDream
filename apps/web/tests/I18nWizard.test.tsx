@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { I18nProvider } from "../src/i18n/I18nProvider";
 import { NewJob } from "../src/pages/NewJob";
-import { ModelAccessProvider } from "../src/features/settings/ModelAccessProvider";
+import { ModelAccessProvider } from "../src/features/settings/AccessProvider";
 
 function renderChineseWizard() {
   const queryClient = new QueryClient({

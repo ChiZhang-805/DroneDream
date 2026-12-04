@@ -5,9 +5,9 @@ import {
   assistantArtifactMatchesEdition,
   isAssistantArtifactKind,
   type AssistantArtifactKind,
-} from "./assistantProductPolicy";
+} from "./assistantPolicy";
 
-export type { AssistantArtifactKind } from "./assistantProductPolicy";
+export type { AssistantArtifactKind } from "./assistantPolicy";
 
 const WORKSPACE_REGISTRY_PREFIX = "drone-dream:experiment-workspaces:v3:";
 const V2_WORKSPACE_REGISTRY_PREFIX = "drone-dream:experiment-workspaces:v2:";

@@ -2,14 +2,14 @@ import { useCaptionMenu } from "../desktop/captionMenu";
 import { Settings } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
-import { LauncherFlightIllustration } from "../components/LauncherFlightIllustration";
-import { LauncherAccountForm } from "../components/LauncherAccountForm";
-import type { SettingsSurfaceTabId } from "../components/EditionSettingsSurface";
+import { LauncherFlightIllustration } from "../components/LauncherFlight";
+import { LauncherAccountForm } from "../components/LauncherAccount";
+import type { SettingsSurfaceTabId } from "../components/EditionSettings";
 import { useAuthOrLocal } from "../features/auth/AuthContext";
-import { ModelAccessProvider } from "../features/settings/ModelAccessProvider";
-import { FieldBrandLockup } from "./FieldBrandLockup";
-import { useFieldLocale } from "./FieldLocaleProvider";
-import { FieldSettingsDialog } from "./FieldSettingsDialog";
+import { ModelAccessProvider } from "../features/settings/AccessProvider";
+import { FieldBrandLockup } from "./Brand";
+import { useFieldLocale } from "./LocaleProvider";
+import { FieldSettingsDialog } from "./Settings";
 import type { FieldLocale } from "./catalog";
 
 const FieldApp = lazy(async () => {

@@ -12,7 +12,7 @@ from typing import Any, cast
 
 from app import models, schemas
 from app.optimization.bayesian_optimizers import propose_bayesian_candidates
-from app.optimization.candidate_evidence_ledger import (
+from app.optimization.candidate_evidence import (
     candidate_evidence_chain_matches_current,
     candidate_evidence_receipt_required,
 )

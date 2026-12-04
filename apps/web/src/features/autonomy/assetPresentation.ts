@@ -1,4 +1,4 @@
-import type { AutonomyExternalAssetReference } from "./assetLibraryStore";
+import type { AutonomyExternalAssetReference } from "./assetLibrary";
 
 export type CatalogAssetKind = "map" | "vehicle";
 

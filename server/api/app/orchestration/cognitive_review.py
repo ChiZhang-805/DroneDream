@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.config import get_settings
+from app.orchestration.budget_planner import HarnessProposalSummary
 from app.orchestration.cognitive_budget import (
     CognitiveTriggerEvaluation,
     CognitiveTurnAttempt,
@@ -27,14 +28,13 @@ from app.orchestration.cognitive_budget import (
     sha256_json,
     sha256_text,
 )
-from app.orchestration.harness_budget_planner import HarnessProposalSummary
-from app.orchestration.llm_parameter_proposer import (
+from app.orchestration.parameter_proposer import (
     OpenAIClientLike,
     OpenAIJsonClient,
     bind_provider_request_accounting,
     load_job_api_key,
 )
-from app.orchestration.provider_request_accounting import (
+from app.orchestration.request_accounting import (
     provider_request_outcome_pending,
 )
 
@@ -339,9 +339,7 @@ def run_adaptive_cognitive_review(
     """Apply deterministic-gated T3/T4 reviews without expanding proposals."""
 
     available_refs = tuple(
-        dict.fromkeys(
-            [item.proposal_ref for item in proposals] + list(additional_proposal_refs)
-        )
+        dict.fromkeys([item.proposal_ref for item in proposals] + list(additional_proposal_refs))
     )
     current_refs = tuple(selected_proposal_refs)
     if not current_refs:

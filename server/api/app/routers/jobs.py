@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app import models, schemas
 from app.api_idempotency import begin_mutation, inspect_mutation
 from app.auth import get_current_user
-from app.benchmarking.physical_stability_job_evidence import (
+from app.benchmarking.stability_evidence import (
     compile_physical_stability_job_evidence,
 )
 from app.db import get_db
@@ -616,7 +616,7 @@ def get_job_report(
 
     # Surface user-readable failure context when the job did not produce a
     # report. These are all 409 (the job exists, the report simply isn't and
-    # will never be available in this form). See docs/development/05-api-reference.md.
+    # will never be available in this form). See docs/development/api.md.
     #
     # FAILED GPT jobs can still have a best-so-far READY report
     # (e.g. MAX_ITERATIONS_REACHED). Prefer returning that report over
@@ -727,7 +727,7 @@ def list_job_artifacts(
     # trial-scoped artifacts (e.g. trajectory_plot / telemetry_json / worker_log
     # written by the real_cli simulator adapter). ``owner_type`` and
     # ``owner_id`` are preserved on the payload so callers can still scope
-    # per-trial. See docs/development/05-api-reference.md §7.5.
+    # per-trial. See docs/development/api.md §7.5.
     trial_ids = [t.id for t in job.trials]
     artifacts = (
         db.query(models.Artifact)

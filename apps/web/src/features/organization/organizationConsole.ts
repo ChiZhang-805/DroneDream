@@ -1,5 +1,5 @@
-import { fetchWithDeadline } from "../../api/fetchWithDeadline";
-import { getAuthAccessToken } from "../auth/authTokenStore";
+import { fetchWithDeadline } from "../../api/fetchDeadline";
+import { getAuthAccessToken } from "../auth/tokenStore";
 import type { SoftwareEditionId } from "../licensing/softwareLicense";
 
 export type OrganizationRole = "owner" | "admin" | "member";

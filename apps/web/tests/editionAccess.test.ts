@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { editionHasWorkspace } from "../src/edition";
-import { assistantArtifactMatchesEdition } from "../src/features/experiment/assistantProductPolicy";
+import { assistantArtifactMatchesEdition } from "../src/features/experiment/assistantPolicy";
 import {
   assistantTaskIsAllowed,
   assistantTaskOptions,
-} from "../src/features/experiment/assistantTaskRouter";
+} from "../src/features/experiment/assistantRouter";
 
 describe("desktop edition ownership", () => {
   it("makes Universal the only three-workspace product", () => {

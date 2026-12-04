@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "kind": "dronedream-runtime-contract-registry",
+  "contractPaths": [
+    "release/desktop/config/schemas/authorization.schema.json",
+    "release/desktop/config/schemas/execution.schema.json",
+    "release/desktop/scripts/distribution_contract.py",
+    "release/desktop/scripts/edition_safety.py"
+  ]
+}

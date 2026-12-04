@@ -16,7 +16,7 @@ use crate::field_recovery::{resolve_field_snapshot_binding, FieldSnapshotBinding
 use crate::hardware_domain;
 
 const CONTRACT_RAW: &str =
-    include_str!("../../../../release/desktop/config/editions/field/field-tuning-contract.v1.json");
+    include_str!("../../../../release/desktop/config/editions/field/tuning.json");
 const SOURCE_COMMIT: &str = env!("DRONEDREAM_SOURCE_COMMIT");
 const ENGINE_PACK_ID: &str = env!("DRONEDREAM_ENGINE_PACK_ID");
 

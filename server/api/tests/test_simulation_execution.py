@@ -201,7 +201,7 @@ def _start_request(session_id: str, contract_id: str) -> SimulationExecutionStar
     )
 
 
-def _runtime_observation(**updates: object) -> RuntimeObservation:
+def _observation(**updates: object) -> RuntimeObservation:
     payload: dict[str, object] = {
         "sequence": 1,
         "monotonic_ms": 1_000,
@@ -271,7 +271,7 @@ def test_simulation_execution_is_model_bound_owner_scoped_and_idempotent(
 
     assert repeated.execution_id == created.execution_id
     assert len(processes) == 1
-    assert processes[0].argv[1].endswith("school_map_px4_mission.py")
+    assert processes[0].argv[1].endswith("school_mission.py")
     assert "--run-dir" in processes[0].argv
     assert processes[0].argv[processes[0].argv.index("--velocity-m-s") + 1] == "6"
     assert processes[0].argv[processes[0].argv.index("--acceleration-m-s2") + 1] == "0.8"
@@ -679,7 +679,7 @@ def test_runtime_landing_decision_stops_an_active_simulator(
     landing = sessions.observe(
         "owner-a",
         session.session_id,
-        _runtime_observation(geofence_ok=False),
+        _observation(geofence_ok=False),
     )
     abort_request = next(tmp_path.rglob("live_abort.request.json"), None)
     deadline = time.monotonic() + 2
@@ -715,7 +715,7 @@ def test_completed_observation_cannot_outrun_managed_simulation_evidence(
         sessions.observe(
             "owner-a",
             session.session_id,
-            _runtime_observation(
+            _observation(
                 armed=False,
                 landed=True,
                 mission_progress=1.0,
@@ -779,7 +779,7 @@ def test_stale_execution_cannot_finalize_or_release_the_active_binding(
         sessions.observe(
             "owner-a",
             session.session_id,
-            _runtime_observation(armed=False, landed=True, mission_progress=1.0),
+            _observation(armed=False, landed=True, mission_progress=1.0),
         )
     assert still_pending.value.code == "AUTONOMY_RUNTIME_SIMULATION_EVIDENCE_PENDING"
 
@@ -826,7 +826,7 @@ def test_last_moment_runtime_safety_state_denies_a_verified_process_seal(
         controlled = sessions.observe(
             "owner-a",
             session.session_id,
-            _runtime_observation(geofence_ok=False),
+            _observation(geofence_ok=False),
         )
     assert controlled.phase == runtime_phase
 

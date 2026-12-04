@@ -29,7 +29,7 @@ def _repository_root() -> Path:
 
 
 def _load_contract(repository_root: Path) -> ModuleType:
-    path = repository_root / "release" / "desktop" / "scripts" / "edition_safety_contract.py"
+    path = repository_root / "release" / "desktop" / "scripts" / "edition_safety.py"
     name = "dronedream_backend_edition_safety_contract"
     existing = sys.modules.get(name)
     if existing is not None:
@@ -136,21 +136,18 @@ def _catalog(repository_root: Path, pack_id: str) -> tuple[
 ]:
     distribution = repository_root / "release" / "desktop" / "config"
     distribution_contract = _load_distribution_contract(repository_root)
-    capability_path = distribution / "capabilities" / "core-capabilities.v1.json"
-    gate_path = distribution / "safety" / "edition-execution-gate.v1.json"
-    pack_path = distribution / "vehicle-packs" / f"{pack_id}.v1.json"
-    if not pack_path.is_file():
-        raise BackendDistributionSafetyError("Vehicle Pack is absent from the active catalog")
+    capability_path = distribution / "capabilities" / "core.json"
+    gate_path = distribution / "safety" / "execution.json"
     capability = distribution_contract.validate_capability_policy(
         _load_object(capability_path, "capability policy")
     )
     upstream = distribution_contract.validate_upstream_source_inventory(
-        _load_object(distribution / "upstream-sources.v1.json", "upstream source inventory")
+        _load_object(distribution / "upstream.json", "upstream source inventory")
     )
     packs_by_path: dict[str, dict[str, Any]] = {}
     pack_hashes: dict[str, str] = {}
-    for candidate in sorted((distribution / "vehicle-packs").glob("*.v1.json")):
-        if candidate.name.startswith("registry."):
+    for candidate in sorted((distribution / "vehicle-packs").glob("*.json")):
+        if candidate.name in {"registry.json", "registry-sim.json"}:
             continue
         relative = candidate.relative_to(repository_root).as_posix()
         packs_by_path[relative] = distribution_contract.validate_vehicle_pack_manifest(
@@ -159,12 +156,16 @@ def _catalog(repository_root: Path, pack_id: str) -> tuple[
             capability_policy_sha256=distribution_contract.sha256_file(capability_path),
         )
         pack_hashes[relative] = distribution_contract.sha256_file(candidate)
-    distribution_contract.validate_vehicle_pack_registry(
-        _load_object(distribution / "vehicle-packs/registry.v1.json", "Vehicle Pack registry"),
+    registry = distribution_contract.validate_vehicle_pack_registry(
+        _load_object(distribution / "vehicle-packs/registry.json", "Vehicle Pack registry"),
         vehicle_packs_by_path=packs_by_path,
         vehicle_pack_manifest_sha256=pack_hashes,
     )
-    pack_relative = pack_path.relative_to(repository_root).as_posix()
+    entry = next((item for item in registry["packs"] if item["packId"] == pack_id), None)
+    if entry is None:
+        raise BackendDistributionSafetyError("Vehicle Pack is absent from the active catalog")
+    pack_relative = entry["manifestPath"]
+    pack_path = repository_root / pack_relative
     return (
         capability,
         capability_path,
@@ -176,7 +177,7 @@ def _catalog(repository_root: Path, pack_id: str) -> tuple[
 
 
 def _edition_path(repository_root: Path, edition_id: str) -> Path:
-    path = repository_root / "release" / "desktop" / "config" / "editions" / f"{edition_id}.v1.json"
+    path = repository_root / "release" / "desktop" / "config" / "editions" / f"{edition_id}.json"
     if not path.is_file():
         raise BackendDistributionSafetyError("edition is absent from the active catalog")
     return path
@@ -431,8 +432,8 @@ def evaluate_backend_authorization(
     contract = _load_contract(root)
     distribution_contract = _load_distribution_contract(root)
     distribution = root / "release" / "desktop" / "config"
-    capability_path = distribution / "capabilities/core-capabilities.v1.json"
-    gate_path = distribution / "safety/edition-execution-gate.v1.json"
+    capability_path = distribution / "capabilities/core.json"
+    gate_path = distribution / "safety/execution.json"
     try:
         initial_capability = distribution_contract.validate_capability_policy(
             _load_object(capability_path, "capability policy")

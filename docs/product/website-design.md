@@ -12,9 +12,9 @@ The public website treats copy layout as part of the visual system, not as an af
 Run the existing layout check against a local preview. It checks navigation, downloads, keyboard carousel selection, and clipping in both locale settings. Final-line metrics apply only to explicitly marked copy blocks; unmarked copy still needs visual review:
 
 ```powershell
-node apps/website/scripts/verify-site-layout.mjs http://127.0.0.1:4174 1440 1000 0.80
-node apps/website/scripts/verify-site-layout.mjs http://127.0.0.1:4174 2048 1280 0.80
-node apps/website/scripts/verify-site-layout.mjs http://127.0.0.1:4174 390 844 0.80 mobile-layout.json layout-only
+node apps/website/scripts/verify-layout.mjs http://127.0.0.1:4174 1440 1000 0.80
+node apps/website/scripts/verify-layout.mjs http://127.0.0.1:4174 2048 1280 0.80
+node apps/website/scripts/verify-layout.mjs http://127.0.0.1:4174 390 844 0.80 mobile-layout.json layout-only
 ```
 
 ## Clickable affordances

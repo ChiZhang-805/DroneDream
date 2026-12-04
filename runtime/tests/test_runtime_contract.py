@@ -22,7 +22,7 @@ runtime_manifest = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runtime_manifest)
 
 CLEANUP_SPEC = importlib.util.spec_from_file_location(
-    "px4_log_cleanup", RUNTIME_ROOT / "scripts" / "px4-log-cleanup.py"
+    "px4_log_cleanup", RUNTIME_ROOT / "scripts" / "log-cleanup.py"
 )
 assert CLEANUP_SPEC and CLEANUP_SPEC.loader
 px4_log_cleanup = importlib.util.module_from_spec(CLEANUP_SPEC)
@@ -196,7 +196,7 @@ class RuntimeManifestContractTests(unittest.TestCase):
                     runtime_manifest.promote_smoke(manifest_path, report_path, output_path)
 
     def test_template_keeps_desktop_fields(self) -> None:
-        template = json.loads((RUNTIME / "runtime-manifest.template.json").read_text())
+        template = json.loads((RUNTIME / "manifest.template.json").read_text())
         schema = json.loads((RUNTIME / "manifest.schema.json").read_text())
         self.assertEqual(schema["properties"]["schemaVersion"]["const"], 1)
         self.assertEqual(set(schema["required"]), set(template))
@@ -522,7 +522,7 @@ class SystemdContractTests(unittest.TestCase):
         self.assertIn('--build-arg "DRONEDREAM_SOURCE_DATE_EPOCH=$source_date_epoch"', build_script)
         self.assertIn("ARG DRONEDREAM_SOURCE_DATE_EPOCH", dockerfile)
         self.assertIn("/opt/dronedream/source/runtime/engine/tools/engine_pack.py", dockerfile)
-        self.assertIn("/usr/lib/dronedream/engine-pack-manager.py", dockerfile)
+        self.assertIn("/usr/lib/dronedream/engine-manager.py", dockerfile)
         self.assertIn("--no-services", dockerfile)
         for required in (
             "test -L /opt/dronedream/engine/current",
@@ -591,7 +591,7 @@ class SystemdContractTests(unittest.TestCase):
 
     def test_runtime_image_prebuilds_the_same_px4_gazebo_target_used_by_smoke(self) -> None:
         dockerfile = (RUNTIME / "Dockerfile").read_text(encoding="utf-8")
-        smoke = (RUNTIME_ROOT / "scripts" / "px4-gazebo-smoke.py").read_text(encoding="utf-8")
+        smoke = (RUNTIME_ROOT / "scripts" / "flight-smoke.py").read_text(encoding="utf-8")
         runtime_check = (RUNTIME_ROOT / "scripts" / "runtime-check.sh").read_text(encoding="utf-8")
         self.assertIn("build/px4_sitl_default/bin/px4", dockerfile)
         self.assertIn("rootfs/etc/init.d-posix/rcS", dockerfile)
@@ -702,7 +702,7 @@ class SystemdContractTests(unittest.TestCase):
         )
         dockerfile = (RUNTIME / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("dronedream-px4-log-cleanup.timer", dockerfile)
-        source = (RUNTIME_ROOT / "scripts" / "px4-log-cleanup.py").read_text(encoding="utf-8")
+        source = (RUNTIME_ROOT / "scripts" / "log-cleanup.py").read_text(encoding="utf-8")
         self.assertIn("os.O_DIRECTORY", source)
         self.assertIn("os.O_NOFOLLOW", source)
         self.assertIn("os.stat(leaf, dir_fd=parent_fd, follow_symlinks=False)", source)

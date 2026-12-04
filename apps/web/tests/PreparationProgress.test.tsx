@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PreparationProgress } from "../src/features/autonomy/PreparationProgress";
-import { followPreparationProgress } from "../src/features/autonomy/preparationProgressTransport";
+import { followPreparationProgress } from "../src/features/autonomy/preparationStream";
 import { getAgentCorePreparationProgress } from "../src/features/autonomy/agentCore";
 
 vi.mock("../src/features/autonomy/agentCore", () => ({ getAgentCorePreparationProgress: vi.fn() }));

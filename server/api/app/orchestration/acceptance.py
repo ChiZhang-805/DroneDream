@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 
 from app import models
-from app.optimization.candidate_evidence_ledger import (
+from app.optimization.candidate_evidence import (
     candidate_evidence_chain_matches_current,
     candidate_evidence_receipt_required,
 )

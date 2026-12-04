@@ -5,7 +5,7 @@ transparent PNG files for each of the five products: a bat mark and a
 bat-plus-wordmark lockup. The ten files, their dimensions, hashes, visible
 names, palettes, and safety boundaries are fixed by `editions.json`.
 
-`brand-editions.v1.json` freezes the names, centered-dot lockup contract,
+`style.json` freezes the names, centered-dot lockup contract,
 palettes, surfaces, export dimensions, font source, and the presentation-only
 safety boundary. `source/approved/` contains the exact user-approved SIM, LAB,
 and FIELD mark and large-edition-label lockup bytes. Edition labels use the
@@ -30,13 +30,13 @@ the build; they must never be checked in as additional brand designs.
 Validate all canonical assets:
 
 ```text
-python tools/build-brand-assets.py --check
+python tools/build-brand.py --check
 ```
 
 Generate one edition's temporary Windows assets and favicon:
 
 ```text
-python tools/build-brand-assets.py --edition universal
+python tools/build-brand.py --edition universal
 ```
 
 The visible fifth-edition name is `DroneDream · AGENT`; `autonomy` remains an

@@ -9,7 +9,7 @@ import {
 } from "react";
 import { Download, Search, UsersRound } from "lucide-react";
 
-import { useAdminAccess } from "../features/admin/AdminAccessContext";
+import { useAdminAccess } from "../features/admin/AccessContext";
 import {
   ADMIN_TABLE_PAGE_SIZE,
   AdminConsoleError,
@@ -29,10 +29,10 @@ import {
   type AdminTopicRow,
   type AdminUserRow,
 } from "../features/admin/adminConsole";
-import { EditionLicenseStrip } from "../components/EditionLicenseStrip";
-import { useModalFocus } from "../hooks/useModalFocus";
+import { EditionLicenseStrip } from "../components/EditionLicense";
+import { useModalFocus } from "../hooks/useFocus";
 import { localeSafeError, useI18n } from "../i18n/I18nProvider";
-import { useEditionTheme } from "../theme/EditionThemeProvider";
+import { useEditionTheme } from "../theme/ThemeProvider";
 
 type AdminTab = "overview" | "models" | "users" | "community";
 

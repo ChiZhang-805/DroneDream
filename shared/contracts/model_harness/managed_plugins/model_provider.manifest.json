@@ -8,7 +8,7 @@
     "entrypoint": "_provider_generate",
     "module": "app.experiment_assistant",
     "source_path": "server/api/app/experiment_assistant.py",
-    "source_sha256": "5ad67677b4027c7053c59dd4918585963242dd87b4d4ac3312be630c1c044ac9"
+    "source_sha256": "2360c0cee98e1dd7cfe8f184e46686f6a7fb19072dc3f1a5ddae43449bea52bb"
   },
   "plugin_id": "dronedream.managed.model-provider",
   "schema_version": "dronedream.managed-plugin-manifest.v1",

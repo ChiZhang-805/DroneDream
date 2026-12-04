@@ -163,7 +163,7 @@ fleet.
 - Keep the bucket private. S3 storage exposes short-lived presigned download
   capability; local storage continues to use API streaming for compatibility.
 - Local-only installations can use the opt-in, DB-safe capacity policy in
-  [Local Artifact Capacity and Retention](../development/13-artifact-retention.md). S3/MinIO
+  [Local Artifact Capacity and Retention](../development/retention.md). S3/MinIO
   deployments should keep cleanup disabled and configure bucket lifecycle rules.
 - Keep the image tag-and-digest pairs pinned and scan them before each release.
   Dependency upgrades are explicit review events, never an automatic policy.

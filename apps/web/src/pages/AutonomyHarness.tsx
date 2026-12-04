@@ -26,7 +26,7 @@ import {
   MODEL_BAR_HEIGHT, MODEL_BAR_WIDTH, PUZZLE_HEIGHT, PUZZLE_TAB_DEPTH,
   categoryLabel, flowCertainty, harnessCategoryColors, layoutHarnessItems,
   puzzlePath, type FlowCertainty, type HarnessVisualPlacement,
-} from "../features/autonomy/harnessVisualLayout";
+} from "../features/autonomy/harnessLayout";
 import { createHarnessPreview } from "../features/autonomy/harnessPreview";
 import { isDesktopRuntime } from "../desktop/bridge";
 import { useI18n } from "../i18n/I18nProvider";

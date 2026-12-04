@@ -8,7 +8,7 @@ import type { RouteObject } from "react-router-dom";
 
 import { AppShell } from "./AppShell";
 import { isDesktopRuntime } from "./desktop/bridge";
-import { restoredHostedConsolePath } from "./hostedConsoleRouting";
+import { restoredHostedConsolePath } from "./consoleRouting";
 import { getDesktopStartupGateSession } from "./desktop/startupGate";
 import {
   BUILD_HAS_FIELD_WORKSPACE,
@@ -63,7 +63,7 @@ function appRoutes(desktopRuntime: boolean): RouteObject[] {
         {
           path: "jobs/new",
           lazy: async () => {
-            const { NewJobRoute } = await import("./pages/NewJobRoute");
+            const { NewJobRoute } = await import("./pages/JobRoute");
             return { Component: NewJobRoute };
           },
           loader: requireDesktopReadiness("experiment"),
@@ -166,7 +166,7 @@ function appRoutes(desktopRuntime: boolean): RouteObject[] {
         {
           path: "admin",
           lazy: async () => {
-            const { OrganizationAdminPage } = await import("./pages/OrganizationAdminPage");
+            const { OrganizationAdminPage } = await import("./pages/Organization");
             return { Component: OrganizationAdminPage };
           },
         },
@@ -195,13 +195,13 @@ function appRoutes(desktopRuntime: boolean): RouteObject[] {
         }, {
           path: "lab/hardware",
           lazy: async () => {
-            const { LabHardwareWorkspace } = await import("./lab/LabHardwareWorkspace");
+            const { LabHardwareWorkspace } = await import("./lab/Hardware");
             return { Component: LabHardwareWorkspace };
           },
         }, {
           path: "lab/validation",
           lazy: async () => {
-            const { LabValidationWorkspace } = await import("./lab/LabValidationWorkspace");
+            const { LabValidationWorkspace } = await import("./lab/Validation");
             return { Component: LabValidationWorkspace };
           },
         }] : []),
@@ -211,7 +211,7 @@ function appRoutes(desktopRuntime: boolean): RouteObject[] {
         }, {
           path: "field/:fieldPage",
           lazy: async () => {
-            const { UniversalFieldApp } = await import("./field/UniversalFieldApp");
+            const { UniversalFieldApp } = await import("./field/UniversalApp");
             return { Component: UniversalFieldApp };
           },
         }] : []),

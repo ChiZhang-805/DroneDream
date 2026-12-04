@@ -12,8 +12,8 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
         return (ROOT / relative_path).read_text(encoding="utf-8")
 
     def test_prune_and_deploy_share_the_same_lock(self) -> None:
-        deploy = self.read("apps/website/scripts/deploy-static-baota.sh")
-        prune = self.read("apps/website/scripts/prune-static-baota.sh")
+        deploy = self.read("apps/website/scripts/deploy-baota.sh")
+        prune = self.read("apps/website/scripts/prune-baota.sh")
 
         lock_statement = 'exec 9>"$base/.deploy.lock"'
         self.assertIn(lock_statement, deploy)
@@ -92,7 +92,7 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
     def test_readme_routes_baota_deployments_through_the_wrapper(self) -> None:
         readme = self.read("apps/website/README.md")
 
-        self.assertIn("deploy-static-baota.ps1", readme)
+        self.assertIn("deploy-baota.ps1", readme)
         self.assertIn('-SshKeyPath "$HOME\\.ssh\\DroneDream-deploy.pem"', readme)
         self.assertIn("StrictHostKeyChecking=yes", readme)
         self.assertIn("bare-IP", readme)
@@ -102,7 +102,7 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
         self.assertFalse((ROOT / "apps/website/config/nginx/dronedream-bootstrap.conf").exists())
 
     def test_wrapper_accepts_only_a_key_path_and_keeps_release_gates(self) -> None:
-        wrapper = self.read("apps/website/scripts/deploy-static-baota.ps1")
+        wrapper = self.read("apps/website/scripts/deploy-baota.ps1")
 
         self.assertRegex(
             wrapper,
@@ -114,7 +114,7 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
         self.assertIn("BatchMode=yes", wrapper)
         self.assertIn("Test-SiteIntegrityManifest", wrapper)
         self.assertIn("sha256sum --check -", wrapper)
-        self.assertIn("deploy-static-baota.sh", wrapper)
+        self.assertIn("deploy-baota.sh", wrapper)
         self.assertIn("dronedream-staging.conf", wrapper)
         self.assertIn("dronedream-public.conf", wrapper)
         self.assertIn("deployment-targets.json", wrapper)
@@ -125,7 +125,7 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
         self.assertIn("max-age=31536000", wrapper)
         self.assertNotRegex(wrapper, re.compile(r"(?i)private[-_ ]?key\s*=\s*['\"]"))
 
-        remote_deploy = self.read("apps/website/scripts/deploy-static-baota.sh")
+        remote_deploy = self.read("apps/website/scripts/deploy-baota.sh")
         self.assertIn("http://127.0.0.1:18080/console/", remote_deploy)
         self.assertIn('--resolve "$public_host:443:127.0.0.1"', remote_deploy)
         self.assertIn("validate_preserved_public_vhost", remote_deploy)
@@ -135,7 +135,7 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
         self.assertIn("camera=\\(self\\)", remote_deploy)
 
     def test_remote_rollback_never_removes_a_preserved_tls_vhost(self) -> None:
-        remote_deploy = self.read("apps/website/scripts/deploy-static-baota.sh")
+        remote_deploy = self.read("apps/website/scripts/deploy-baota.sh")
 
         self.assertIn("public_config_changed=0", remote_deploy)
         self.assertIn("if [[ $public_config_changed -eq 1 ]]; then", remote_deploy)
@@ -156,7 +156,7 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
         self.assertLess(changed_gate, remove_vhost)
 
     def test_pages_custom_domain_is_opt_in_until_dns_is_ready(self) -> None:
-        builder = self.read("apps/website/scripts/build-pages-site.ps1")
+        builder = self.read("apps/website/scripts/build-pages.ps1")
         workflow = self.read(".github/workflows/pages.yml")
 
         self.assertIn("DRONEDREAM_CUSTOM_DOMAIN", builder)
@@ -174,10 +174,10 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
         self.assertIn("timeout: 1200000", workflow)
 
     def test_release_build_and_deploy_accept_edition_scoped_msvc_artifacts(self) -> None:
-        pages_builder = self.read("apps/website/scripts/build-pages-site.ps1")
-        release_builder = self.read("apps/website/scripts/build-release-site.ps1")
-        wrapper = self.read("apps/website/scripts/deploy-static-baota.ps1")
-        remote_deploy = self.read("apps/website/scripts/deploy-static-baota.sh")
+        pages_builder = self.read("apps/website/scripts/build-pages.ps1")
+        release_builder = self.read("apps/website/scripts/build-release.ps1")
+        wrapper = self.read("apps/website/scripts/deploy-baota.ps1")
+        remote_deploy = self.read("apps/website/scripts/deploy-baota.sh")
 
         for script in (pages_builder, wrapper, remote_deploy):
             for product in (
@@ -216,7 +216,7 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
         self.assertIn("buildNumber = $BuildNumber", release_builder)
 
     def test_pages_build_verifies_policy_source_and_compiled_policy_links(self) -> None:
-        builder = self.read("apps/website/scripts/build-pages-site.ps1")
+        builder = self.read("apps/website/scripts/build-pages.ps1")
         policy = self.read("docs/release/code-signing.md")
 
         self.assertIn('"SignPath.io"', builder)

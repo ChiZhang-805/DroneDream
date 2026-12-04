@@ -20,7 +20,7 @@ from app.release.installer_integrity import (
     verify_new_immutable_installer_release,
     verify_public_installer_origin_audit,
 )
-from scripts.verify_public_installers import _write_audit
+from scripts.installers import _write_audit
 
 _FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures"
 _WEBSITE_RECEIPT = _FIXTURE_ROOT / "installer_public_recheck_20260728.json"
@@ -502,7 +502,7 @@ def test_windows_audit_wrapper_observes_authenticode_without_status_override() -
         / "apps"
         / "desktop"
         / "scripts"
-        / "verify-public-installers.ps1"
+        / "verify-installers.ps1"
     )
     wrapper = wrapper_path.read_text(encoding="utf-8")
 
@@ -523,7 +523,7 @@ def test_formal_release_workflow_fails_closed_on_signing_and_source_binding() ->
     assert workflow.count("signing-policy-slug: test-signing") == 1
     assert workflow.count('if ($signature.Status -ne "Valid")') == 2
     assert "All five handoffs must share one source commit and build number." in workflow
-    assert "publish-five-edition-release.ps1" in workflow
+    assert "publish-release.ps1" in workflow
 
 
 def test_desktop_workflow_bounds_concurrency_and_artifact_retention() -> None:

@@ -92,8 +92,8 @@ vi.mock("../src/features/auth/AuthContext", async (importOriginal) => {
   };
 });
 
-vi.mock("../src/features/settings/cloudModelAccess", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../src/features/settings/cloudModelAccess")>();
+vi.mock("../src/features/settings/cloudAccess", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/features/settings/cloudAccess")>();
   return {
     ...original,
     getManagedModelUsage: usageMock.get,

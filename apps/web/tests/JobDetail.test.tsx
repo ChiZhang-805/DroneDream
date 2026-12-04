@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { JobDetail } from "../src/pages/JobDetail";
 import { apiClient } from "../src/api/client";
-import * as cloudModelAccess from "../src/features/settings/cloudModelAccess";
+import * as cloudModelAccess from "../src/features/settings/cloudAccess";
 import type { Artifact, Job, JobReport, TrialSummary } from "../src/types/api";
 
 const PHASE8_DEFAULTS = {

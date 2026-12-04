@@ -166,7 +166,7 @@ describe("CommunityPage public data loading", () => {
     const illustration = await screen.findByRole("img", {
       name: "No topics yet. A child prepares a quadcopter beside a flight-planning chalkboard.",
     });
-    expect(illustration).toHaveAttribute("src", "/community-empty-topics.webp");
+    expect(illustration).toHaveAttribute("src", "/community-empty.webp");
     expect(screen.getByRole("button", { name: "# Simulation" })).toBeVisible();
     expect(screen.queryByText(/New English community cards/i)).not.toBeInTheDocument();
   });

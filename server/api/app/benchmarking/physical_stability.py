@@ -22,7 +22,7 @@ from app.benchmarking.contracts import (
     Sha256Hex,
     canonical_sha256,
 )
-from app.optimization.prefinal_scenario_registry import (
+from app.optimization.frozen_scenarios import (
     build_prefinal_scenario_registry,
 )
 from app.simulator.base import JobConfig, TrialContext

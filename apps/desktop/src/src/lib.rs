@@ -1,13 +1,13 @@
 #[cfg(dronedream_agent)]
 mod agent_core;
+mod api_bridge;
 mod app_update;
+mod auth_audit;
+mod auth_vault;
 mod browser_auth;
-mod browser_auth_audit;
-mod browser_auth_vault;
 #[cfg(target_os = "windows")]
 mod caption_menu;
 mod component_update;
-mod desktop_api_bridge;
 mod distribution_plan;
 mod edition_safety;
 mod engine_pack;
@@ -141,7 +141,7 @@ pub fn run() {
         .manage(app_update::AppUpdateCoordinator::default())
         .manage(runtime_installer::RuntimeInstaller::default())
         .manage(runtime_keepalive::RuntimeKeepalive::default())
-        .manage(desktop_api_bridge::DesktopApiBridge::default());
+        .manage(api_bridge::DesktopApiBridge::default());
 
     #[cfg(dronedream_field)]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -172,8 +172,8 @@ pub fn run() {
         runtime_installer::start_runtime,
         runtime_installer::repair_runtime,
         distribution_plan::validate_distribution_plan,
-        desktop_api_bridge::desktop_api_request,
-        desktop_api_bridge::desktop_download_artifact,
+        api_bridge::desktop_api_request,
+        api_bridge::desktop_download_artifact,
         live_recording::save_live_recording,
         runtime_keepalive::stop_runtime_for_exit,
         component_update::check_component_updates,
@@ -234,8 +234,8 @@ pub fn run() {
         runtime_installer::start_runtime,
         runtime_installer::repair_runtime,
         distribution_plan::validate_distribution_plan,
-        desktop_api_bridge::desktop_api_request,
-        desktop_api_bridge::desktop_download_artifact,
+        api_bridge::desktop_api_request,
+        api_bridge::desktop_download_artifact,
         live_recording::save_live_recording,
         runtime_keepalive::stop_runtime_for_exit,
         component_update::check_component_updates,
@@ -296,8 +296,8 @@ pub fn run() {
         runtime_installer::start_runtime,
         runtime_installer::repair_runtime,
         distribution_plan::validate_distribution_plan,
-        desktop_api_bridge::desktop_api_request,
-        desktop_api_bridge::desktop_download_artifact,
+        api_bridge::desktop_api_request,
+        api_bridge::desktop_download_artifact,
         live_recording::save_live_recording,
         runtime_keepalive::stop_runtime_for_exit,
         component_update::check_component_updates,
@@ -359,8 +359,8 @@ pub fn run() {
         runtime_installer::start_runtime,
         runtime_installer::repair_runtime,
         distribution_plan::validate_distribution_plan,
-        desktop_api_bridge::desktop_api_request,
-        desktop_api_bridge::desktop_download_artifact,
+        api_bridge::desktop_api_request,
+        api_bridge::desktop_download_artifact,
         live_recording::save_live_recording,
         runtime_keepalive::stop_runtime_for_exit,
         component_update::check_component_updates,

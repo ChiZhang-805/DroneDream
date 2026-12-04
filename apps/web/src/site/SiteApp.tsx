@@ -18,9 +18,9 @@ import {
 
 import { BrandLockup } from "../components/BrandLockup";
 import { AuthCaptcha } from "../features/auth/AuthCaptcha";
-import { deleteCurrentAccount } from "../features/auth/accountSelfService";
+import { deleteCurrentAccount } from "../features/auth/accountService";
 import { useAuthOrLocal } from "../features/auth/AuthContext";
-import { getManagedModelUsage } from "../features/settings/cloudModelAccess";
+import { getManagedModelUsage } from "../features/settings/cloudAccess";
 import {
   getOrganizationAccess,
   type OrganizationAccess,
@@ -37,8 +37,8 @@ import { CliPage } from "./CliPage";
 import { HomeExperience } from "./HomeExperience";
 import { LegalPage } from "./LegalPage";
 import { ManualPage } from "./ManualPage";
-import { OAuthConsentPage } from "./OAuthConsentPage";
-import { DesktopProviderHandoffPage } from "./DesktopProviderHandoffPage";
+import { OAuthConsentPage } from "./OAuthConsent";
+import { DesktopProviderHandoffPage } from "./HandoffPage";
 import {
   clearDesktopProviderReturn,
   desktopProviderFailureCallback,
@@ -48,8 +48,8 @@ import {
   markDesktopProviderRedirect,
   takeDesktopProviderPreference,
   type DesktopSocialProvider,
-} from "./desktopProviderHandoff";
-import { authorizationIdFromLocation } from "./oauthConsentPolicy";
+} from "./desktopHandoff";
+import { authorizationIdFromLocation } from "./consentPolicy";
 import { OrganizationPage } from "./OrganizationPage";
 import { PricingPage } from "./PricingPage";
 import { ProductPage } from "./ProductPage";

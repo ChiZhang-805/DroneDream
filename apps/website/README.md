@@ -47,7 +47,7 @@ and Deployment retention is governed by
 Build the Pages artifact locally with:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File apps/website/scripts/build-pages-site.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/website/scripts/build-pages.ps1
 ```
 
 The script produces `index.html`, `404.html`, `.nojekyll`, an optional `CNAME`,
@@ -62,7 +62,7 @@ to the website builder from the repository root. For a single-edition MSVC
 build:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File apps/website/scripts/build-release-site.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/website/scripts/build-release.ps1 `
   -EditionId universal `
   -CargoTargetRoot apps/desktop/src/target
 ```
@@ -70,7 +70,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File apps/website/scripts/build-r
 For the five-edition build handoff:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File apps/website/scripts/build-release-site.ps1 `
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/website/scripts/build-release.ps1 `
   -EditionId universal `
   -InstallerHandoffRoot "$env:LOCALAPPDATA/DroneDream/codex-builds/core-five-msvc"
 ```
@@ -103,7 +103,7 @@ The current host uses BaoTa's Nginx installation and this release layout:
   candidate -> releases/<release under validation>   # temporary
 ```
 
-`deploy-static-baota.sh` verifies the archive, manifest, release metadata,
+`deploy-baota.sh` verifies the archive, manifest, release metadata,
 installer checksum, security headers, and loopback-only staging vhost before it
 atomically switches `current`. Any failure restores the previous symlink and
 Nginx configuration.
@@ -115,7 +115,7 @@ Pass the private key **path**, never its contents.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass `
-  -File apps/website/scripts/deploy-static-baota.ps1 `
+  -File apps/website/scripts/deploy-baota.ps1 `
   -SshKeyPath "$HOME\.ssh\DroneDream-deploy.pem" `
   -TargetMode Production
 ```
@@ -143,7 +143,7 @@ Until DNS, filing, and TLS are complete, the explicit preview target remains:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass `
-  -File apps/website/scripts/deploy-static-baota.ps1 `
+  -File apps/website/scripts/deploy-baota.ps1 `
   -SshKeyPath "$HOME\.ssh\DroneDream-deploy.pem" `
   -TargetMode Preview
 ```
@@ -161,8 +161,8 @@ Run cleanup on the server. It is a dry run unless `--apply` is present and it
 uses the same lock as deployment:
 
 ```bash
-bash apps/website/scripts/prune-static-baota.sh 0.3.18-20260716T183330Z
-bash apps/website/scripts/prune-static-baota.sh --apply 0.3.18-20260716T183330Z
+bash apps/website/scripts/prune-baota.sh 0.3.18-20260716T183330Z
+bash apps/website/scripts/prune-baota.sh --apply 0.3.18-20260716T183330Z
 ```
 
 The active release is always retained. Additional release IDs supplied on the

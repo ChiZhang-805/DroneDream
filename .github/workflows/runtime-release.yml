@@ -57,7 +57,7 @@ jobs:
             exit 2
           fi
           python -m pip install --disable-pip-version-check \
-            --requirement runtime/installer/locks/release-tools-requirements.lock \
+            --requirement runtime/installer/locks/release-tools.lock \
             "pytest==9.1.1"
           python - <<'PY'
           import importlib.util
@@ -68,7 +68,7 @@ jobs:
           module = importlib.util.module_from_spec(spec)
           assert spec and spec.loader
           spec.loader.exec_module(module)
-          keys = module.validate_keyring(module.load_json(pathlib.Path("runtime/installer/release-public-keys.json")))
+          keys = module.validate_keyring(module.load_json(pathlib.Path("runtime/installer/release-keys.json")))
           if not keys:
               raise SystemExit("trusted runtime release keyring is empty")
           PY
@@ -194,7 +194,7 @@ jobs:
           python runtime/installer/tools/runtime_release.py verify \
             --manifest "$output/runtime-release.json" \
             --signature "$output/runtime-release.json.sig" \
-            --keyring runtime/installer/release-public-keys.json \
+            --keyring runtime/installer/release-keys.json \
             --payload-directory "$output"
           find "$output" -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
 
@@ -256,4 +256,4 @@ jobs:
       - name: Retain the latest run of each workflow
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/retain-workflow-runs.sh
+        run: bash .github/scripts/retain-runs.sh

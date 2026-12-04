@@ -26,7 +26,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
-use crate::{browser_auth_audit, browser_auth_vault};
+use crate::{auth_audit, auth_vault};
 
 const AUTH_RESULT_TEMPLATE: &str = include_str!("../browser-auth.html");
 const UNIVERSAL_BRAND_LOCKUP: &[u8] =
@@ -295,8 +295,7 @@ pub async fn begin_browser_auth(
     validate_request(&request)?;
     let identity = compiled_desktop_auth_identity()?;
     // Snapshot on the command thread, before delayed blocking work can race logout.
-    let vault_revision =
-        browser_auth_vault::begin_vault_operation(identity.credential_vault_namespace)?;
+    let vault_revision = auth_vault::begin_vault_operation(identity.credential_vault_namespace)?;
     let coordinator = app.state::<BrowserAuthCoordinator>();
     let cancelled = coordinator.begin()?;
     let app_for_listener = app.clone();
@@ -326,14 +325,14 @@ pub fn clear_browser_auth_vault() -> Result<bool, String> {
     let attempt_id_hash = sha256_hex(attempt_id.as_bytes());
     let state_hash = sha256_hex(format!("local-logout:{attempt_id}").as_bytes());
     let issued_at = Utc::now().to_rfc3339();
-    let outcome = browser_auth_vault::clear_refresh_token(identity.credential_vault_namespace);
+    let outcome = auth_vault::clear_refresh_token(identity.credential_vault_namespace);
     let completed_at = Utc::now().to_rfc3339();
     let (result, failure_code) = match &outcome {
         Ok(true) => ("local_logout", None),
         Ok(false) => ("local_logout_no_saved_session", None),
         Err(_) => ("local_logout_failed", Some("credential_vault_failed")),
     };
-    let receipt = browser_auth_audit::BrowserAuthAuditReceipt::new(
+    let receipt = auth_audit::BrowserAuthAuditReceipt::new(
         identity.edition_id,
         identity.auth_client_id,
         &attempt_id_hash,
@@ -345,7 +344,7 @@ pub fn clear_browser_auth_vault() -> Result<bool, String> {
         &completed_at,
         "native-command",
     );
-    browser_auth_audit::append_browser_auth_audit(&receipt)?;
+    auth_audit::append_browser_auth_audit(&receipt)?;
     outcome
 }
 
@@ -517,7 +516,7 @@ fn run_browser_auth(
     app: AppHandle,
     request: BrowserAuthRequest,
     cancelled: Arc<AtomicBool>,
-    vault_revision: browser_auth_vault::VaultRevision,
+    vault_revision: auth_vault::VaultRevision,
 ) -> Result<BrowserAuthSession, String> {
     let identity = compiled_desktop_auth_identity()?;
     let state = random_hex_32();
@@ -688,7 +687,7 @@ fn run_browser_auth(
                                 "Browser sign-in timed out. Start it again to retry.".to_owned()
                             );
                         }
-                        match browser_auth_vault::store_refresh_token(
+                        match auth_vault::store_refresh_token(
                             &vault_revision,
                             &subject_hash,
                             &refresh_token,
@@ -738,7 +737,7 @@ fn run_browser_auth(
 
     let outcome = if cancelled.load(Ordering::SeqCst) {
         if let Some(revision) = &committed_revision {
-            let _ = browser_auth_vault::clear_refresh_token_if_current(revision);
+            let _ = auth_vault::clear_refresh_token_if_current(revision);
         }
         Err("Browser sign-in was cancelled.".to_owned())
     } else {
@@ -764,7 +763,7 @@ fn run_browser_auth(
     };
     let attempt_id_hash = sha256_hex(attempt_id.as_bytes());
     let state_hash = sha256_hex(state.as_bytes());
-    let receipt = browser_auth_audit::BrowserAuthAuditReceipt::new(
+    let receipt = auth_audit::BrowserAuthAuditReceipt::new(
         identity.edition_id,
         identity.auth_client_id,
         &attempt_id_hash,
@@ -776,10 +775,10 @@ fn run_browser_auth(
         &completed_at,
         "loopback-http",
     );
-    if let Err(error) = browser_auth_audit::append_browser_auth_audit(&receipt) {
+    if let Err(error) = auth_audit::append_browser_auth_audit(&receipt) {
         if let Ok((_session, mut stream)) = outcome {
             if let Some(revision) = &committed_revision {
-                let _ = browser_auth_vault::clear_refresh_token_if_current(revision);
+                let _ = auth_vault::clear_refresh_token_if_current(revision);
             }
             if let Ok(page) = render_auth_error_page(&request.locale, identity, &attempt_id) {
                 let _ = write_html_response(&mut stream, page.as_bytes(), &attempt_id);
@@ -1189,7 +1188,7 @@ fn restore_browser_auth_vault_sync() -> Result<Option<BrowserAuthSession>, Strin
     let outcome = (|| -> Result<VaultRestoreOutcome, String> {
         let oauth_client_id = compiled_oauth_client_id()?;
         let Some((stored, revision)) =
-            browser_auth_vault::load_refresh_token(identity.credential_vault_namespace)?
+            auth_vault::load_refresh_token(identity.credential_vault_namespace)?
         else {
             return Ok(VaultRestoreOutcome::NoSavedSession);
         };
@@ -1200,17 +1199,17 @@ fn restore_browser_auth_vault_sync() -> Result<Option<BrowserAuthSession>, Strin
         ])? {
             TokenHttpOutcome::Accepted(response) => response,
             TokenHttpOutcome::Rejected => {
-                browser_auth_vault::clear_refresh_token_if_current(&revision)?;
+                auth_vault::clear_refresh_token_if_current(&revision)?;
                 return Ok(VaultRestoreOutcome::ReauthorizationRequired);
             }
         };
         let subject = validate_access_token_response(&token_response, oauth_client_id)
             .inspect_err(|_error| {
-                let _ = browser_auth_vault::clear_refresh_token_if_current(&revision);
+                let _ = auth_vault::clear_refresh_token_if_current(&revision);
             })?;
         let subject_hash = sha256_hex(subject.as_bytes());
         if subject_hash != stored.subject_hash {
-            let _ = browser_auth_vault::clear_refresh_token_if_current(&revision);
+            let _ = auth_vault::clear_refresh_token_if_current(&revision);
             return Err("The stored desktop session belongs to a different account.".to_owned());
         }
         let refresh_token = token_response
@@ -1218,7 +1217,7 @@ fn restore_browser_auth_vault_sync() -> Result<Option<BrowserAuthSession>, Strin
             .as_deref()
             .unwrap_or(&stored.refresh_token)
             .to_owned();
-        committed_revision = Some(browser_auth_vault::store_refresh_token(
+        committed_revision = Some(auth_vault::store_refresh_token(
             &revision,
             &subject_hash,
             &refresh_token,
@@ -1256,7 +1255,7 @@ fn restore_browser_auth_vault_sync() -> Result<Option<BrowserAuthSession>, Strin
             None,
         ),
     };
-    let receipt = browser_auth_audit::BrowserAuthAuditReceipt::new(
+    let receipt = auth_audit::BrowserAuthAuditReceipt::new(
         identity.edition_id,
         identity.auth_client_id,
         &attempt_id_hash,
@@ -1268,10 +1267,10 @@ fn restore_browser_auth_vault_sync() -> Result<Option<BrowserAuthSession>, Strin
         &completed_at,
         "credential-vault",
     );
-    if let Err(error) = browser_auth_audit::append_browser_auth_audit(&receipt) {
+    if let Err(error) = auth_audit::append_browser_auth_audit(&receipt) {
         if matches!(&outcome, Ok(VaultRestoreOutcome::Restored(_))) {
             if let Some(revision) = &committed_revision {
-                let _ = browser_auth_vault::clear_refresh_token_if_current(revision);
+                let _ = auth_vault::clear_refresh_token_if_current(revision);
             }
         }
         return Err(error);

@@ -87,7 +87,7 @@
             "properties": {
               "profileVersion": {"const": "1.0.0"},
               "profileManifestPath": {
-                "const": "release/desktop/config/engine-pack-profiles/sim-only.v1.json"
+                "const": "release/desktop/config/engine-pack-profiles/sim.json"
               },
               "includesLargeSimulator": {"const": true},
               "excludedSourcePaths": {

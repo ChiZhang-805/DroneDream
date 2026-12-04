@@ -18,7 +18,7 @@ from typing import Literal, TypeAlias, cast
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app import models, schemas
-from app.optimization.candidate_evidence_ledger import (
+from app.optimization.candidate_evidence import (
     CandidateEvidenceReceiptV2,
     current_candidate_evidence_receipt,
 )

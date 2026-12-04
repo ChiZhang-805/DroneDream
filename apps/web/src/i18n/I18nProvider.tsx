@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { BUILD_EDITION } from "../edition";
-import { launcherCopyForEdition } from "./launcherEditionCopy";
+import { launcherCopyForEdition } from "./launcherCopy";
 
 // The desktop product intentionally exposes exactly two independently authored
 // interfaces. Keeping this type closed prevents a partially translated locale

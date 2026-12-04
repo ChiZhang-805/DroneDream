@@ -28,7 +28,7 @@ from app.orchestration.harness_context import (
     HARNESS_EVIDENCE_SCHEMA_VERSION,
     HARNESS_TOOL_REGISTRY_VERSION,
 )
-from app.orchestration.llm_parameter_proposer import (
+from app.orchestration.parameter_proposer import (
     LLM_PROPOSER_PROMPT_SCHEMA_VERSION,
 )
 from app.parameters import CATALOG_VERSION, SUPPORTED_PX4_VERSIONS

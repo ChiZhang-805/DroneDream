@@ -59,7 +59,7 @@ import {
   assistantTaskOptions,
   storeAutonomyHandoff,
   type AssistantTaskType,
-} from "../features/experiment/assistantTaskRouter";
+} from "../features/experiment/assistantRouter";
 import { clearExperimentDraft } from "../features/experiment/draftStorage";
 import { publicDemoConsole } from "../features/demo/publicDemo";
 import { useOptionalAuth } from "../features/auth/AuthContext";
@@ -71,10 +71,10 @@ import {
   removeExperimentWorkspace,
   setActiveAssistantTenantContext,
 } from "../features/experiment/workspaceRegistry";
-import { assistantArtifactMatchesEdition } from "../features/experiment/assistantProductPolicy";
-import { useVoiceInput } from "../features/experiment/useVoiceInput";
-import { useModelAccess } from "../features/settings/ModelAccessContext";
-import { AssistantModelPicker } from "../components/AssistantModelPicker";
+import { assistantArtifactMatchesEdition } from "../features/experiment/assistantPolicy";
+import { useVoiceInput } from "../features/experiment/useVoice";
+import { useModelAccess } from "../features/settings/AccessContext";
+import { AssistantModelPicker } from "../components/ModelPicker";
 import {
   CloudModelAccessError,
   DEFAULT_MANAGED_MODEL_CATALOG,
@@ -83,13 +83,13 @@ import {
   issueManagedModelGrant,
   managedModelAvailableForAssistant,
   type ManagedModelCatalogEntry,
-} from "../features/settings/cloudModelAccess";
+} from "../features/settings/cloudAccess";
 import {
   localeSafeError,
   useI18n,
   type InterfaceLocale,
 } from "../i18n/I18nProvider";
-import { useEditionTheme } from "../theme/EditionThemeProvider";
+import { useEditionTheme } from "../theme/ThemeProvider";
 import type {
   ExperimentAssistantDocumentContext,
   ExperimentAssistantTurnResponse,

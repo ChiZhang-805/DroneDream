@@ -8,7 +8,7 @@ import { MetricCard } from "../components/MetricCard";
 import { StatusBadge } from "../components/StatusBadge";
 import { DataTable, type Column } from "../components/DataTable";
 import { Loading, ErrorState } from "../components/States";
-import { RuntimeAccessNotice } from "../components/RuntimeAccessNotice";
+import { RuntimeAccessNotice } from "../components/RuntimeNotice";
 import { useDesktopRuntimeAccess } from "../desktop/access";
 import { localeSafeError, useI18n } from "../i18n/I18nProvider";
 import type { TranslationKey } from "../i18n/I18nProvider";

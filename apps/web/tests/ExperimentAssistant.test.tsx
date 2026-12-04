@@ -8,14 +8,14 @@ import {
   createEmptyAssistantDraft,
   persistAssistantDraft,
 } from "../src/features/experiment/assistantDraft";
-import { loadAutonomyHandoff } from "../src/features/experiment/assistantTaskRouter";
+import { loadAutonomyHandoff } from "../src/features/experiment/assistantRouter";
 import {
   registerExperimentWorkspace,
 } from "../src/features/experiment/workspaceRegistry";
-import { ModelAccessProvider } from "../src/features/settings/ModelAccessProvider";
+import { ModelAccessProvider } from "../src/features/settings/AccessProvider";
 import { I18nProvider } from "../src/i18n/I18nProvider";
 import { ExperimentAssistant } from "../src/pages/ExperimentAssistant";
-import { EditionThemeProvider } from "../src/theme/EditionThemeProvider";
+import { EditionThemeProvider } from "../src/theme/ThemeProvider";
 import type { BrandEditionId } from "../src/brand/edition-brand.generated";
 import type { ExperimentAssistantTurnResponse } from "../src/types/api";
 

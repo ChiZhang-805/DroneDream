@@ -20,7 +20,7 @@ signed DroneDream desktop updater, so users still install one product update.
 New internal manifests use `manifest.schema.json` (`schemaVersion: 2`). This
 version binds the edition payload profile into the pack ID, so SIM, LAB,
 Universal, and FIELD cannot silently exchange differently scoped executable
-payloads. `manifest.v1.schema.json` is retained only to verify and replace
+payloads. `legacy.schema.json` is retained only to verify and replace
 legacy unscoped packs; the builder never emits v1. The external bundle
 descriptor and activation receipt remain schema v1 because their shapes did
 not change.

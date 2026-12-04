@@ -3,22 +3,22 @@ import {
   assistantArtifactMatchesEdition,
   isAssistantArtifactKind,
   type AssistantArtifactKind,
-} from "./assistantProductPolicy";
+} from "./assistantPolicy";
 import type {
   ExperimentAssistantDocumentContext,
   ExperimentAssistantTurnResponse,
 } from "../../types/api";
-import { getAuthAccessToken } from "../auth/authTokenStore";
+import { getAuthAccessToken } from "../auth/tokenStore";
 import {
   FetchDeadlineError,
   FetchResponseSizeError,
   fetchWithDeadline,
-} from "../../api/fetchWithDeadline";
+} from "../../api/fetchDeadline";
 import {
   CloudModelAccessError,
   type ManagedModelCatalogEntry,
-} from "../settings/cloudModelAccess";
-import type { AssistantTaskType } from "./assistantTaskRouter";
+} from "../settings/cloudAccess";
+import type { AssistantTaskType } from "./assistantRouter";
 
 export type AssistantRunState = "queued" | "processing" | "retry_wait" | "completed" | "failed";
 export type AssistantRunStage =

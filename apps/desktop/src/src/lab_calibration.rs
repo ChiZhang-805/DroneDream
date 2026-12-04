@@ -7,7 +7,7 @@ const SIM_PRODUCT_SOURCE: &str = "ef70567fe4c34f261fc9f16defb6e98e95f337dc";
 const SIM_MODEL_HARNESS_SOURCE: &str = "38731d530fdf3bfed6dde43167856f9c6b4a5d67";
 const FIELD_PRODUCT_SOURCE: &str = "2f8fa28564dab7b1ff264c853705535373cb9068";
 const COMMON_CORE_COMMIT: &str = "e374d3f8d96b1265fcdb06864208b676566e94d9";
-const LAB_MANIFEST: &str = include_str!("../../../../release/desktop/config/editions/lab.v1.json");
+const LAB_MANIFEST: &str = include_str!("../../../../release/desktop/config/editions/lab.json");
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

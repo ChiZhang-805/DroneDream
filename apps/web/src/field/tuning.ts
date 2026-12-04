@@ -5,7 +5,7 @@ import type {
   FieldTuningStatus,
 } from "../desktop/bridge";
 import { hardwareDomainEdition, hardwareDomainRuntimeProfile } from "./hardwareDomain";
-import { isFieldTuningDemoRequest } from "../desktop/fieldTuningRequest";
+import { isFieldTuningDemoRequest } from "../desktop/tuningRequest";
 
 // Explicit browser-only placeholders, not hashes of trained models or devices.
 const FIXTURE_COMMIT = "0000000000000000000000000000000000000000";

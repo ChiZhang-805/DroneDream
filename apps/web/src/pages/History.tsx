@@ -22,13 +22,13 @@ import { StatusBadge } from "../components/StatusBadge";
 import { statusTranslationKey } from "../components/statusLabels";
 import { type Column } from "../components/DataTable";
 import { Loading, ErrorState } from "../components/States";
-import { RuntimeAccessNotice } from "../components/RuntimeAccessNotice";
+import { RuntimeAccessNotice } from "../components/RuntimeNotice";
 import { useDesktopRuntimeAccess } from "../desktop/access";
 import { localeSafeError, useI18n } from "../i18n/I18nProvider";
 import type { TranslationKey } from "../i18n/I18nProvider";
 import { formatDateTime } from "../utils/format";
 import { openAppSettings } from "../appSettings";
-import { fetchAllHistoryJobs } from "../features/history/fetchAllHistoryJobs";
+import { fetchAllHistoryJobs } from "../features/history/historyJobs";
 
 type Translator = ReturnType<typeof useI18n>["t"];
 

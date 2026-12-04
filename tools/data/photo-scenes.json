@@ -1,0 +1,74 @@
+{
+  "scenes": {
+    "delft-aula-library": {
+      "name": "TU Delft Aula and Library",
+      "provider": "files",
+      "representation": "pretrained_photo_gaussians",
+      "project_url": "https://agile-giss.copernicus.org/articles/6/51/2025/",
+      "license": "CC-BY-4.0",
+      "license_url": "https://osf.io/p3cw7/",
+      "attribution": "Yu, Y. (2025). 3D Gaussian Splatting for Modern Architectural Heritage. doi:10.17605/OSF.IO/P3CW7",
+      "model": "scene.ply",
+      "files": [
+        {
+          "path": "scene.ply",
+          "url": "https://osf.io/download/73wq8/?version=1",
+          "bytes": 493823100,
+          "sha256": "c56b1a07559312fcf1c9ef150802995005b6e3b4f8cf0c501fb96cec5d5ca45a"
+        }
+      ],
+      "remaining": ["metric scale", "camera views", "collision geometry", "visual quality", "sensor integration", "flight qualification"]
+    },
+    "minneapolis-flat-roof": {
+      "name": "Minneapolis Commercial Building",
+      "provider": "huggingface",
+      "repository": "Matt1up/drone-building-scans",
+      "revision": "fde325fbd1d3636ffcf5d48aedc24cdbfc9a630f",
+      "include": ["README.md", "LICENSE*", "flat-roof/images/*", "flat-roof/poses/colmap/*", "flat-roof/controlpoints.txt", "flat-roof/model/flat-roof.glb"],
+      "representation": "calibrated_original_photos",
+      "project_url": "https://github.com/Matt1Up/drone-building-scans-dataset",
+      "license": "CC-BY-4.0",
+      "license_url": "https://github.com/Matt1Up/drone-building-scans-dataset/blob/main/LICENSE",
+      "attribution": "Drone Building Scans — Matthew Guertin, 2026. CC BY 4.0.",
+      "capture_date": "2026-08",
+      "images": "flat-roof/images",
+      "reconstruction": "flat-roof/poses/colmap",
+      "scale_basis": "Publisher's 1.997 m AprilTag control bar; independent verification pending",
+      "remaining": ["repair camera poses inconsistent with observed AprilTags", "camera calibration and distortion review", "photo Gaussian training", "reference mesh alignment", "sensor integration", "flight qualification"]
+    },
+    "tum-campus-reference": {
+      "name": "TUM Downtown Campus Reference Geometry",
+      "provider": "files",
+      "representation": "photogrammetry_reference_mesh",
+      "project_url": "https://tum2t.win/datasets/im-uas",
+      "license": "CC-BY-4.0",
+      "license_url": "https://zenodo.org/records/15282970",
+      "attribution": "Anders, K., Wang, J., Wysocki, O., Huang, X., Liu, S. (2025). UAV Laser Scanning and Photogrammetry of TUM Downtown Campus, v1.2.0. doi:10.5281/zenodo.15282970",
+      "files": [
+        {"path": "TUM_Downtown_Photogrammetry_20241217_Mesh.obj", "url": "https://zenodo.org/api/records/15282970/files/TUM_Downtown_Photogrammetry_20241217_Mesh.obj/content", "bytes": 91981534, "md5": "2d5fd9b70df14467836f5a2d2507ecb3"},
+        {"path": "TUM_Downtown_Photogrammetry_20241217_Mesh.mtl", "url": "https://zenodo.org/api/records/15282970/files/TUM_Downtown_Photogrammetry_20241217_Mesh.mtl/content", "bytes": 80, "md5": "ffb31d2b83f3c067d6afdeb8135a9b02"},
+        {"path": "TUM_Downtown_Photogrammetry_20241217_Mesh.jpg", "url": "https://zenodo.org/api/records/15282970/files/TUM_Downtown_Photogrammetry_20241217_Mesh.jpg/content", "bytes": 13406613, "md5": "739cd7f71cabfd6d92006fcaaccebbd3"},
+        {"path": "TUM_Downtown_Photogrammetry_20241217_Mesh_offset.xyz", "url": "https://zenodo.org/api/records/15282970/files/TUM_Downtown_Photogrammetry_20241217_Mesh_offset.xyz/content", "bytes": 32, "md5": "d6ce1e32f86d6d86ee47a0103df7b4a1"},
+        {"path": "TUM_Downtown_ULS_Photogrammetry_20241217_docu.pdf", "url": "https://zenodo.org/api/records/15282970/files/TUM_Downtown_ULS_Photogrammetry_20241217_docu.pdf/content", "bytes": 1256889, "md5": "3427e70196d1db6a126acb6f041da04a"}
+      ],
+      "remaining": ["original photo acquisition", "photo Gaussian training", "coordinate reference verification", "collision qualification", "sensor integration", "flight qualification"]
+    },
+    "minneapolis-shingle-roof": {
+      "name": "Minneapolis Two Storey Building",
+      "provider": "huggingface",
+      "repository": "Matt1up/drone-building-scans",
+      "revision": "fde325fbd1d3636ffcf5d48aedc24cdbfc9a630f",
+      "include": ["README.md", "LICENSE*", "shingle-roof/images/*", "shingle-roof/poses/colmap/*", "shingle-roof/model/*.glb"],
+      "representation": "calibrated_original_photos",
+      "project_url": "https://github.com/Matt1Up/drone-building-scans-dataset",
+      "license": "CC-BY-4.0",
+      "license_url": "https://github.com/Matt1Up/drone-building-scans-dataset/blob/main/LICENSE",
+      "attribution": "Drone Building Scans — Matthew Guertin, 2026. CC BY 4.0.",
+      "capture_date": "2026-08",
+      "images": "shingle-roof/images",
+      "reconstruction": "shingle-roof/poses/colmap",
+      "scale_basis": "Unscaled publisher reconstruction",
+      "remaining": ["metric scale", "camera calibration and distortion review", "photo Gaussian training", "sensor integration", "flight qualification"]
+    }
+  }
+}

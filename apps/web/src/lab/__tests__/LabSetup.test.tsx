@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { LabSetup } from "../LabSetup";
-import fakeReceipt from "../__fixtures__/sim-qualification-receipt.fake.json";
+import fakeReceipt from "../__fixtures__/sim-receipt.fake.json";
 
 function renderLab(locale: "en" | "zh-CN" = "en") {
   window.localStorage.setItem("drone-dream:locale", locale);

@@ -23,7 +23,7 @@ import ManualArchitecture from "./ManualArchitecture";
 import {
   getArchitectureSections,
   type ArchitectureSectionId,
-} from "./manualArchitectureData";
+} from "./architectureData";
 
 const ManualDocument = lazy(() => import("./ManualDocument"));
 

@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
-import { AutonomyConversationSidebar } from "../src/components/AutonomyConversationSidebar";
+import { AutonomyConversationSidebar } from "../src/components/MissionSidebar";
 import { listAutonomyConversations, loadAutonomyConversation, preserveLegacyAutonomyConversation, saveAutonomyConversation, updateAutonomyConversation } from "../src/features/autonomy/conversationStore";
 import { defaultAutonomyWorkspace, saveAutonomyWorkspace } from "../src/features/autonomy/workspaceStore";
 

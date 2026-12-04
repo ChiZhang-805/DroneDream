@@ -181,11 +181,11 @@ metadata, signs it with Ed25519, and can verify/reassemble it atomically.
 
 The private key is accepted only from an environment variable during signing;
 it is never committed. The trusted public-key file is
-`runtime/installer/release-public-keys.json`; it contains the first beta public trust
+`runtime/installer/release-keys.json`; it contains the first beta public trust
 anchor only. Publishing and installation fail closed for absent, malformed,
 retired, or unknown signing keys.
 
-See [the manifest-signed runtime release guide](../../docs/development/14-runtime-release.md) for the
+See [the manifest-signed runtime release guide](../../docs/development/runtime-release.md) for the
 exact schema, one-time key setup, GitHub Release asset layout, self-hosted
 workflow, and installer trust model. The workflow is manual and defaults to a
 non-publishing verification run.

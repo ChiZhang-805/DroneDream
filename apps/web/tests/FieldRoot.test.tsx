@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FieldLocaleProvider } from "../src/field/FieldLocaleProvider";
+import { FieldLocaleProvider } from "../src/field/LocaleProvider";
 
 const fieldAuth = vi.hoisted(() => ({
   account: { id: "field-pilot" } as { id: string } | null,
@@ -68,7 +68,7 @@ describe("FieldRoot", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
     expect(screen.getByRole("button", { name: "Enter workspace" })).toBeDisabled();
     expect(container.querySelector("img.launcher-flight-image"))
-      .toHaveAttribute("src", expect.stringMatching(/launcher-campus(?:-(?:universal|sim|lab|field))?\.png/u));
+      .toHaveAttribute("src", expect.stringMatching(/launcher-(?:universal|sim|lab|field)\.png/u));
     expect(container.querySelector("canvas, .drone-launch-scene")).toBeNull();
     expect([...container.querySelectorAll(".launcher-stage-list strong")].map((node) => node.textContent))
       .toEqual(["Check system", "Start device services", "Connect services", "Open workspace"]);

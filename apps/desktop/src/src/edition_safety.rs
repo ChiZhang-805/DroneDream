@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::distribution_plan::{native_safety_catalog_snapshot, NativeSafetyCatalogSnapshot};
 
 const EXECUTION_GATE_RAW: &str =
-    include_str!("../../../../release/desktop/config/safety/edition-execution-gate.v1.json");
+    include_str!("../../../../release/desktop/config/safety/execution.json");
 const REQUIRED_EVIDENCE_TYPES: [&str; 8] = [
     "trusted-qualification",
     "parameter-snapshot",
@@ -946,7 +946,7 @@ mod tests {
 
     fn fixture_value() -> Value {
         serde_json::from_str::<Value>(include_str!(
-            "../../../../release/desktop/tests/fixtures/edition-safety-cases.v1.json"
+            "../../../../release/desktop/tests/fixtures/safety.json"
         ))
         .expect("fixture JSON")
         .pointer("/baseRequest")
@@ -956,19 +956,19 @@ mod tests {
 
     fn bind_fixture_to_active_edition_manifest(value: &mut Value) {
         let manifest = match value.pointer("/editionId").and_then(Value::as_str) {
-            Some("sim") => include_str!("../../../../release/desktop/config/editions/sim.v1.json"),
-            Some("lab") => include_str!("../../../../release/desktop/config/editions/lab.v1.json"),
+            Some("sim") => include_str!("../../../../release/desktop/config/editions/sim.json"),
+            Some("lab") => include_str!("../../../../release/desktop/config/editions/lab.json"),
             Some("field") => {
-                include_str!("../../../../release/desktop/config/editions/field.v1.json")
+                include_str!("../../../../release/desktop/config/editions/field.json")
             }
             _ => panic!("fixture edition must select an active edition manifest"),
         };
         value["policy"]["editionManifestSha256"] = Value::String(sha256_hex(manifest.as_bytes()));
 
         let vehicle_pack = match value.pointer("/vehicle/packId").and_then(Value::as_str) {
-            Some("holybro-s500-v2-pixhawk6c") => include_str!(
-                "../../../../release/desktop/config/vehicle-packs/holybro-s500-v2-pixhawk6c.v1.json"
-            ),
+            Some("holybro-s500-v2-pixhawk6c") => {
+                include_str!("../../../../release/desktop/config/vehicle-packs/s500.json")
+            }
             _ => panic!("fixture must select an embedded Vehicle Pack manifest"),
         };
         value["vehicle"]["packManifestSha256"] = Value::String(sha256_hex(vehicle_pack.as_bytes()));
@@ -1180,7 +1180,7 @@ mod tests {
         let (mut value, mut observation) = fixture();
         value["editionId"] = Value::String("sim".to_string());
         value["policy"]["editionManifestSha256"] = Value::String(sha256_hex(
-            include_str!("../../../../release/desktop/config/editions/sim.v1.json").as_bytes(),
+            include_str!("../../../../release/desktop/config/editions/sim.json").as_bytes(),
         ));
         refresh_context(&mut value);
         observation.test_catalog_override = true;

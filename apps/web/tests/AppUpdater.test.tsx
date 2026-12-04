@@ -40,7 +40,7 @@ vi.mock("../src/desktop/updaterContext", () => ({
   useAppUpdaterState: () => updaterState.current,
 }));
 
-vi.mock("../src/desktop/agentCoreStartup", () => ({
+vi.mock("../src/desktop/coreStartup", () => ({
   checkAgentCoreStartup: vi.fn(async () => undefined),
   getAgentCoreStartupState: () => "ready",
   subscribeAgentCoreStartup: () => () => undefined,

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { AutonomyExternalAssetReference } from "./assetLibraryStore";
+import type { AutonomyExternalAssetReference } from "./assetLibrary";
 import {
   catalogAssetDefinitions,
   catalogAssetKey,

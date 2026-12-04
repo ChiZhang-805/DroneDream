@@ -30,7 +30,7 @@ from app.simulator import (
 )
 
 _EXAMPLE_SIM = (
-    Path(__file__).resolve().parents[3] / "tools" / "simulators" / "example_real_simulator.py"
+    Path(__file__).resolve().parents[3] / "tools" / "simulators" / "example.py"
 )
 
 

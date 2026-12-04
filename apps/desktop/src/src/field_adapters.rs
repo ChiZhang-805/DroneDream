@@ -21,28 +21,26 @@ use mavlink::{peek_reader::PeekReader, Message};
 use crate::hardware_domain;
 
 const CATALOG_RAW: &str =
-    include_str!("../../../../release/desktop/config/editions/field/adapters/catalog.v1.json");
+    include_str!("../../../../release/desktop/config/editions/field/adapters/catalog.json");
 const MAVLINK_COMMON_RAW: &str = include_str!(
-    "../../../../release/desktop/config/editions/field/adapters/packages/mavlink-common-v2.adapter.json"
+    "../../../../release/desktop/config/editions/field/adapters/packages/mavlink.json"
 );
-const MAVLINK_PX4_RAW: &str = include_str!(
-    "../../../../release/desktop/config/editions/field/adapters/packages/mavlink-px4-v2.adapter.json"
-);
+const MAVLINK_PX4_RAW: &str =
+    include_str!("../../../../release/desktop/config/editions/field/adapters/packages/px4.json");
 const MAVLINK_ARDUPILOT_RAW: &str = include_str!(
-    "../../../../release/desktop/config/editions/field/adapters/packages/mavlink-ardupilotmega-v2.adapter.json"
+    "../../../../release/desktop/config/editions/field/adapters/packages/ardupilot.json"
 );
 const CRAZYFLIE_CRTP_RAW: &str = include_str!(
     "../../../../release/desktop/config/editions/field/adapters/packages/crazyflie-crtp.adapter.json"
 );
 const BETAFLIGHT_MSP_RAW: &str = include_str!(
-    "../../../../release/desktop/config/editions/field/adapters/packages/betaflight-msp-v1.adapter.json"
+    "../../../../release/desktop/config/editions/field/adapters/packages/betaflight.json"
 );
 const DRONECAN_RAW: &str = include_str!(
-    "../../../../release/desktop/config/editions/field/adapters/packages/dronecan-v1.adapter.json"
+    "../../../../release/desktop/config/editions/field/adapters/packages/dronecan.json"
 );
-const TELLO_STATE_RAW: &str = include_str!(
-    "../../../../release/desktop/config/editions/field/adapters/packages/tello-state-v2.adapter.json"
-);
+const TELLO_STATE_RAW: &str =
+    include_str!("../../../../release/desktop/config/editions/field/adapters/packages/tello.json");
 const FIELD_ADAPTER_TRANSPORTS: [&str; 8] = [
     "serial",
     "can",

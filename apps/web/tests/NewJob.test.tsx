@@ -10,9 +10,9 @@ import {
   LEGACY_EXPERIMENT_DRAFT_KEY,
 } from "../src/features/experiment/draftStorage";
 import type { BackendCapabilitiesResponse, Job } from "../src/types/api";
-import { ModelAccessProvider } from "../src/features/settings/ModelAccessProvider";
-import type { ModelAccessSettings } from "../src/features/settings/ModelAccessContext";
-import { EditionThemeProvider } from "../src/theme/EditionThemeProvider";
+import { ModelAccessProvider } from "../src/features/settings/AccessProvider";
+import type { ModelAccessSettings } from "../src/features/settings/AccessContext";
+import { EditionThemeProvider } from "../src/theme/ThemeProvider";
 import {
   listExperimentWorkspaces,
   updateExperimentWorkspace,

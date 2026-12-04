@@ -9,73 +9,59 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const CAPABILITY_POLICY_RAW: &str =
-    include_str!("../../../../release/desktop/config/capabilities/core-capabilities.v1.json");
+    include_str!("../../../../release/desktop/config/capabilities/core.json");
 const VEHICLE_REGISTRY_RAW: &str =
-    include_str!("../../../../release/desktop/config/vehicle-packs/registry.v1.json");
+    include_str!("../../../../release/desktop/config/vehicle-packs/registry.json");
 const EDITION_DOCUMENTS: [(&str, &str); 4] = [
     (
         "sim",
-        include_str!("../../../../release/desktop/config/editions/sim.v1.json"),
+        include_str!("../../../../release/desktop/config/editions/sim.json"),
     ),
     (
         "lab",
-        include_str!("../../../../release/desktop/config/editions/lab.v1.json"),
+        include_str!("../../../../release/desktop/config/editions/lab.json"),
     ),
     (
         "field",
-        include_str!("../../../../release/desktop/config/editions/field.v1.json"),
+        include_str!("../../../../release/desktop/config/editions/field.json"),
     ),
     (
         "autonomy",
-        include_str!("../../../../release/desktop/config/editions/autonomy.v1.json"),
+        include_str!("../../../../release/desktop/config/editions/autonomy.json"),
     ),
 ];
 const VEHICLE_PACK_DOCUMENTS: [(&str, &str); 8] = [
     (
         "px4-gazebo-x500-reference",
-        include_str!(
-            "../../../../release/desktop/config/vehicle-packs/px4-gazebo-x500-reference.v1.json"
-        ),
+        include_str!("../../../../release/desktop/config/vehicle-packs/x500-sim.json"),
     ),
     (
         "holybro-x500-v2-pixhawk6",
-        include_str!(
-            "../../../../release/desktop/config/vehicle-packs/holybro-x500-v2-pixhawk6.v1.json"
-        ),
+        include_str!("../../../../release/desktop/config/vehicle-packs/x500.json"),
     ),
     (
         "holybro-s500-v2-pixhawk6c",
-        include_str!(
-            "../../../../release/desktop/config/vehicle-packs/holybro-s500-v2-pixhawk6c.v1.json"
-        ),
+        include_str!("../../../../release/desktop/config/vehicle-packs/s500.json"),
     ),
     (
         "holybro-qav250-pixhawk6c-mini",
-        include_str!(
-            "../../../../release/desktop/config/vehicle-packs/holybro-qav250-pixhawk6c-mini.v1.json"
-        ),
+        include_str!("../../../../release/desktop/config/vehicle-packs/qav250.json"),
     ),
     (
         "holybro-x650-pixhawk6",
-        include_str!(
-            "../../../../release/desktop/config/vehicle-packs/holybro-x650-pixhawk6.v1.json"
-        ),
+        include_str!("../../../../release/desktop/config/vehicle-packs/x650.json"),
     ),
     (
         "amovlab-p450-px4",
-        include_str!("../../../../release/desktop/config/vehicle-packs/amovlab-p450-px4.v1.json"),
+        include_str!("../../../../release/desktop/config/vehicle-packs/p450.json"),
     ),
     (
         "amovlab-mfp450-pixhawk6c",
-        include_str!(
-            "../../../../release/desktop/config/vehicle-packs/amovlab-mfp450-pixhawk6c.v1.json"
-        ),
+        include_str!("../../../../release/desktop/config/vehicle-packs/mfp450.json"),
     ),
     (
         "bitcraze-crazyflie-2-1-plus",
-        include_str!(
-            "../../../../release/desktop/config/vehicle-packs/bitcraze-crazyflie-2-1-plus.v1.json"
-        ),
+        include_str!("../../../../release/desktop/config/vehicle-packs/crazyflie.json"),
     ),
 ];
 

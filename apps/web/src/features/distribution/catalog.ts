@@ -1,4 +1,4 @@
-import rawCatalog from "./catalog.v1.json";
+import rawCatalog from "./catalog.json";
 
 export const EDITION_IDS = ["sim", "lab", "field"] as const;
 export const VEHICLE_PACK_EDITION_IDS = ["sim", "lab", "field", "autonomy"] as const;

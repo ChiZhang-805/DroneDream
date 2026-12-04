@@ -20,9 +20,9 @@ import {
   ACTIVATE_DESKTOP_AUTH_EVENT,
   ADOPT_DESKTOP_AUTH_EVENT,
   DESKTOP_AUTH_REFRESH_FAILED_EVENT,
-} from "./desktopAuthActivation";
+} from "./desktopActivation";
 import { clearBrowserAuthSessionRefresh } from "./browserAuth";
-import { getAuthAccessToken, setAuthAccessToken } from "./authTokenStore";
+import { getAuthAccessToken, setAuthAccessToken } from "./tokenStore";
 import {
   appleAuthEnabled,
   browserAuthConfiguration,

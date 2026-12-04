@@ -175,7 +175,7 @@ class RuntimeReleaseTests(unittest.TestCase):
             directory = Path(name)
             _, manifest_path = self._package(directory)
             signature, _, _ = self._sign(directory, manifest_path)
-            empty_keyring = RUNTIME / "release-public-keys.json"
+            empty_keyring = RUNTIME / "release-keys.json"
             with self.assertRaisesRegex(runtime_release.ReleaseError, "trusted keyring"):
                 runtime_release.verify_signature(manifest_path, signature, empty_keyring)
 
@@ -291,7 +291,7 @@ class RuntimeReleaseTests(unittest.TestCase):
             self.assertFalse((directory / "release").exists())
 
     def test_committed_schemas_and_trusted_keyring_are_safe(self) -> None:
-        keyring_path = RUNTIME / "release-public-keys.json"
+        keyring_path = RUNTIME / "release-keys.json"
         keyring = runtime_release.load_json(keyring_path)
         trusted_keys = runtime_release.validate_keyring(keyring)
         self.assertEqual(len(trusted_keys), 1)
@@ -317,7 +317,7 @@ class RuntimeReleaseTests(unittest.TestCase):
         manifest = runtime_release.verify_signature(
             fixture,
             Path(f"{fixture}.sig"),
-            RUNTIME / "release-public-keys.json",
+            RUNTIME / "release-keys.json",
         )
         self.assertEqual(
             manifest["runtime"]["buildId"],

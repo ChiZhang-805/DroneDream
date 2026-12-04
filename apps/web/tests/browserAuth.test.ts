@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAuthAccessToken, setAuthAccessToken } from "../src/features/auth/authTokenStore";
+import { getAuthAccessToken, setAuthAccessToken } from "../src/features/auth/tokenStore";
 
 const authMock = vi.hoisted(() => ({
   getUser: vi.fn(),

@@ -3,7 +3,7 @@ import {
   type SupabaseClient,
   type User,
 } from "npm:@supabase/supabase-js@2.110.8";
-import domainPolicyContractJson from "../../../../shared/contracts/model_harness/domain-policy.v1.json" with {
+import domainPolicyContractJson from "../../../../shared/contracts/model_harness/policy.json" with {
   type: "json",
 };
 

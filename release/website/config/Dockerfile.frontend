@@ -5,7 +5,7 @@ COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 COPY apps/web ./
 COPY shared/brand /app/shared/brand
-COPY release/desktop/config/editions/field/adapters/catalog.v1.json /app/release/desktop/config/editions/field/adapters/catalog.v1.json
+COPY release/desktop/config/editions/field/adapters/catalog.json /app/release/desktop/config/editions/field/adapters/catalog.json
 
 ARG VITE_API_BASE_URL=
 ARG VITE_DEMO_AUTH_TOKEN

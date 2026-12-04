@@ -1481,6 +1481,12 @@ body:has(.autonomy-platform-page),
   animation: autonomy-inline-aircraft-pulse 1.8s ease-out infinite;
 }
 
+.autonomy-inline-map-aircraft .autonomy-inline-map-position {
+  animation: none;
+  fill: #fff;
+  stroke: var(--dd-brand-middle);
+}
+
 .autonomy-inline-map-aircraft path {
   fill: #fff;
   stroke: var(--dd-brand-middle);

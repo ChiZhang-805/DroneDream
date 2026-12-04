@@ -15,7 +15,7 @@ from app.benchmarking.statistics import (
     BenchmarkStatisticalRunV1,
     evaluate_benchmark_statistics,
 )
-from scripts.evaluate_benchmark_statistics import evaluate_file
+from scripts.benchmark_stats import evaluate_file
 
 ARMS = (
     "dronedream_adaptive_1_4/v1",

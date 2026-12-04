@@ -1,0 +1,17 @@
+# Isolated offline training environment: Windows x64, CPython 3.10, NVIDIA GPU.
+# The prebuilt gsplat extension matches PyTorch 2.4 / CUDA 12.4.
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch==2.4.0+cu124
+gsplat @ https://github.com/nerfstudio-project/gsplat/releases/download/v1.5.3/gsplat-1.5.3%2Bpt24cu124-cp310-cp310-win_amd64.whl
+numpy==1.26.4
+defusedxml==0.7.1
+scipy==1.15.3
+Pillow==12.3.0
+opencv-python==4.11.0.86
+pycolmap==3.13.0
+pymeshlab==2025.7.post1
+jaxtyping==0.3.7
+rich==15.0.0
+ninja==1.13.2
+packaging==26.3
+setuptools==80.10.2

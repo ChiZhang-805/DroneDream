@@ -31,8 +31,7 @@ const COMPILED_DESKTOP_EDITION_ID: &str = env!("DRONEDREAM_DESKTOP_EDITION_ID");
 const COMPILED_EDITION_PROFILE: &str = env!("DRONEDREAM_EDITION_PROFILE");
 const DEFAULT_RELEASE_MANIFEST_URL: &str =
     env!("DRONEDREAM_PRODUCTION_RUNTIME_RELEASE_MANIFEST_URL");
-const TRUSTED_KEYRING: &str =
-    include_str!("../../../../runtime/installer/release-public-keys.json");
+const TRUSTED_KEYRING: &str = include_str!("../../../../runtime/installer/release-keys.json");
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const MAX_SIGNATURE_BYTES: u64 = 64 * 1024;
 const MAX_SMOKE_REPORT_BYTES: u64 = 4 * 1024 * 1024;
@@ -2738,7 +2737,7 @@ impl WslExecutor for ProductionWslExecutor {
                 "--exec",
                 "/usr/bin/python3",
                 "-c",
-                include_str!("../../../../runtime/scripts/restore-runtime-user-state.py"),
+                include_str!("../../../../runtime/scripts/restore-state.py"),
                 &backup,
             ],
             None,
@@ -6628,7 +6627,7 @@ mod tests {
         ));
         let elapsed = started.elapsed();
         let session_contract = if result.as_ref().is_ok_and(|report| report.is_ready()) {
-            crate::desktop_api_bridge::verify_live_anonymous_session_contract_for_test()
+            crate::api_bridge::verify_live_anonymous_session_contract_for_test()
         } else {
             Ok(())
         };

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import models, schemas
-from app.optimization.candidate_evidence_ledger import candidate_evidence_chain_matches_current
+from app.optimization.candidate_evidence import candidate_evidence_chain_matches_current
 from app.optimization.domain import ParameterDomain, SearchSpace
 from app.optimization.outcome_contract import build_selection_key, selection_order_key
 from app.optimization.outcome_evidence import (

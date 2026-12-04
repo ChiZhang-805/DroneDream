@@ -1,10 +1,10 @@
 /** Device appearance must remain usable even when browser persistence is denied. */
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appReducedMotionEnabled, setAppReducedMotionEnabled } from "../src/desktop/uiMotionPreferences";
-import { usePrefersReducedMotion } from "../src/hooks/usePrefersReducedMotion";
+import { appReducedMotionEnabled, setAppReducedMotionEnabled } from "../src/desktop/motionPreferences";
+import { usePrefersReducedMotion } from "../src/hooks/useMotion";
 import { loadUniversalMode, persistUniversalMode } from "../src/features/distribution/universalMode";
-import { EditionThemeProvider, useEditionTheme } from "../src/theme/EditionThemeProvider";
+import { EditionThemeProvider, useEditionTheme } from "../src/theme/ThemeProvider";
 
 afterEach(() => {
   cleanup();

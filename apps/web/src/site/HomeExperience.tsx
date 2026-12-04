@@ -12,17 +12,17 @@ import {
 import type { WebsiteRelease } from "./release";
 
 import heroCampus from "./assets/home/hero-campus.webp";
-import bridgeInspection from "./assets/home/card-bridge-inspection.webp";
-import campusDelivery from "./assets/home/card-campus-delivery.webp";
-import coastalWindTest from "./assets/home/card-coastal-wind-test.webp";
-import constructionProgress from "./assets/home/card-construction-progress.webp";
-import emergencySearch from "./assets/home/card-emergency-search.webp";
-import forestMapping from "./assets/home/card-forest-mapping.webp";
-import hospitalLogistics from "./assets/home/card-hospital-logistics.webp";
-import industrialMapping from "./assets/home/card-industrial-mapping.webp";
-import nightPatrol from "./assets/home/card-night-patrol.webp";
-import solarSurvey from "./assets/home/card-solar-survey.webp";
-import warehouseInventory from "./assets/home/card-warehouse-inventory.webp";
+import bridgeInspection from "./assets/home/bridge-inspection.webp";
+import campusDelivery from "./assets/home/campus-delivery.webp";
+import coastalWindTest from "./assets/home/coastal-wind.webp";
+import constructionProgress from "./assets/home/construction-progress.webp";
+import emergencySearch from "./assets/home/emergency-search.webp";
+import forestMapping from "./assets/home/forest-mapping.webp";
+import hospitalLogistics from "./assets/home/hospital-logistics.webp";
+import industrialMapping from "./assets/home/industrial-mapping.webp";
+import nightPatrol from "./assets/home/night-patrol.webp";
+import solarSurvey from "./assets/home/solar-survey.webp";
+import warehouseInventory from "./assets/home/warehouse-inventory.webp";
 
 const missionCards = [
   { title: "Campus delivery", image: campusDelivery },

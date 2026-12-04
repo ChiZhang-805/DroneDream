@@ -19,7 +19,7 @@ serde_json = "1"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dronecan = { version = "=0.1.0", default-features = false, features = ["std"] }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 hex = "0.4"
 minisign-verify = "0.2"
 mavlink = { version = "=0.18.0", default-features = false, features = ["std", "dialect-common", "dialect-ardupilotmega"] }

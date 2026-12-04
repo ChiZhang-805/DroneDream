@@ -4,7 +4,7 @@ import { apiClient, ApiClientError } from "../api/client";
 import { SectionCard } from "./SectionCard";
 import { Alert } from "./Alert";
 import { Loading, Empty } from "./States";
-import type { ReplayArtifacts } from "./trajectoryReplayUtils";
+import type { ReplayArtifacts } from "./replayUtils";
 import { localeSafeError, useI18n } from "../i18n/I18nProvider";
 import {
   extractPoints,
@@ -13,7 +13,7 @@ import {
   to2DViewBoxCoordinates,
   to3DProjectedCoordinates,
   type ReplayPoint,
-} from "./trajectoryReplayMath";
+} from "./replayMath";
 
 interface ReplayMeta {
   scenario?: string;

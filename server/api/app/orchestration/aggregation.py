@@ -41,7 +41,7 @@ from sqlalchemy.orm import Session
 from app import models, schemas
 from app.config import get_settings
 from app.db import SessionLocal
-from app.optimization.candidate_evidence_ledger import (
+from app.optimization.candidate_evidence import (
     candidate_evidence_chain_matches_current,
     candidate_evidence_receipt_required,
     record_candidate_evidence_receipt,
@@ -102,7 +102,7 @@ from app.orchestration.first_qualified import (
     freeze_first_qualified_candidate,
     stage_first_qualified_dispatch_stop,
 )
-from app.orchestration.outcome_contract_guard import check_job_outcome_contract
+from app.orchestration.outcome_guard import check_job_outcome_contract
 from app.orchestration.qualification import SEALED_QUALIFICATION_POLICY_VERSION
 from app.orchestration.qualification_coordinator import (
     QualificationCoordinatorError,
@@ -2148,7 +2148,7 @@ def _try_continue_iterative_optimizer(
         dispatch_next_harness_generation,
         dispatch_next_llm_generation,
     )
-    from app.orchestration.llm_parameter_proposer import OpenAIClientLike
+    from app.orchestration.parameter_proposer import OpenAIClientLike
 
     client_cast: OpenAIClientLike | None = None
     if llm_client is not None:

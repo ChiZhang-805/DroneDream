@@ -93,7 +93,7 @@ describe("assistant orchestration client", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { orchestrateAssistantTurn } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -142,7 +142,7 @@ describe("assistant orchestration client", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { orchestrateAssistantTurn } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -174,7 +174,7 @@ describe("assistant orchestration client", () => {
         status: 200,
         headers: { "Content-Type": "application/json" },
       }));
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { getAssistantWorkspace, orchestrateAssistantTurn } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -238,7 +238,7 @@ describe("assistant orchestration client", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { getAssistantWorkspaceIndex } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -295,7 +295,7 @@ describe("assistant orchestration client", () => {
         },
       }), { status: 200, headers: { "Content-Type": "application/json" } }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { getAssistantWorkspaceIndex } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -307,7 +307,7 @@ describe("assistant orchestration client", () => {
 
   it("fails before networking when no signed-in account token is present", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { orchestrateAssistantTurn } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -335,7 +335,7 @@ describe("assistant orchestration client", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { orchestrateAssistantTurn } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -362,7 +362,7 @@ describe("assistant orchestration client", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { orchestrateAssistantTurn } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -391,7 +391,7 @@ describe("assistant orchestration client", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { orchestrateAssistantTurn } = await import(
       "../src/features/experiment/assistantOrchestration"
     );
@@ -457,7 +457,7 @@ describe("assistant orchestration client", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const {
       getAssistantWorkspace,
       latestCompletedAssistantResponse,
@@ -516,7 +516,7 @@ describe("assistant orchestration client", () => {
         headers: { "Content-Type": "application/json" },
       }),
     );
-    const { setAuthAccessToken } = await import("../src/features/auth/authTokenStore");
+    const { setAuthAccessToken } = await import("../src/features/auth/tokenStore");
     const { getAssistantWorkspace } = await import(
       "../src/features/experiment/assistantOrchestration"
     );

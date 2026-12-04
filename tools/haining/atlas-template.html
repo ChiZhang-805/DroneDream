@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>浙大海宁 · 校园实景图集</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ef;color:#162e34;font:16px "Microsoft YaHei UI",system-ui,sans-serif}main{max-width:1440px;margin:auto;padding:clamp(15px,3.2vw,48px)}header{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:24px}h1{font-size:clamp(24px,3vw,40px);line-height:1.2;letter-spacing:-.04em;margin:0}header p{margin:10px 0 0;color:#416168}a{color:#075b60}section{display:grid;grid-template-columns:clamp(220px,24%,330px) minmax(0,1fr);gap:18px}aside,figure{background:#fff;border:1px solid #d5dfdd;border-radius:12px;margin:0;overflow:hidden}aside{padding:12px;display:flex;flex-direction:column;gap:8px}select,input,button{font:inherit;color:inherit}select,input{border-radius:6px;border:1px solid #b9c8c8;background:white;padding:7px;width:100%}nav{overflow:auto;height:min(53vw,700px)}nav button{display:block;width:100%;border:0;background:transparent;text-align:left;border-radius:5px;padding:9px}button:hover{background:#e8f0ed}button[aria-current=true]{background:#116657;color:white}figure img{width:100%;height:min(53vw,76vh);display:block;object-fit:contain;background:#17242a}figcaption{padding:14px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}figcaption strong{flex:1;min-width:120px}figcaption button{background:white;border:1px solid #b9c8c8;border-radius:5px;padding:6px 10px;cursor:pointer}small{color:#42636b}footer{margin-top:16px;font-size:14px;color:#486269}@media(max-width:750px){header{align-items:start}section{grid-template-columns:1fr}nav{height:120px}figure img{height:auto;max-height:64vh}}
+</style><main><header><div><h1>浙大海宁 · 校园实景</h1><p id="summary"></p></div><a href="https://www.720yun.com/vr/dd526aifcbw">原始导览 ↗</a></header>
+<section><aside><select id="region" aria-label="校园分区"></select><input id="search" type="search" placeholder="搜索地点" aria-label="搜索地点"><nav id="list" aria-label="导览点位"></nav></aside>
+<figure><img id="photo" alt=""><figcaption><strong id="name"></strong><a id="wide" hidden target="_blank">拼接宽幅</a><small id="position" aria-live="polite"></small><button id="prev" aria-label="上一张实景">←</button><button id="next" aria-label="下一张实景">→</button></figcaption></figure></section>
+<footer>照片来自浙江大学国际校区「云看校园」。同一点位可用左右键切换朝向。图中保留了导览自身的热点标记。</footer></main>
+<script>
+const stations=CATALOG_DATA;
+const el=id=>document.getElementById(id);
+let current=stations.find(s=>s.id===72)||stations[0], angle=0;
+const regions=Array.from(new Set(stations.map(s=>s.region)));
+el('summary').textContent=stations.length+' 个导览点位 · '+stations.reduce((n,s)=>n+s.frames.length,0)+' 张实景';
+for(const r of ['全部分区',...regions])el('region').add(new Option(r,r));
+function show(){let f=current.frames[angle];el('photo').src=f.url;el('wide').hidden=!current.panorama;if(current.panorama)el('wide').href=current.panorama;el('photo').alt=current.region+' · '+current.label;el('name').textContent=el('photo').alt;el('position').textContent=(angle+1)+' / '+current.frames.length+'　'+f.width+' × '+f.height;}
+function list(reset){let rows=stations.filter(s=>(el('region').selectedIndex===0||s.region===el('region').value)&&(s.label+' '+s.region).includes(el('search').value.trim()));el('list').replaceChildren();if(!rows.length){el('list').textContent='没有匹配的地点';return}if(reset&&!rows.includes(current)){current=rows[0];angle=0;show()}for(const s of rows){let b=document.createElement('button');b.textContent=s.label+' · '+s.frames.length;b.setAttribute('aria-current',s===current);b.onclick=()=>{current=s;angle=0;show();list(false)};el('list').append(b)}}
+function shift(d){angle=(angle+d+current.frames.length)%current.frames.length;show()}
+el('prev').onclick=()=>shift(-1);el('next').onclick=()=>shift(1);el('region').onchange=()=>list(true);el('search').oninput=()=>list(true);document.onkeydown=e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;if(e.key==='ArrowRight')shift(1);if(e.key==='ArrowLeft')shift(-1)};show();list(false);
+</script></html>

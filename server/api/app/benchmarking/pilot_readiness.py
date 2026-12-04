@@ -17,13 +17,13 @@ from app.benchmarking.composite_inventory import (
     CompositeExecutionVerificationReceiptV1,
 )
 from app.benchmarking.contracts import GitCommit, Identifier, Sha256Hex, canonical_sha256
-from app.benchmarking.llm_arm_contracts import BENCHMARK_LLM_ARM_POLICIES_SHA256
+from app.benchmarking.llm_contracts import BENCHMARK_LLM_ARM_POLICIES_SHA256
 from app.benchmarking.method_inventory import (
     BENCHMARK_METHOD_INVENTORY,
     BENCHMARK_METHOD_INVENTORY_SHA256,
 )
 from app.benchmarking.physical_stability import PHYSICAL_STABILITY_PROTOCOL_SHA256
-from app.benchmarking.physical_stability_assessment import PhysicalStabilityAssessmentV1
+from app.benchmarking.stability import PhysicalStabilityAssessmentV1
 
 BENCHMARK_PILOT_READINESS_SCHEMA_ID: Final = "dronedream.benchmark-pilot-readiness/v1"
 BENCHMARK_PILOT_READINESS_POLICY_VERSION: Final = "pilot-readiness-fail-closed-v1"

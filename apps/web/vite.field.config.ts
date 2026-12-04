@@ -5,10 +5,10 @@ import { defineConfig } from "vite";
 
 const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 const fieldBrandLockup = fileURLToPath(
-  new URL("./src/field/FieldBrandLockup.tsx", import.meta.url),
+  new URL("./src/field/Brand.tsx", import.meta.url),
 );
 const fieldI18nShim = fileURLToPath(
-  new URL("./src/field/FieldI18nShim.tsx", import.meta.url),
+  new URL("./src/field/Localization.tsx", import.meta.url),
 );
 
 export default defineConfig({

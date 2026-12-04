@@ -1,5 +1,5 @@
 import type { BrandEditionId } from "../../brand/edition-brand.generated";
-import { MY_DRONE_CONTRACT } from "./myDroneContract";
+import { MY_DRONE_CONTRACT } from "./droneContract";
 import type {
   AutonomyCompileAssetContext,
   AutonomyTaskGraph,

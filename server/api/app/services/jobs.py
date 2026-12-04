@@ -23,13 +23,12 @@ from sqlalchemy.orm import Session, selectinload
 from app import models, schemas
 from app import secrets as job_secrets
 from app.config import get_settings
-from app.llm_provider_policy import llm_base_url_is_allowed
 from app.model_harness.control_plane import (
     HarnessControlPlaneReceipt,
     compile_control_plane_receipt,
 )
 from app.model_harness.domains import OPTIMIZATION_CONTROL_TUNING_DOMAIN
-from app.optimization.candidate_evidence_ledger import (
+from app.optimization.candidate_evidence import (
     authorize_candidate_evidence_deletion,
 )
 from app.optimization.experimental_types import EXPERIMENTAL_OPTIMIZER_STRATEGIES
@@ -61,6 +60,7 @@ from app.parameters import (
     validate_parameter_values,
     validate_search_selections,
 )
+from app.provider_policy import llm_base_url_is_allowed
 from app.simulator.scenario_effects import (
     ScenarioEffectContractError,
     build_scenario_effect_request,

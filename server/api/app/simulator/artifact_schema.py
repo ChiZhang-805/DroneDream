@@ -7,7 +7,7 @@ import math
 import re
 from typing import Any, cast
 
-from app.simulator.bounded_log_capture import LOG_CAPTURE_SCHEMA_VERSION
+from app.simulator.log_capture import LOG_CAPTURE_SCHEMA_VERSION
 from app.simulator.telemetry_evidence import (
     TELEMETRY_SCHEMA_V2,
     verify_telemetry_semantic_contract,

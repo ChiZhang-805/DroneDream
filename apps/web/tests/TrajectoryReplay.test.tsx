@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 import { TrajectoryReplay } from "../src/components/TrajectoryReplay";
 import { apiClient } from "../src/api/client";
-import type { ReplayArtifacts } from "../src/components/trajectoryReplayUtils";
+import type { ReplayArtifacts } from "../src/components/replayUtils";
 
 function buildArtifacts(overrides: Partial<ReplayArtifacts> = {}): ReplayArtifacts {
   return {

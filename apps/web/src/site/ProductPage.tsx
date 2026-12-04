@@ -6,7 +6,7 @@ import {
   type EditionAvailabilityId,
   type EditionAvailabilityDocument,
 } from "./editionAvailability";
-import { editionBrandAssets } from "./editionBrandAssets";
+import { editionBrandAssets } from "./brandAssets";
 import type { WebsiteRelease } from "./release";
 import productFlightline from "./assets/product/product-flightline.webp";
 

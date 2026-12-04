@@ -13,17 +13,17 @@ from app.distribution_safety import (
     BackendTrustedContext,
     evaluate_backend_authorization,
 )
-from release.desktop.scripts import edition_safety_contract
+from release.desktop.scripts import edition_safety
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = edition_safety_contract.bind_test_fixture_to_edition_manifest(
+FIXTURE = edition_safety.bind_test_fixture_to_edition_manifest(
     json.loads(
-        (ROOT / "release/desktop/tests/fixtures/edition-safety-cases.v1.json").read_text(
+        (ROOT / "release/desktop/tests/fixtures/safety.json").read_text(
             encoding="utf-8"
         )
     ),
-    ROOT / "release/desktop/config/editions/lab.v1.json",
-    ROOT / "release/desktop/config/vehicle-packs/holybro-s500-v2-pixhawk6c.v1.json",
+    ROOT / "release/desktop/config/editions/lab.json",
+    ROOT / "release/desktop/config/vehicle-packs/s500.json",
 )
 
 
@@ -109,7 +109,7 @@ def test_mismatched_active_edition_manifest_is_denied() -> None:
     assert isinstance(policy, dict)
     assert isinstance(receipts, list)
     policy["editionManifestSha256"] = "0" * 64
-    context_hash = edition_safety_contract.authorization_context_hash(request)
+    context_hash = edition_safety.authorization_context_hash(request)
     for receipt in receipts:
         assert isinstance(receipt, dict)
         receipt["contextHash"] = context_hash

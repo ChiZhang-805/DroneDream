@@ -7,10 +7,10 @@ const billingMock = vi.hoisted(() => ({
   getManagedModelUsage: vi.fn(),
 }));
 
-vi.mock("../src/features/settings/cloudModelAccess", async () => {
+vi.mock("../src/features/settings/cloudAccess", async () => {
   const actual = await vi.importActual<
-    typeof import("../src/features/settings/cloudModelAccess")
-  >("../src/features/settings/cloudModelAccess");
+    typeof import("../src/features/settings/cloudAccess")
+  >("../src/features/settings/cloudAccess");
   return {
     ...actual,
     createBillingCheckout: billingMock.createBillingCheckout,

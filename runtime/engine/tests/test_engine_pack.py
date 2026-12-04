@@ -25,7 +25,7 @@ class EnginePackTests(unittest.TestCase):
             (ROOT / "runtime/engine/manifest.schema.json").read_text(encoding="utf-8")
         )
         legacy = json.loads(
-            (ROOT / "runtime/engine/manifest.v1.schema.json").read_text(encoding="utf-8")
+            (ROOT / "runtime/engine/legacy.schema.json").read_text(encoding="utf-8")
         )
         capabilities = json.loads(
             (ROOT / "runtime/engine/manager-capabilities.schema.json").read_text(encoding="utf-8")
@@ -40,7 +40,7 @@ class EnginePackTests(unittest.TestCase):
 
     def test_runtime_distribution_contract_whitelist_is_exact_and_hashed(self) -> None:
         engine_paths = engine_pack.runtime_distribution_paths(ROOT)
-        self.assertIn("release/desktop/config/editions/autonomy.v1.json", engine_paths)
+        self.assertIn("release/desktop/config/editions/autonomy.json", engine_paths)
         files = engine_pack.production_files(ROOT)
         distribution_files = {path for path, _source in files if path.startswith("distribution/")}
         expected_distribution = {
@@ -66,7 +66,7 @@ class EnginePackTests(unittest.TestCase):
 
         runtime_spec = importlib.util.spec_from_file_location(
             "engine_pack_runtime_safety_gate_contract_test",
-            ROOT / "runtime/scripts/edition-safety-gate.py",
+            ROOT / "runtime/scripts/safety-gate.py",
         )
         assert runtime_spec and runtime_spec.loader
         runtime_gate = importlib.util.module_from_spec(runtime_spec)
@@ -77,7 +77,7 @@ class EnginePackTests(unittest.TestCase):
     def test_runtime_contract_registry_rejects_non_contract_and_drift(self) -> None:
         runtime_spec = importlib.util.spec_from_file_location(
             "engine_pack_runtime_registry_negative_test",
-            ROOT / "runtime/scripts/edition-safety-gate.py",
+            ROOT / "runtime/scripts/safety-gate.py",
         )
         assert runtime_spec and runtime_spec.loader
         runtime_gate = importlib.util.module_from_spec(runtime_spec)
@@ -215,9 +215,9 @@ class EnginePackTests(unittest.TestCase):
                 names = [member.name for member in archive.getmembers()]
             self.assertIn("payload/server/api/app/main.py", names)
             self.assertIn("payload/server/worker/drone_dream_worker/main.py", names)
-            self.assertIn("payload/tools/simulators/px4_gazebo_runner.py", names)
+            self.assertIn("payload/tools/simulators/px4_runner.py", names)
             self.assertIn(
-                "payload/release/desktop/config/editions/autonomy.v1.json",
+                "payload/release/desktop/config/editions/autonomy.json",
                 names,
             )
             self.assertFalse(any("/tests/" in name for name in names))
@@ -330,7 +330,7 @@ class EnginePackTests(unittest.TestCase):
         paths = [path for path, _source in files]
         self.assertFalse(any(path.startswith("tools/simulators/") for path in paths))
         self.assertFalse(any(path.startswith("server/api/app/simulator/") for path in paths))
-        self.assertIn("release/desktop/config/editions/field.v1.json", paths)
+        self.assertIn("release/desktop/config/editions/field.json", paths)
         self.assertFalse(set(engine_pack.UNIFIED_DESKTOP_CONTRACT_PATHS) & set(paths))
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -383,36 +383,36 @@ class EnginePackTests(unittest.TestCase):
         sources = dict(files)
         paths = list(sources)
         self.assertIn("server/api/app/simulator/real_cli.py", paths)
-        self.assertIn("tools/simulators/px4_gazebo_runner.py", paths)
-        self.assertIn("release/desktop/config/editions/sim.v1.json", paths)
+        self.assertIn("tools/simulators/px4_runner.py", paths)
+        self.assertIn("release/desktop/config/editions/sim.json", paths)
         self.assertIn(
-            "release/desktop/config/vehicle-packs/px4-gazebo-x500-reference.v1.json",
+            "release/desktop/config/vehicle-packs/x500-sim.json",
             paths,
         )
-        self.assertNotIn("release/desktop/config/editions/lab.v1.json", paths)
-        self.assertNotIn("release/desktop/config/editions/field.v1.json", paths)
+        self.assertNotIn("release/desktop/config/editions/lab.json", paths)
+        self.assertNotIn("release/desktop/config/editions/field.json", paths)
         self.assertFalse(set(engine_pack.UNIFIED_DESKTOP_CONTRACT_PATHS) & set(paths))
         self.assertNotIn("server/api/app/distribution_safety.py", paths)
         self.assertFalse(
             any(
                 path.startswith("release/desktop/config/vehicle-packs/")
-                and path.endswith(".v1.json")
+                and path.endswith(".json")
                 and path
                 not in {
-                    "release/desktop/config/vehicle-packs/px4-gazebo-x500-reference.v1.json",
-                    "release/desktop/config/vehicle-packs/registry.v1.json",
+                    "release/desktop/config/vehicle-packs/x500-sim.json",
+                    "release/desktop/config/vehicle-packs/registry.json",
                 }
                 for path in paths
             )
         )
         self.assertTrue(
-            sources["release/desktop/config/vehicle-packs/registry.v1.json"].name.startswith(
-                "registry.sim-only."
+            sources["release/desktop/config/vehicle-packs/registry.json"].name.startswith(
+                "registry-sim."
             )
         )
         self.assertTrue(
-            sources["release/desktop/config/runtime-contract-registry.v1.json"].name.startswith(
-                "runtime-contract-registry.sim-only."
+            sources["release/desktop/config/runtime.json"].name.startswith(
+                "runtime-sim."
             )
         )
 
@@ -435,7 +435,7 @@ class EnginePackTests(unittest.TestCase):
             self.assertEqual(profile["profileVersion"], "1.0.0")
             self.assertEqual(
                 profile["profileManifestPath"],
-                "release/desktop/config/engine-pack-profiles/sim-only.v1.json",
+                "release/desktop/config/engine-pack-profiles/sim.json",
             )
             records = {record["path"]: record for record in manifest["files"]}
             self.assertEqual(
@@ -458,7 +458,7 @@ class EnginePackTests(unittest.TestCase):
             extra = json.loads(json.dumps(manifest))
             extra["files"].append(
                 {
-                    "path": "release/desktop/config/editions/lab.v1.json",
+                    "path": "release/desktop/config/editions/lab.json",
                     "sizeBytes": 0,
                     "sha256": "0" * 64,
                 }

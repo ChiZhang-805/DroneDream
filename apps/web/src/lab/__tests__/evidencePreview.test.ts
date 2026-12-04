@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import fakeReceipt from "../__fixtures__/sim-qualification-receipt.fake.json";
+import fakeReceipt from "../__fixtures__/sim-receipt.fake.json";
 import {
   LabEvidencePreviewError,
   MAX_LAB_EVIDENCE_BYTES,

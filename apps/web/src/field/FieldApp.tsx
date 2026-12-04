@@ -16,9 +16,9 @@ import {
   Wrench,
 } from "lucide-react";
 
-import type { SettingsSurfaceTabId } from "../components/EditionSettingsSurface";
-import { UpdateBlockedDialog } from "../components/UpdateBlockedDialog";
-import { UpdateProgressDialog } from "../components/UpdateProgressDialog";
+import type { SettingsSurfaceTabId } from "../components/EditionSettings";
+import { UpdateBlockedDialog } from "../components/UpdateBlocked";
+import { UpdateProgressDialog } from "../components/UpdateProgress";
 import {
   discoverFieldDevices,
   isDesktopRuntime,
@@ -31,19 +31,19 @@ import {
   getManagedModelUsage,
   remainingAllowanceRatio,
   type ManagedModelUsageSnapshot,
-} from "../features/settings/cloudModelAccess";
-import { ModelAccessProvider } from "../features/settings/ModelAccessProvider";
+} from "../features/settings/cloudAccess";
+import { ModelAccessProvider } from "../features/settings/AccessProvider";
 import { localeSafeError } from "../i18n/I18nProvider";
 import { FIELD_CATALOG, type FieldLocale } from "./catalog";
 import {
   FieldAdapterCenter,
   type FieldReadOnlyProtocolEvidence,
-} from "./FieldAdapterCenter";
-import { FieldAssistantWorkspace } from "./FieldAssistantWorkspace";
-import { FieldPreflightWorkspace } from "./FieldPreflightWorkspace";
-import { FieldRecoveryWorkspace } from "./FieldRecoveryWorkspace";
-import { FieldSettingsDialog } from "./FieldSettingsDialog";
-import { FieldTuningWorkspace } from "./FieldTuningWorkspace";
+} from "./Adapters";
+import { FieldAssistantWorkspace } from "./Assistant";
+import { FieldPreflightWorkspace } from "./Preflight";
+import { FieldRecoveryWorkspace } from "./Recovery";
+import { FieldSettingsDialog } from "./Settings";
+import { FieldTuningWorkspace } from "./TuningWorkspace";
 import {
   evaluateFieldSafety,
   FIELD_OBSERVATION_FIXTURES,

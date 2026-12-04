@@ -126,7 +126,7 @@
       "sha256": "5b7c367ef8ea15ed12114a232622f3df6bdb294221577835d2cf78951623a6f5"
     }
   ],
-  "generator": "tools/build-helsinki-maps.py",
+  "generator": "tools/build-helsinki.py",
   "schema_version": "dronedream.assets.v1",
   "sources": {
     "maps": {
@@ -138,7 +138,7 @@
       "commit": "e05f4312d3f28aa621157610584a4870406cb6d3",
       "license": "BSD-3-Clause",
       "project": "PX4/PX4-gazebo-models",
-      "generator": "scripts/verify-aircraft-library.mjs --write-assets"
+      "generator": "scripts/verify-aircraft.mjs --write-assets"
     }
   }
 }

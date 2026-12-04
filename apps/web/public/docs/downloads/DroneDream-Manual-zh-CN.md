@@ -45,7 +45,7 @@ Each stage adds understanding. None of them erases the decisions made earlier. T
 
 The Flight Agent is the first character the operator meets. It listens for intent, gathers the map and aircraft already selected, and turns an everyday request into a mission that can be read before it is flown.
 
-![Figure 2-1 · A campus delivery from request to safe return.](manual-assets/story-flight-agent.webp)
+![Figure 2-1 · A campus delivery from request to safe return.](manual-assets/flight-agent.webp)
 
 Imagine the clinic mission again. The operator knows the two buildings, the package, and the desired return point. The Agent’s job is to connect those facts without forcing her to speak like a command line.
 
@@ -57,7 +57,7 @@ Begin with the result you want. Include the place, the task, and any detail that
 
 The request is short, but it carries a complete narrative: an origin, a payload, a destination, a route preference, and a final home point. If a detail is missing, add it in the next message instead of rebuilding the mission from the beginning.
 
-![Figure 2-2 · AGENT begins with an everyday-language request.](manual-assets/software-mission-chat.webp)
+![Figure 2-2 · AGENT begins with an everyday-language request.](manual-assets/mission-chat.webp)
 
 The workspace keeps the active aircraft and map beside the conversation. Before sending the request, glance at those selections. A beautifully written mission still needs the right world beneath it.
 
@@ -90,7 +90,7 @@ The Agent links the named places into a flight path. The route should feel like 
 
 DroneDream reduces speed progressively before turns and close work. It does not need to stop at every tiny deviation. When the path remains recoverable, the aircraft continues, corrects smoothly, and preserves the rhythm of the mission.
 
-![Figure 2-4 · A live route from takeoff to return.](manual-assets/runtime-route-live.webp)
+![Figure 2-4 · A live route from takeoff to return.](manual-assets/route-live.webp)
 
 Read the route before starting. Follow it from the home point to the destination with your eyes. Check that it respects the intended corridor, approaches the work from a sensible direction, and leaves room for the return.
 
@@ -120,7 +120,7 @@ The completed project remains useful. Tomorrow’s mission can reuse the same ca
 
 A good field flight is prepared long before the propellers turn outdoors. DroneDream lets the same project travel through simulation, tuning, controlled hardware, and live operation while its purpose remains recognizable.
 
-![Figure 3-1 · Simulation, tuning, hardware, and field flight.](manual-assets/story-build-fly.webp)
+![Figure 3-1 · Simulation, tuning, hardware, and field flight.](manual-assets/build-fly.webp)
 
 Think of this chapter as the workshop behind the clinic delivery. Here the route is rehearsed, the motion is shaped, hardware is introduced, and Runtime keeps the local tools ready.
 
@@ -136,7 +136,7 @@ The choice changes the tools in front of you, not the identity of the project. M
 
 Simulation is the rehearsal room. Choose the PX4 version, airframe, Gazebo vehicle, world, route, and environment that resemble the real question. A useful rehearsal does not need to imitate every leaf and wall; it must preserve the conditions that matter to the mission.
 
-![Figure 3-2 · SIM gathers the flight setup in one view.](manual-assets/software-flight-setup.webp)
+![Figure 3-2 · SIM gathers the flight setup in one view.](manual-assets/flight-setup.webp)
 
 For the clinic route, preserve the takeoff, long crossing, destination approach, payload pause, return, and landing. Add wind or payload only when they help answer a real question. Then run the complete story from departure to touchdown.
 
@@ -146,7 +146,7 @@ A repeated scenario is more valuable than a dramatic one. Keep the route and con
 
 Tuning shapes how the aircraft follows the route. Select parameters connected to the behavior you want to improve, give them physically meaningful ranges, and choose measures that reflect the mission.
 
-![Figure 3-3 · Tuning Chat turns a goal into flight settings.](manual-assets/software-tuning-chat.webp)
+![Figure 3-3 · Tuning Chat turns a goal into flight settings.](manual-assets/tuning-chat.webp)
 
 For a campus delivery, the goal might be a brisk cruise with gentle approaches. That suggests balancing tracking, speed, smoothness, and settling near the destination. A single score is less useful than a motion you can explain.
 
@@ -186,7 +186,7 @@ During flight, watch the mission rather than hunting through panels. Position, s
 
 DroneDream Runtime supplies the local services behind PX4, Gazebo, mission execution, and project work. Install it through DroneDream, let the application manage it, and keep its storage separate from source files and ordinary documents.
 
-![Figure 3-4 · Runtime confirms local services are ready.](manual-assets/software-runtime-health.webp)
+![Figure 3-4 · Runtime confirms local services are ready.](manual-assets/runtime-health.webp)
 
 The Runtime page should read like a quiet preflight board. Green states mean the environment is ready. If something is missing, run the environment check and follow the item that needs attention before returning to the mission.
 
@@ -198,6 +198,7 @@ A simple routine keeps the workshop dependable:
 - Update Runtime through DroneDream when offered.
 
 With Runtime ready, the story closes where it began: an operator states a useful goal, DroneDream carries it through the right tools, and the aircraft completes work that can be understood, repeated, and improved.
+
 
 ## CoCo 伴侣与网站咨询
 

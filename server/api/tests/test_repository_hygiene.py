@@ -83,9 +83,9 @@ def test_active_mavsdk_defaults_use_explicit_udp_input_transport() -> None:
     active_paths = (
         repository / ".env.example",
         repository / "docker-compose.yml",
-        repository / "tools/simulators/local_px4_launch_wrapper.py",
-        repository / "tools/simulators/px4_offboard_track_executor.py",
-        repository / "runtime/scripts/px4-gazebo-smoke.py",
+        repository / "tools/simulators/launch_px4.py",
+        repository / "tools/simulators/offboard.py",
+        repository / "runtime/scripts/flight-smoke.py",
     )
     for path in active_paths:
         source = path.read_text(encoding="utf-8")

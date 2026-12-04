@@ -55,8 +55,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: |
-          python -m ruff check app tests alembic scripts ../worker \
-            ../../tools/check-repository.py ../../tools/simulators
+          python -m ruff check ../..
           python -m ruff check app ../../server/worker/drone_dream_worker \
             ../../tools/simulators --select S
           python -m ruff format --check ../../tools/check-repository.py \
@@ -91,7 +90,7 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
 
       - name: Validate exact allowance-cycle contract
-        run: node tools/verify-exact-30-day-allowance.mjs
+        run: node tools/verify-allowance.mjs
 
       - name: Install frontend dependencies
         run: npm ci --prefix apps/web
@@ -123,18 +122,18 @@ jobs:
               break
             fi
             if ! kill -0 "$preview_pid" 2>/dev/null; then
-              cat "$RUNNER_TEMP/dronedream-site-preview.log"
+              cat "$RUNNER_TEMP/dronedream-site.log"
               exit 1
             fi
             if [ "$attempt" -eq 30 ]; then
-              cat "$RUNNER_TEMP/dronedream-site-preview.log"
+              cat "$RUNNER_TEMP/dronedream-site.log"
               exit 1
             fi
             sleep 1
           done
-          node apps/website/scripts/verify-site-layout.mjs http://127.0.0.1:4174/site.html 1440 1000 0.80 "$RUNNER_TEMP/site-audit-1440.json"
-          node apps/website/scripts/verify-site-layout.mjs http://127.0.0.1:4174/site.html 2048 1280 0.80 "$RUNNER_TEMP/site-audit-2048.json"
-          node apps/website/scripts/verify-site-layout.mjs http://127.0.0.1:4174/site.html 390 844 0.80 "$RUNNER_TEMP/site-audit-mobile.json" layout-only
+          node apps/website/scripts/verify-layout.mjs http://127.0.0.1:4174/site.html 1440 1000 0.80 "$RUNNER_TEMP/site-audit-1440.json"
+          node apps/website/scripts/verify-layout.mjs http://127.0.0.1:4174/site.html 2048 1280 0.80 "$RUNNER_TEMP/site-audit-2048.json"
+          node apps/website/scripts/verify-layout.mjs http://127.0.0.1:4174/site.html 390 844 0.80 "$RUNNER_TEMP/site-audit-mobile.json" layout-only
 
   supabase-contracts:
     name: Supabase / Deno 2.9.6
@@ -214,12 +213,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: runtime/installer/locks/release-tools-requirements.lock
+          cache-dependency-path: runtime/installer/locks/release-tools.lock
 
       - name: Install Runtime contract dependencies
         run: |
           python -m pip install --disable-pip-version-check \
-            --requirement runtime/installer/locks/release-tools-requirements.lock \
+            --requirement runtime/installer/locks/release-tools.lock \
             "ruff==0.15.21" "pip-audit==2.10.1" "pytest==9.1.1"
 
       - name: Audit locked Python dependencies
@@ -281,7 +280,7 @@ jobs:
         run: |
           python -m pip install "Pillow==12.2.0"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/build-brand-assets.py --edition universal
+          python tools/build-brand.py --edition universal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up Rust
@@ -329,7 +328,7 @@ jobs:
 
       - name: Verify installer ownership and uninstall contracts
         shell: pwsh
-        run: ./apps/desktop/scripts/verify-nsis-template.ps1
+        run: ./apps/desktop/scripts/verify-template.ps1
 
   deployment-images:
     name: Deployment / Hardened images
@@ -464,4 +463,4 @@ jobs:
       - name: Retain the latest run of each workflow
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/retain-workflow-runs.sh
+        run: bash .github/scripts/retain-runs.sh

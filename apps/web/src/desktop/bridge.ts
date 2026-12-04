@@ -4,8 +4,8 @@
  * to React. Hash syntax is not signature verification; native code still owns
  * integrity, credentials, installation transactions and all hardware authority.
  */
-import { validateFieldHarnessRequest } from "./fieldHarnessRequest";
-import { isFieldTuningDemoRequest } from "./fieldTuningRequest";
+import { validateFieldHarnessRequest } from "./harnessRequest";
+import { isFieldTuningDemoRequest } from "./tuningRequest";
 
 export interface WindowsInfo {
   caption: string;

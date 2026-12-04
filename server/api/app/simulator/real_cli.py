@@ -42,6 +42,14 @@ from typing import Any
 
 from app.config import get_settings
 from app.parameters import get_parameter
+from app.simulator.actuator_evidence import (
+    DIAGNOSTIC_FAILURE_CODE as FAILURE_ACTUATOR_LINK_STALLED,
+)
+from app.simulator.actuator_evidence import (
+    actuator_link_evidence_eligibility,
+    compile_actuator_link_health_evidence,
+    validate_actuator_link_health_evidence,
+)
 from app.simulator.artifact_schema import (
     infer_mime_type,
     validate_log_capture_receipt_payload,
@@ -62,19 +70,11 @@ from app.simulator.base import (
     TrialMetricsPayload,
     TrialResult,
 )
-from app.simulator.bounded_log_capture import (
+from app.simulator.log_capture import (
     DEFAULT_AUXILIARY_LOG_CAP_BYTES,
     StreamingBoundedLogCapture,
 )
-from app.simulator.px4_actuator_link_evidence import (
-    DIAGNOSTIC_FAILURE_CODE as FAILURE_ACTUATOR_LINK_STALLED,
-)
-from app.simulator.px4_actuator_link_evidence import (
-    actuator_link_evidence_eligibility,
-    compile_actuator_link_health_evidence,
-    validate_actuator_link_health_evidence,
-)
-from app.simulator.px4_metric_evidence import (
+from app.simulator.metric_evidence import (
     compile_px4_core_metric_evidence,
     compile_px4_evaluation_window_evidence,
     compile_px4_outcome_evidence,
@@ -749,7 +749,7 @@ def _trial_input_payload(ctx: TrialContext, output_path: Path) -> dict[str, Any]
     The canonical grouping for track/configuration fields is ``job_config``.
     The same fields are additionally mirrored as top-level aliases so
     wrapper authors can read either shape without reaching into the nested
-    object. See ``docs/development/08-px4-gazebo.md`` for the
+    object. See ``docs/development/px4.md`` for the
     normative schema.
     """
 
@@ -1153,14 +1153,10 @@ def _has_verified_actuator_link_stall(
     ]
     ulogs = [artifact for artifact in artifacts if artifact.artifact_type == "px4_ulog"]
     transient_health = [
-        artifact
-        for artifact in artifacts
-        if artifact.artifact_type == "sim_transient_health_json"
+        artifact for artifact in artifacts if artifact.artifact_type == "sim_transient_health_json"
     ]
     transient_ulogs = [
-        artifact
-        for artifact in artifacts
-        if artifact.artifact_type == "sim_transient_px4_ulog"
+        artifact for artifact in artifacts if artifact.artifact_type == "sim_transient_px4_ulog"
     ]
     retry_receipts = [
         artifact for artifact in artifacts if artifact.artifact_type == "sim_transient_retry_json"
@@ -1240,9 +1236,7 @@ def _has_verified_actuator_link_stall(
         trusted_input = _trial_input_payload(ctx, Path("unused-trial-result.json"))
         vehicle_profile = trusted_input.get("vehicle_profile")
         vehicle = (
-            vehicle_profile.get("simulator_model")
-            if isinstance(vehicle_profile, dict)
-            else None
+            vehicle_profile.get("simulator_model") if isinstance(vehicle_profile, dict) else None
         ) or os.environ.get("PX4_VEHICLE", "x500")
         eligibility = actuator_link_evidence_eligibility(
             vehicle=vehicle,

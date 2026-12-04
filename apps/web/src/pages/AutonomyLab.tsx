@@ -35,7 +35,7 @@ import {
   planAutonomyMission,
   type AutonomyPlanningModel,
 } from "../features/autonomy/autonomyPlanning";
-import { AutonomyWorld3D } from "../features/autonomy/AutonomyWorld3D";
+import { AutonomyWorld3D } from "../features/autonomy/WorldView";
 import {
   autonomyAircraftRadiusM,
   isAutonomyAircraftAssetQualified,
@@ -48,7 +48,7 @@ import { publicDemoConsole } from "../features/demo/publicDemo";
 import {
   consumeAutonomyHandoff,
   loadAutonomyHandoff,
-} from "../features/experiment/assistantTaskRouter";
+} from "../features/experiment/assistantRouter";
 import {
   loadUniversalMode,
   UNIVERSAL_WORKSPACE_CHANGED_EVENT,

@@ -25,7 +25,7 @@ use crate::runtime_installer::RuntimeInstaller;
 
 const DEFAULT_CATALOG_URL: &str = env!("DRONEDREAM_PRODUCTION_COMPONENT_CATALOG_URL");
 const TRUSTED_KEYRING: &str =
-    include_str!("../../../../release/desktop/config/updates/component-release-public-keys.json");
+    include_str!("../../../../release/desktop/config/updates/component-keys.json");
 const COMPILED_EDITION_PROFILE: &str = env!("DRONEDREAM_EDITION_PROFILE");
 const CATALOG_DOMAIN_PREFIX: &[u8] = b"DroneDream component catalog v2\0";
 const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
@@ -33,7 +33,7 @@ const MAX_SIGNATURE_BYTES: u64 = 64 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const COMPONENT_STATE: &str = "/var/lib/dronedream/component-pack-state.json";
-const MANAGER: &str = "/usr/lib/dronedream/component-pack-manager.py";
+const MANAGER: &str = "/usr/lib/dronedream/component-manager.py";
 const RUNTIME_MANIFEST: &str = "/opt/dronedream/runtime-manifest.json";
 static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 

@@ -44,7 +44,12 @@ INTEGRATION_MODES = {
     "external-launch-only",
     "contract-only",
 }
-DISTRIBUTION_MODES = {"runtime-bundled", "runtime-transitive", "desktop-and-runtime", "not-distributed"}
+DISTRIBUTION_MODES = {
+    "runtime-bundled",
+    "runtime-transitive",
+    "desktop-and-runtime",
+    "not-distributed",
+}
 PIN_KINDS = {"commit", "tag-and-commit", "apt-version", "oci-digest"}
 VALIDATION_TIERS = {
     "integrated-contract",
@@ -1286,7 +1291,7 @@ def validate_vehicle_pack_registry(
             or not SAFE_RELATIVE_PATH_RE.fullmatch(manifest_path)
             or not manifest_path.startswith("release/desktop/config/vehicle-packs/")
             or not manifest_path.endswith(".json")
-            or manifest_path.endswith("/registry.v1.json")
+            or manifest_path.endswith("/registry.json")
             or manifest_path in seen_paths
         ):
             raise DistributionContractError(f"{label}.manifestPath is unsafe or duplicated")
@@ -1407,7 +1412,7 @@ def validate_vehicle_pack_profile_registry(
         raise DistributionContractError("Vehicle Pack profile source registry must be an object")
     _require_exact_keys(source, VEHICLE_PACK_PROFILE_SOURCE_KEYS, "profile source registry")
     if (
-        source["path"] != "release/desktop/config/vehicle-packs/registry.v1.json"
+        source["path"] != "release/desktop/config/vehicle-packs/registry.json"
         or source["registryId"] != "initial-vehicle-packs"
         or source["registryVersion"] != "1.0.0"
         or not isinstance(source["sha256"], str)
@@ -1431,7 +1436,7 @@ def validate_vehicle_pack_profile_registry(
     }:
         raise DistributionContractError("Vehicle Pack profile policy drifted")
 
-    expected_path = "release/desktop/config/vehicle-packs/px4-gazebo-x500-reference.v1.json"
+    expected_path = "release/desktop/config/vehicle-packs/x500-sim.json"
     if set(vehicle_packs_by_path) != {expected_path} or set(vehicle_pack_manifest_sha256) != {
         expected_path
     }:

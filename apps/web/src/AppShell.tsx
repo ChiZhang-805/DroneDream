@@ -54,30 +54,30 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { ArchivedConversationManager } from "./components/ArchivedConversationManager";
-import { AutonomyConversationSidebar } from "./components/AutonomyConversationSidebar";
+import { ArchivedConversationManager } from "./components/ConversationArchive";
+import { AutonomyConversationSidebar } from "./components/MissionSidebar";
 import {
   AvatarCropDialog,
   type AvatarCropCopy,
-} from "./components/AvatarCropDialog";
+} from "./components/AvatarDialog";
 import { BrandLockup } from "./components/BrandLockup";
-import { AssistantModelPicker } from "./components/AssistantModelPicker";
-import { CustomModelSettingsPanel } from "./components/CustomModelSettingsPanel";
-import { SettingsUpdateCenter } from "./components/SettingsUpdateCenter";
-import { UpdateBlockedDialog } from "./components/UpdateBlockedDialog";
-import { UpdateProgressDialog } from "./components/UpdateProgressDialog";
+import { AssistantModelPicker } from "./components/ModelPicker";
+import { CustomModelSettingsPanel } from "./components/ModelSettings";
+import { SettingsUpdateCenter } from "./components/Updates";
+import { UpdateBlockedDialog } from "./components/UpdateBlocked";
+import { UpdateProgressDialog } from "./components/UpdateProgress";
 import {
   EditionSettingsPanel,
   EditionSettingsSurface,
   type SettingsSurfaceTab,
   type SettingsSurfaceTabId,
-} from "./components/EditionSettingsSurface";
+} from "./components/EditionSettings";
 import {
   SETTINGS_LOCALES,
   SettingsLanguageRegionIcon,
   SettingsToggle,
 } from "./components/SettingsPrimitives";
-import { UniversalModeSwitch } from "./components/UniversalModeSwitch";
+import { UniversalModeSwitch } from "./components/ModeSwitch";
 import {
   EDITION_BRAND_TOKENS,
   type BrandEditionId,
@@ -94,7 +94,7 @@ import {
 } from "./desktop/access";
 import type { DesktopRuntimeAccess } from "./desktop/access";
 import { MINIMUM_MEMORY_BYTES } from "./desktop/readiness";
-import { getAgentCoreStartupState, subscribeAgentCoreStartup } from "./desktop/agentCoreStartup";
+import { getAgentCoreStartupState, subscribeAgentCoreStartup } from "./desktop/coreStartup";
 import {
   approveDesktopStartupGateForAccount,
   approveDesktopStartupGateWithoutCloudAuth,
@@ -116,18 +116,18 @@ import { recordDesktopApplicationActivity } from "./features/licensing/applicati
 import {
   cancelDesktopBrowserSignIn,
   completeDesktopBrowserSignIn,
-} from "./features/auth/desktopBrowserSignIn";
+} from "./features/auth/browserSignin";
 import { OPEN_ACCOUNT_DIALOG_EVENT } from "./features/auth/events";
 import {
   useAdminAccess,
-} from "./features/admin/AdminAccessContext";
-import { AdminAccessProvider } from "./features/admin/AdminAccessProvider";
+} from "./features/admin/AccessContext";
+import { AdminAccessProvider } from "./features/admin/AccessProvider";
 import {
   captchaProtectionConfigured,
   turnstileSiteKey,
 } from "./features/auth/supabaseClient";
-import { useModelAccess } from "./features/settings/ModelAccessContext";
-import { ModelAccessProvider } from "./features/settings/ModelAccessProvider";
+import { useModelAccess } from "./features/settings/AccessContext";
+import { ModelAccessProvider } from "./features/settings/AccessProvider";
 import {
   DEFAULT_MANAGED_MODEL_CATALOG,
   completeManagedModelCatalog,
@@ -140,7 +140,7 @@ import {
   type ManagedModelCatalogEntry,
   type ManagedModelUsageDay,
   type ManagedModelUsageSnapshot,
-} from "./features/settings/cloudModelAccess";
+} from "./features/settings/cloudAccess";
 import { persistExperimentDraftsForExit } from "./features/experiment/draftStorage";
 import {
   loadUniversalMode,
@@ -174,7 +174,7 @@ import {
   type ModelHarnessMemoryNamespace,
 } from "./features/settings/consolePreferences";
 import { ECE498BH_COURSE_URL } from "./externalLinks";
-import { EditionThemeProvider, useEditionTheme } from "./theme/EditionThemeProvider";
+import { EditionThemeProvider, useEditionTheme } from "./theme/ThemeProvider";
 import {
   BUILD_EDITION,
   EDITION_IS_FIXED,
@@ -845,7 +845,7 @@ type RuntimeHealthLevel = "unknown" | "healthy" | "warning" | "error";
 type RuntimeCheckVisualState = "pending" | "checking" | "success" | "error";
 
 const OrganizationAdminSettings = lazy(async () => {
-  const module = await import("./pages/OrganizationAdminPage");
+  const module = await import("./pages/Organization");
   return { default: module.OrganizationAdminPage };
 });
 

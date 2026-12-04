@@ -1,6 +1,6 @@
 """SQLAlchemy ORM models for DroneDream.
 
-Phase 2 models cover the full domain surface from docs/development/06-data-model.md so the
+Phase 2 models cover the full domain surface from docs/development/data.md so the
 worker and optimizer phases can plug in without schema churn. Only the fields
 the Phase 2 API reads or writes are used today; the rest are persisted-ready.
 """

@@ -56,9 +56,9 @@ jobs:
       - name: Resolve complete pinned Core inputs
         id: core-inputs
         run: |
-          python3 apps/desktop/scripts/prepare-core-build-inputs.py \
-            --source-reference shared/contracts/agent-core-source.json \
-            --inputs release/desktop/config/updates/core-build-inputs.json \
+          python3 apps/desktop/scripts/prepare-core.py \
+            --source-reference shared/contracts/core-source.json \
+            --inputs release/desktop/config/updates/core-inputs.json \
             --github-output "$GITHUB_OUTPUT"
 
       - name: Check out exact public Core source
@@ -100,26 +100,26 @@ jobs:
           python3 -m venv artifacts/agent-core-source/.venv
           artifacts/agent-core-source/.venv/bin/python -m pip install setuptools wheel -e ./artifacts/agent-core-source
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/build_native_sensor_runtime.py \
+            artifacts/agent-core-source/scripts/build_sensors.py \
             --px4-root "$GITHUB_WORKSPACE/artifacts/px4-source" \
             --output "$GITHUB_WORKSPACE/artifacts/native-build"
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/stage_native_sensor_runtime.py \
+            artifacts/agent-core-source/scripts/stage_sensors.py \
             --source "$GITHUB_WORKSPACE/artifacts/native-build" \
             --output "$GITHUB_WORKSPACE/artifacts/native-runtime/native-sensors"
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/build_payload_placement_runtime.py \
+            artifacts/agent-core-source/scripts/build_payload.py \
             --output "$GITHUB_WORKSPACE/artifacts/payload-build"
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/build_payload_placement_runtime.py \
+            artifacts/agent-core-source/scripts/build_payload.py \
             --stage-from "$GITHUB_WORKSPACE/artifacts/payload-build" \
             --output "$GITHUB_WORKSPACE/artifacts/native-runtime/payload-placement"
           cmake -S artifacts/agent-core-source/native/camera_clock -B artifacts/camera-clock-build -DCMAKE_BUILD_TYPE=Release
           cmake --build artifacts/camera-clock-build -j 2
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/record_camera_clock_build.py --build artifacts/camera-clock-build
+            artifacts/agent-core-source/scripts/record_clock.py --build artifacts/camera-clock-build
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/stage_native_camera_clock.py \
+            artifacts/agent-core-source/scripts/stage_clock.py \
             --source artifacts/camera-clock-build --output artifacts/native-runtime/camera-clock
           SOURCE_DATE_EPOCH=946684800 artifacts/agent-core-source/.venv/bin/python -m pip wheel \
             --no-deps --no-build-isolation --wheel-dir artifacts/native-runtime/wheels ./artifacts/agent-core-source
@@ -192,7 +192,7 @@ jobs:
               throw "Formal desktop release tags must point to a commit already merged into main."
             }
           }
-          $contract = ./apps/desktop/scripts/resolve-desktop-edition-release.ps1 `
+          $contract = ./apps/desktop/scripts/resolve-release.ps1 `
             -ReleaseTag $releaseTag `
             -ValidationEditionId "${{ inputs.edition || 'universal' }}" `
             -GitHubOutputPath $env:GITHUB_OUTPUT
@@ -229,7 +229,7 @@ jobs:
           } else {
             ""
           }
-          ./apps/desktop/scripts/verify-desktop-version.ps1 -ReleaseTag $releaseTag
+          ./apps/desktop/scripts/verify-version.ps1 -ReleaseTag $releaseTag
           $desktopVersion = (
             Get-Content -LiteralPath "apps/desktop/src/tauri.conf.json" -Raw |
               ConvertFrom-Json
@@ -282,12 +282,12 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install "pytest==9.1.1"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pytest release/desktop/tests/test_desktop_release_workflow_contract.py
+          python -m pytest release/desktop/tests/test_desktop_workflow.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify desktop browser-auth public configuration
         shell: pwsh
-        run: node ./apps/desktop/scripts/verify-browser-auth-config.mjs
+        run: node ./apps/desktop/scripts/verify-auth.mjs
 
       - name: Install JavaScript dependencies
         shell: pwsh
@@ -314,8 +314,8 @@ jobs:
       - name: Verify pinned NSIS template
         shell: pwsh
         run: |
-          ./apps/desktop/scripts/verify-nsis-template.ps1
-          ./apps/desktop/scripts/verify-installer-removal-wait.ps1
+          ./apps/desktop/scripts/verify-template.ps1
+          ./apps/desktop/scripts/verify-removal.ps1
 
       - name: Validate SignPath release configuration
         if: ${{ steps.release.outputs.is_release == 'true' }}
@@ -350,7 +350,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install "Pillow==12.2.0"
-          python tools/build-brand-assets.py --edition "${{ steps.release.outputs.edition_id }}"
+          python tools/build-brand.py --edition "${{ steps.release.outputs.edition_id }}"
 
       - name: Check out source-bound Core for Windows
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -370,11 +370,11 @@ jobs:
       - name: Download exact admitted model input
         shell: pwsh
         run: |
-          $inputs = Get-Content release/desktop/config/updates/core-build-inputs.json -Raw | ConvertFrom-Json
+          $inputs = Get-Content release/desktop/config/updates/core-inputs.json -Raw | ConvertFrom-Json
           if ($null -ne $inputs.model_bundle) {
-            python apps/desktop/scripts/prepare-core-build-inputs.py `
-              --source-reference shared/contracts/agent-core-source.json `
-              --inputs release/desktop/config/updates/core-build-inputs.json `
+            python apps/desktop/scripts/prepare-core.py `
+              --source-reference shared/contracts/core-source.json `
+              --inputs release/desktop/config/updates/core-inputs.json `
               --download-to artifacts/model-input
             if ($LASTEXITCODE -ne 0) { throw 'Pinned model input preparation failed' }
           }
@@ -392,7 +392,7 @@ jobs:
           }
           $wheels = @(Get-ChildItem artifacts/native-runtime/wheels -Filter '*.whl' -File)
           if ($wheels.Count -ne 1) { throw 'Expected one source-built Linux Core wheel from this run' }
-          ./artifacts/agent-core-source/scripts/build-autonomy-windows.ps1 `
+          ./artifacts/agent-core-source/scripts/build-windows.ps1 `
             -StageOnly @policy `
             -RuntimeCoreWheel $wheels[0].FullName `
             -NativeSensorRuntime (Join-Path $env:GITHUB_WORKSPACE 'artifacts/native-runtime/native-sensors') `
@@ -410,12 +410,12 @@ jobs:
         run: |
           $storage = Join-Path $env:RUNNER_TEMP 'five-edition'
           Remove-Item Env:RUSTFLAGS,Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
-          ./apps/desktop/scripts/build-five-edition-installers.ps1 `
+          ./apps/desktop/scripts/build-installers.ps1 `
             -Edition all -AllowUnsignedUpdater -StorageRoot $storage `
             -AgentCoreRepository (Join-Path $env:GITHUB_WORKSPACE 'artifacts/agent-core-source')
           # The release builder tidies generated inputs between editions. Restore
           # the icons for the installed-window smoke test below.
-          python tools/build-brand-assets.py --edition "${{ steps.release.outputs.edition_id }}"
+          python tools/build-brand.py --edition "${{ steps.release.outputs.edition_id }}"
 
       - name: Upload five-edition handoff for the release signer
         if: ${{ inputs.build_handoff && github.ref == 'refs/heads/main' }}
@@ -430,7 +430,7 @@ jobs:
       - name: Stage verified Core into product
         shell: pwsh
         run: |
-          ./apps/desktop/scripts/stage-agent-core.ps1 `
+          ./apps/desktop/scripts/stage-core.ps1 `
             -AgentCoreRepository (Join-Path $env:GITHUB_WORKSPACE 'artifacts/agent-core-source')
 
       - name: Install backend test dependencies
@@ -586,16 +586,16 @@ jobs:
       - name: Verify WebView2 installer health gate
         shell: pwsh
         run: |
-          ./apps/desktop/scripts/verify-webview2-installer.ps1 `
+          ./apps/desktop/scripts/verify-webview.ps1 `
             -GeneratedNsi "apps/desktop/src/target/release/nsis/x64/installer.nsi"
 
       - name: Verify installer locales and extracted planner
         shell: pwsh
         run: |
-          ./apps/desktop/scripts/verify-installer-path-guard.ps1
-          ./apps/desktop/scripts/verify-installer-locales.ps1 `
+          ./apps/desktop/scripts/verify-paths.ps1
+          ./apps/desktop/scripts/verify-locales.ps1 `
             -GeneratedNsi "apps/desktop/src/target/release/nsis/x64/installer.nsi"
-          ./apps/desktop/scripts/verify-installer-planner.ps1 `
+          ./apps/desktop/scripts/verify-planner.ps1 `
             -Application "apps/desktop/src/target/release/drone-dream-desktop.exe" `
             -EditionId "${{ steps.release.outputs.edition_id }}"
 
@@ -695,7 +695,7 @@ jobs:
               $env:TAURI_SIGNING_PRIVATE_KEY,
               (New-Object Text.UTF8Encoding($false))
             )
-            ./apps/desktop/scripts/invoke-tauri-updater-signer.ps1 `
+            ./apps/desktop/scripts/sign-updater.ps1 `
               -NodeExecutable ((Get-Command node.exe).Source) `
               -TauriCliPath (Resolve-Path `
                 "./apps/desktop/node_modules/@tauri-apps/cli/tauri.js") `
@@ -704,7 +704,7 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $updaterKeyPath -Force -ErrorAction SilentlyContinue
           }
-          ./apps/desktop/scripts/write-updater-manifest.ps1 `
+          ./apps/desktop/scripts/write-manifest.ps1 `
             -BundleDirectory $bundleDir `
             -EditionId "${{ steps.release.outputs.edition_id }}" `
             -BuildNumber ([UInt64]"${{ steps.release.outputs.build_number }}") `
@@ -904,7 +904,7 @@ jobs:
               }
             }
           }
-          ./apps/desktop/scripts/wait-path-removal.ps1 `
+          ./apps/desktop/scripts/wait-removal.ps1 `
             -LiteralPath $installDirFull `
             -TimeoutSeconds 30 `
             -PollIntervalMilliseconds 250
@@ -1206,7 +1206,7 @@ jobs:
             Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY
             foreach ($product in $products) {
               $installer = Join-Path $env:HANDOFF_ROOT "${product}_1.0.0_x64-setup.exe"
-              ./apps/desktop/scripts/invoke-tauri-updater-signer.ps1 `
+              ./apps/desktop/scripts/sign-updater.ps1 `
                 -NodeExecutable ((Get-Command node.exe).Source) `
                 -TauriCliPath (Resolve-Path "./apps/desktop/node_modules/@tauri-apps/cli/tauri.js") `
                 -UpdaterKeyPath $keyPath `
@@ -1278,7 +1278,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ./apps/desktop/scripts/publish-five-edition-release.ps1 `
+          ./apps/desktop/scripts/publish-release.ps1 `
             -HandoffRoot "${{ steps.synchronized-handoff.outputs.root }}" `
             -PublishOnly `
             -Confirm:$false
@@ -1332,7 +1332,7 @@ jobs:
           if ($response.StatusCode -ne 200) {
             throw "The public website did not return HTTP 200."
           }
-          ./apps/desktop/scripts/publish-five-edition-release.ps1 `
+          ./apps/desktop/scripts/publish-release.ps1 `
             -HandoffRoot "synchronized-software-release" `
             -PruneObsoleteReleases `
             -Confirm:$false
@@ -1359,4 +1359,4 @@ jobs:
       - name: Retain the latest run of each workflow
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/retain-workflow-runs.sh
+        run: bash .github/scripts/retain-runs.sh

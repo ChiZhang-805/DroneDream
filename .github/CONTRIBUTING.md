@@ -29,7 +29,7 @@ npm --prefix apps/web run build
 
 Desktop and Runtime changes also require the checks in
 [apps/desktop/README.md](../apps/desktop/README.md) and
-[docs/development/14-runtime-release.md](../docs/development/14-runtime-release.md).
+[docs/development/runtime-release.md](../docs/development/runtime-release.md).
 
 ## Pull request description
 

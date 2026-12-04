@@ -107,7 +107,7 @@ def test_all_marks_preserve_the_white_flight_path_detail() -> None:
 
 def test_brand_generation_is_reproducible_from_repository_owned_inputs() -> None:
     result = subprocess.run(
-        [sys.executable, "tools/build-brand-assets.py", "--check"],
+        [sys.executable, "tools/build-brand.py", "--check"],
         cwd=ROOT,
         check=False,
         capture_output=True,
@@ -127,7 +127,7 @@ def test_windows_derivatives_are_generated_only_in_temporary_output(tmp_path: Pa
     result = subprocess.run(
         [
             sys.executable,
-            "tools/build-brand-assets.py",
+            "tools/build-brand.py",
             "--edition",
             "all",
             "--derivative-root",

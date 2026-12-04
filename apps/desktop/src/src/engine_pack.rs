@@ -13,17 +13,16 @@ use crate::process::{command_output, windows_command};
 #[cfg(target_os = "windows")]
 use crate::runtime_installer::RuntimeInstaller;
 
-const MANAGER_PATH: &str = "/usr/lib/dronedream/engine-pack-manager.py";
+const MANAGER_PATH: &str = "/usr/lib/dronedream/engine-manager.py";
 const LEGACY_ENGINE_PACK_SCHEMA_VERSION: u32 = 1;
 const ENGINE_PACK_SCHEMA_VERSION: u32 = 2;
 const STATE_PATH: &str = "/var/lib/dronedream/engine-pack-state.json";
 const ARCHIVE_FILENAME: &str = "DroneDreamEnginePack.tar.gz";
 const DESCRIPTOR_FILENAME: &str = "engine-pack-bundle.json";
 const MANIFEST_FILENAME: &str = "engine-pack-manifest.json";
-const RECONCILER_FILENAME: &str = "reconcile_engine_pack_runtime_env.py";
-const MANAGER_FILENAME: &str = "engine-pack-manager.py";
-const EMBEDDED_MANAGER: &[u8] =
-    include_bytes!("../../../../runtime/scripts/engine-pack-manager.py");
+const RECONCILER_FILENAME: &str = "reconcile_engine.py";
+const MANAGER_FILENAME: &str = "engine-manager.py";
+const EMBEDDED_MANAGER: &[u8] = include_bytes!("../../../../runtime/scripts/engine-manager.py");
 const RUNTIME_ENVIRONMENT_PATH: &str = "/etc/dronedream/runtime.env";
 const RUNTIME_API_SERVICE_PATH: &str = "/etc/systemd/system/dronedream-api.service";
 const RUNTIME_WORKER_SERVICE_PATH: &str = "/etc/systemd/system/dronedream-worker.service";
@@ -31,10 +30,10 @@ const ENGINE_PACK_ACTIVE_ROOT: &str = "/opt/dronedream/engine/current";
 const ENGINE_PACK_ACTIVE_MANIFEST: &str =
     "/opt/dronedream/engine/current/engine-pack-manifest.json";
 const EXPECTED_RUNTIME_EXECUTION_LINES: &[&str] = &[
-    "REAL_SIMULATOR_COMMAND=\"/opt/dronedream/venv/bin/python /opt/dronedream/engine/current/tools/simulators/px4_gazebo_runner.py\"",
+    "REAL_SIMULATOR_COMMAND=\"/opt/dronedream/venv/bin/python /opt/dronedream/engine/current/tools/simulators/px4_runner.py\"",
     "PX4_GAZEBO_WORKDIR=/opt/dronedream/engine/current",
-    "PX4_GAZEBO_LAUNCH_COMMAND=\"/opt/dronedream/venv/bin/python /opt/dronedream/engine/current/tools/simulators/local_px4_launch_wrapper.py --run-dir {run_dir} --input {trial_input} --params {params_json} --px4-params {px4_params_json} --track {track_json} --telemetry {telemetry_json} --stdout-log {stdout_log} --stderr-log {stderr_log} --vehicle {vehicle} --airframe {airframe} --simulator-model {simulator_model} --world {world} --px4-version {px4_version} --headless {headless}\"",
-    "PX4_OFFBOARD_EXECUTOR_COMMAND=\"/opt/dronedream/venv/bin/python /opt/dronedream/engine/current/tools/simulators/px4_offboard_track_executor.py\"",
+    "PX4_GAZEBO_LAUNCH_COMMAND=\"/opt/dronedream/venv/bin/python /opt/dronedream/engine/current/tools/simulators/launch_px4.py --run-dir {run_dir} --input {trial_input} --params {params_json} --px4-params {px4_params_json} --track {track_json} --telemetry {telemetry_json} --stdout-log {stdout_log} --stderr-log {stderr_log} --vehicle {vehicle} --airframe {airframe} --simulator-model {simulator_model} --world {world} --px4-version {px4_version} --headless {headless}\"",
+    "PX4_OFFBOARD_EXECUTOR_COMMAND=\"/opt/dronedream/venv/bin/python /opt/dronedream/engine/current/tools/simulators/offboard.py\"",
 ];
 const EXPECTED_RUNTIME_SERVICE_LINES: &[(&str, &str)] = &[
     (
@@ -70,8 +69,7 @@ const EMBEDDED_MANIFEST: &[u8] = include_bytes!(concat!(
     env!("OUT_DIR"),
     "/engine-pack/engine-pack-manifest.json"
 ));
-const EMBEDDED_RECONCILER: &[u8] =
-    include_bytes!("../scripts/reconcile_engine_pack_runtime_env.py");
+const EMBEDDED_RECONCILER: &[u8] = include_bytes!("../scripts/reconcile_engine.py");
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -29,7 +29,7 @@ from app.benchmarking.job_runtime import (
     build_benchmark_job_observation,
     require_benchmark_job_runtime_context,
 )
-from app.benchmarking.llm_durable_runtime import (
+from app.benchmarking.llm_runtime import (
     BenchmarkDurableLLMBlocked,
     execute_durable_adaptive_arm,
     execute_durable_direct_arm,
@@ -51,17 +51,7 @@ from app.optimization.scenarios import (
 )
 from app.orchestration import constants
 from app.orchestration.aggregation import candidate_is_publishable
-from app.orchestration.cma_es_optimizer import propose_next_generation
-from app.orchestration.events import record_event
-from app.orchestration.experimental_optimizer import (
-    PreparedExperimentalGeneration,
-    execute_prepared_experimental_generation,
-    is_experimental_strategy,
-    prepare_experimental_generation,
-    propose_experimental_generation,
-    search_space_for_job,
-)
-from app.orchestration.harness_budget_planner import (
+from app.orchestration.budget_planner import (
     HarnessBudgetOpportunity,
     HarnessCompiledGenerationPlan,
     HarnessCompiledModelCandidate,
@@ -73,27 +63,37 @@ from app.orchestration.harness_budget_planner import (
     build_budget_opportunity,
     proposal_summary,
 )
+from app.orchestration.cma_es import propose_next_generation
+from app.orchestration.events import record_event
+from app.orchestration.experimental_optimizer import (
+    PreparedExperimentalGeneration,
+    execute_prepared_experimental_generation,
+    is_experimental_strategy,
+    prepare_experimental_generation,
+    propose_experimental_generation,
+    search_space_for_job,
+)
 from app.orchestration.harness_context import (
     HarnessBatchPolicy,
     HarnessPlanPhase,
     build_harness_evidence,
     selectable_harness_tools,
 )
-from app.orchestration.llm_parameter_proposer import (
-    LlmProposal,
-    OpenAIClientLike,
-    propose_candidates,
-)
 from app.orchestration.optimizer import (
     CandidateProposal,
     generate_candidates,
     generate_selected_parameter_candidates,
 )
-from app.orchestration.outcome_contract_guard import (
+from app.orchestration.outcome_guard import (
     OutcomeContractDriftError,
     check_job_outcome_contract,
 )
 from app.orchestration.parameter_constraints import validator_for_job
+from app.orchestration.parameter_proposer import (
+    LlmProposal,
+    OpenAIClientLike,
+    propose_candidates,
+)
 from app.orchestration.qualification_dispatch import (
     ensure_candidate_screening_qualification,
     qualification_trial_binding,
@@ -2133,8 +2133,7 @@ def _model_candidate_proposal(
     )
     incumbent = _harness_incumbent_parameters(job)
     parameters = {
-        domain.name: incumbent.get(domain.name, domain.baseline)
-        for domain in search_space.domains
+        domain.name: incumbent.get(domain.name, domain.baseline) for domain in search_space.domains
     }
     parameters.update(candidate.parameters)
     projected = search_space.project(parameters)
@@ -2492,9 +2491,7 @@ def dispatch_next_harness_generation(
             selected_proposal_refs=review_selected_refs,
             proposal_details=proposal_details,
             hard_bounds=hard_bounds,
-            additional_proposal_refs=(
-                ("model_candidate",) if model_candidate is not None else ()
-            ),
+            additional_proposal_refs=(("model_candidate",) if model_candidate is not None else ()),
             client=client,
         )
         reviewed_refs = cognitive_review.selected_proposal_refs
@@ -2571,9 +2568,7 @@ def dispatch_next_harness_generation(
                 "provider_success_count": provider_success_count,
                 "selected_proposal_refs": list(selected_refs),
                 "model_candidate_sha256": (
-                    model_candidate.candidate_sha256
-                    if model_candidate is not None
-                    else None
+                    model_candidate.candidate_sha256 if model_candidate is not None else None
                 ),
                 "dispatched_candidates": 0,
                 "dispatched_trials": 0,
@@ -2696,9 +2691,7 @@ def dispatch_next_harness_generation(
             "provider_success_count": provider_success_count,
             "selected_proposal_refs": list(selected_refs),
             "model_candidate_sha256": (
-                model_candidate.candidate_sha256
-                if model_candidate is not None
-                else None
+                model_candidate.candidate_sha256 if model_candidate is not None else None
             ),
             "dispatched_candidates": dispatched_candidates,
             "dispatched_trials": dispatched_trials,

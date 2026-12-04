@@ -2,11 +2,11 @@ import {
   restoreBrowserAuthVault,
   type BrowserAuthSession,
 } from "../../desktop/bridge";
-import { setAuthAccessToken } from "./authTokenStore";
+import { setAuthAccessToken } from "./tokenStore";
 import {
   ADOPT_DESKTOP_AUTH_EVENT,
   DESKTOP_AUTH_REFRESH_FAILED_EVENT,
-} from "./desktopAuthActivation";
+} from "./desktopActivation";
 import { supabaseClient } from "./supabaseClient";
 
 const EXPECTED_PROTOCOL = "desktop-browser-auth-pkce-v1";

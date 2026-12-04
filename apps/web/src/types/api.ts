@@ -1867,7 +1867,7 @@ export interface AutonomyAssetConnectorCatalogResponse {
 export type JobsCompareRequest = JobCompareRequest;
 export type JobsCompareResponse = JobCompareResponse;
 
-// Standard API envelope (mirrors docs/development/05-api-reference.md §4). Exposed here so the
+// Standard API envelope (mirrors docs/development/api.md §4). Exposed here so the
 // mock client can mimic the wire format before unwrapping for callers.
 export interface ApiError {
   code: string;

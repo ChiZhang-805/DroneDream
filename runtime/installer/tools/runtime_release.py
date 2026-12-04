@@ -74,9 +74,7 @@ class ReleaseError(ValueError):
 
 def _require_crypto() -> None:
     if Ed25519PrivateKey is None or serialization is None:
-        raise ReleaseError(
-            "Ed25519 operations require runtime/installer/locks/release-tools-requirements.lock"
-        )
+        raise ReleaseError("Ed25519 operations require runtime/installer/locks/release-tools.lock")
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

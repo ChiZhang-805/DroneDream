@@ -4,8 +4,8 @@ Read `docs/product/PROJECT_MEMORY.md` before product, UI, mission, acceptance, o
 release work, and the shared principles in `docs/product/product-principles.md`.
 The only normal source checkouts are this repository and the sibling
 `Agent-Core` repository. Update these in place; do not create dated, audit, or
-per-task copies of the application. Retired workspace material belongs in the
-single workspace `Pending-User-Deletion` directory and is not a build input.
+per-task copies of the application. Put confirmed disposable material in the
+single workspace `Trash/` directory. Keep Git recovery bundles in `Archive/`.
 Keep check results in the conversation; do not create audit or scan reports.
 
 Keep `main` as the authoritative integrated product source. Preserve the small
@@ -26,3 +26,10 @@ natural-language Agent acceptance.
 User-facing explanations must distinguish requested capabilities from verified
 implementation. Preserve these requirements across chats and update the existing
 memory when the user corrects them.
+
+The 2026-12-03 short-name and cohesive-module requirement covers every project
+folder in both source repositories, including tests, tooling, schemas, assets and
+documentation. A screenshot is an example, not a scope boundary. Review actual
+consumers before consolidation, keep protocol identities separate from filenames,
+and update references and integrity bindings together. Do not report a local
+cleanup or a filename inventory as completion of the whole-project review.

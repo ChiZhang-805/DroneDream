@@ -20,7 +20,7 @@ const optionalAuthState = vi.hoisted(() => ({
 }));
 const passwordSignIn = vi.hoisted(() => vi.fn(async () => undefined));
 const coreStartupMock = vi.hoisted(() => ({ state: "ready" as "ready" | "checking", check: vi.fn(async () => undefined) }));
-vi.mock("../src/desktop/agentCoreStartup", () => ({
+vi.mock("../src/desktop/coreStartup", () => ({
   getAgentCoreStartupState: () => coreStartupMock.state,
   subscribeAgentCoreStartup: () => () => undefined,
   checkAgentCoreStartup: coreStartupMock.check,
@@ -108,7 +108,7 @@ vi.mock("../src/features/auth/supabaseClient", async (importOriginal) => {
   };
 });
 
-vi.mock("../src/features/auth/desktopBrowserSignIn", () => ({
+vi.mock("../src/features/auth/browserSignin", () => ({
   completeDesktopBrowserSignIn: browserAuthMocks.complete,
   cancelDesktopBrowserSignIn: vi.fn(async (controller: AbortController) => { controller.abort(); return true; }),
 }));
@@ -118,9 +118,9 @@ vi.mock("../src/features/auth/browserAuth", () => ({
   shouldClearBrowserAuthVaultAfterAdoptionError: browserAuthMocks.shouldClearVault,
 }));
 
-vi.mock("../src/desktop/runtimeSessionContract", async (importOriginal) => {
+vi.mock("../src/desktop/runtimeSession", async (importOriginal) => {
   const original = await importOriginal<
-    typeof import("../src/desktop/runtimeSessionContract")
+    typeof import("../src/desktop/runtimeSession")
   >();
   return {
     ...original,
@@ -582,7 +582,7 @@ describe("DesktopSetup", () => {
     window.__TAURI__ = { core: { invoke } };
     const { container } = renderPage();
     expect(container.querySelector("img.launcher-flight-image"))
-      .toHaveAttribute("src", expect.stringMatching(/launcher-campus(?:-(?:universal|sim|lab|field))?\.png/u));
+      .toHaveAttribute("src", expect.stringMatching(/launcher-(?:universal|sim|lab|field)\.png/u));
     expect(container.querySelector("canvas, .drone-launch-scene")).toBeNull();
     expect([...container.querySelectorAll(".launcher-stage-list strong")].map((node) => node.textContent))
       .toEqual(["Check system", "Start runtime", "Connect services", "Open workspace"]);

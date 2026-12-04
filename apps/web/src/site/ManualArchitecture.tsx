@@ -1,7 +1,7 @@
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { BrainCircuit, Check, Copy, Map, Plane, type LucideIcon } from "lucide-react";
 
-import type { ArchitectureSectionId } from "./manualArchitectureData";
+import type { ArchitectureSectionId } from "./architectureData";
 
 type SiteLocale = "en" | "zh-CN";
 
@@ -463,7 +463,7 @@ function CopyableCode({ value, label, copyLabel, copiedLabel, language = "json" 
 
 function ArchitectureMap({ locale }: { locale: SiteLocale }) {
   const copy = architectureCopy[locale].map;
-  const processingImage = "/docs/downloads/manual-assets/architecture-map-processing.webp";
+  const processingImage = "/docs/downloads/manual-assets/map-processing.webp";
   return (
     <section className="manual-architecture-page is-map" aria-labelledby="architecture-map-title">
       <ArchitectureIntro id="architecture-map-title" title={copy.title} paragraphs={copy.paragraphs} icon={Map} />
@@ -473,7 +473,7 @@ function ArchitectureMap({ locale }: { locale: SiteLocale }) {
           <p>{copy.firstTransitionBody}</p>
           <div className="architecture-map-pair">
             <figure>
-              <div className="architecture-map-frame"><img src="/docs/downloads/manual-assets/architecture-map-human.webp" alt={copy.human} loading="lazy" /></div>
+              <div className="architecture-map-frame"><img src="/docs/downloads/manual-assets/map-human.webp" alt={copy.human} loading="lazy" /></div>
               <figcaption><strong>{copy.human}</strong><p>{copy.humanBody}</p></figcaption>
             </figure>
             <figure>
@@ -491,7 +491,7 @@ function ArchitectureMap({ locale }: { locale: SiteLocale }) {
               <figcaption><strong>{copy.processing}</strong><p>{copy.processingBody}</p></figcaption>
             </figure>
             <figure>
-              <div className="architecture-map-frame"><img src="/docs/downloads/manual-assets/architecture-map-structured.webp" alt={copy.agent} loading="lazy" /></div>
+              <div className="architecture-map-frame"><img src="/docs/downloads/manual-assets/map-structured.webp" alt={copy.agent} loading="lazy" /></div>
               <figcaption><strong>{copy.agent}</strong><p>{copy.agentBody}</p></figcaption>
             </figure>
           </div>
@@ -519,7 +519,7 @@ function DroneProductView({ facts }: { facts: readonly (readonly [string, string
     <div className="architecture-drone-product">
       <div className="architecture-drone-visual">
         <img
-          src="/docs/downloads/manual-assets/architecture-drone-x500.webp"
+          src="/docs/downloads/manual-assets/drone.webp"
           alt="Realistic X500 V2 quadrotor product view"
           loading="lazy"
         />
@@ -545,7 +545,7 @@ function AirspaceDiagram({ title, metrics }: { title: string; metrics: readonly 
   return (
     <figure className="architecture-airspace-diagram">
       <div className="architecture-airspace-scene">
-        <img src="/docs/downloads/manual-assets/architecture-airspace-corridor.webp" alt={title} loading="lazy" />
+        <img src="/docs/downloads/manual-assets/airspace.webp" alt={title} loading="lazy" />
       </div>
       <figcaption>{metrics.map(([term, value]) => <div key={term}><strong>{term}</strong><span>{value}</span></div>)}</figcaption>
     </figure>
@@ -588,9 +588,9 @@ function ModelToolExamples({ examples, copyLabel, copiedLabel }: {
 
 function ModelVisionEvidence({ cards }: { cards: readonly (readonly [string, string])[] }) {
   const images = [
-    "/docs/downloads/manual-assets/software-mission-chat.webp",
-    "/docs/downloads/manual-assets/architecture-map-processing.webp",
-    "/docs/downloads/manual-assets/runtime-route-live.webp",
+    "/docs/downloads/manual-assets/mission-chat.webp",
+    "/docs/downloads/manual-assets/map-processing.webp",
+    "/docs/downloads/manual-assets/route-live.webp",
   ] as const;
   return (
     <div className="architecture-vision-evidence">
@@ -607,7 +607,7 @@ function ModelVisionEvidence({ cards }: { cards: readonly (readonly [string, str
 function HarnessFlow({ alt }: { alt: string }) {
   return (
     <figure className="architecture-harness-diagram">
-      <img src="/docs/downloads/manual-assets/architecture-harness-flow.png" alt={alt} loading="lazy" />
+      <img src="/docs/downloads/manual-assets/harness.png" alt={alt} loading="lazy" />
     </figure>
   );
 }

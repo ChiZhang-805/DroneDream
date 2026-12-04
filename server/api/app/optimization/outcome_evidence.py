@@ -1426,7 +1426,7 @@ def require_authoritative_candidate_report_projection(
     raw_aggregate = (
         aggregate if aggregate is not None else getattr(candidate, "aggregated_metric_json", None)
     )
-    from app.optimization.candidate_evidence_ledger import (
+    from app.optimization.candidate_evidence import (
         candidate_evidence_chain_matches_current,
         candidate_evidence_receipt_required,
     )

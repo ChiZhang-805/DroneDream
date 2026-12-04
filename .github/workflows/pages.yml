@@ -43,7 +43,7 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
 
       - name: Verify Pages deployment retention
-        run: node --test apps/website/scripts/prune-github-pages-deployments.test.mjs
+        run: node --test apps/website/scripts/prune-pages.test.mjs
 
       - name: Install frontend dependencies
         run: npm ci --prefix apps/web
@@ -59,7 +59,7 @@ jobs:
           VITE_AUTH_GOOGLE_ENABLED: ${{ vars.VITE_AUTH_GOOGLE_ENABLED }}
           VITE_AUTH_GITHUB_ENABLED: ${{ vars.VITE_AUTH_GITHUB_ENABLED }}
           VITE_AUTH_SLACK_ENABLED: ${{ vars.VITE_AUTH_SLACK_ENABLED }}
-        run: ./apps/website/scripts/build-pages-site.ps1
+        run: ./apps/website/scripts/build-pages.ps1
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
@@ -114,9 +114,9 @@ jobs:
         env:
           DRONEDREAM_DEPLOYMENT_ENVIRONMENT: github-pages
           GITHUB_TOKEN: ${{ github.token }}
-        run: node apps/website/scripts/prune-github-pages-deployments.mjs
+        run: node apps/website/scripts/prune-pages.mjs
 
       - name: Retain the latest run of each workflow
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/retain-workflow-runs.sh
+        run: bash .github/scripts/retain-runs.sh

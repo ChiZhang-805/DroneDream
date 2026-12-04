@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { compileHostedAssistantTurn } from "../src/features/experiment/hostedAssistant";
-import * as cloudModelAccess from "../src/features/settings/cloudModelAccess";
-import type { ManagedModelGrant } from "../src/features/settings/cloudModelAccess";
+import * as cloudModelAccess from "../src/features/settings/cloudAccess";
+import type { ManagedModelGrant } from "../src/features/settings/cloudAccess";
 
 const GRANT: ManagedModelGrant = {
   access_mode: "platform",

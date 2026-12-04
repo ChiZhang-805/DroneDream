@@ -38,7 +38,7 @@ from app.optimization.outcome_taxonomy import (
 from app.optimization.scenarios import resolve_scenario_case
 from app.orchestration.harness_context import HarnessEvidenceSnapshot
 from app.orchestration.provider_feedback import compile_candidate_feedback
-from app.orchestration.provider_request_accounting import (
+from app.orchestration.request_accounting import (
     provider_request_outcome_pending,
     recover_abandoned_provider_requests,
 )

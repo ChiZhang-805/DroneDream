@@ -199,7 +199,7 @@ environment["PX4_AUTOPILOT_DIR"] = "/opt/PX4-Autopilot"
 result = subprocess.run(
     [
         "/opt/dronedream/venv/bin/python",
-        "/opt/dronedream/engine/current/tools/simulators/px4_gazebo_runner.py",
+        "/opt/dronedream/engine/current/tools/simulators/px4_runner.py",
         "--input",
         str(input_path),
         "--output",
@@ -214,7 +214,7 @@ if result.returncode or output.get("success") is not True:
 PY
     ;;
   px4_gazebo_headless)
-    "$venv/bin/python" /usr/lib/dronedream/px4-gazebo-smoke.py
+    "$venv/bin/python" /usr/lib/dronedream/flight-smoke.py
     ;;
   parameter_readback)
     "$venv/bin/python" - "$smoke_root/parameter-readback.json" <<'PY'

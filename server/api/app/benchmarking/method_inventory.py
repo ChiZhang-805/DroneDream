@@ -515,7 +515,7 @@ _ENTRIES = (
         sources=(
             _project_source(
                 "llm-direct-durable-runtime",
-                "server/api/app/benchmarking/llm_durable_runtime.py",
+                "server/api/app/benchmarking/llm_runtime.py",
             ),
             _project_source(
                 "llm-direct-job-secret-transport",
@@ -541,11 +541,11 @@ _ENTRIES = (
         sources=(
             _project_source(
                 "llm-react-durable-runtime",
-                "server/api/app/benchmarking/llm_durable_runtime.py",
+                "server/api/app/benchmarking/llm_runtime.py",
             ),
             _project_source(
                 "llm-react-closed-contract",
-                "server/api/app/benchmarking/llm_arm_contracts.py",
+                "server/api/app/benchmarking/llm_contracts.py",
             ),
             _project_source(
                 "llm-react-job-secret-transport",
@@ -568,11 +568,11 @@ _ENTRIES = (
         sources=(
             _project_source(
                 "llambo-uav-durable-runtime",
-                "server/api/app/benchmarking/llm_durable_runtime.py",
+                "server/api/app/benchmarking/llm_runtime.py",
             ),
             _project_source(
                 "llambo-uav-closed-contract",
-                "server/api/app/benchmarking/llm_arm_contracts.py",
+                "server/api/app/benchmarking/llm_contracts.py",
             ),
             _project_source(
                 "llambo-uav-job-secret-transport",
@@ -598,11 +598,11 @@ _ENTRIES = (
         sources=(
             _project_source(
                 "fixed-two-turn-durable-runtime",
-                "server/api/app/benchmarking/llm_durable_runtime.py",
+                "server/api/app/benchmarking/llm_runtime.py",
             ),
             _project_source(
                 "fixed-two-turn-closed-contract",
-                "server/api/app/benchmarking/llm_arm_contracts.py",
+                "server/api/app/benchmarking/llm_contracts.py",
             ),
             _project_source(
                 "fixed-two-turn-job-secret-transport",
@@ -625,7 +625,7 @@ _ENTRIES = (
         sources=(
             _project_source(
                 "adaptive-durable-runtime",
-                "server/api/app/benchmarking/llm_durable_runtime.py",
+                "server/api/app/benchmarking/llm_runtime.py",
             ),
             _project_source(
                 "adaptive-trigger-policy",
@@ -633,7 +633,7 @@ _ENTRIES = (
             ),
             _project_source(
                 "adaptive-closed-contract",
-                "server/api/app/benchmarking/llm_arm_contracts.py",
+                "server/api/app/benchmarking/llm_contracts.py",
             ),
             _project_source(
                 "adaptive-job-secret-transport",

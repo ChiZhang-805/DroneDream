@@ -10,11 +10,11 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { editionLandingPath } from "../edition";
 import { Alert } from "../components/Alert";
-import { LauncherAccountForm } from "../components/LauncherAccountForm";
-import { LauncherFlightIllustration } from "../components/LauncherFlightIllustration";
+import { LauncherAccountForm } from "../components/LauncherAccount";
+import { LauncherFlightIllustration } from "../components/LauncherFlight";
 import { Loading } from "../components/States";
 import { SectionCard } from "../components/SectionCard";
-import { DistributionSetupPanel } from "../components/DistributionSetupPanel";
+import { DistributionSetupPanel } from "../components/DistributionSetup";
 import {
   autoStartInstallerRuntime,
   cancelRuntimeInstall,
@@ -41,7 +41,7 @@ import type {
 } from "../desktop/bridge";
 import { formatBytes } from "../desktop/format";
 import { useDesktopRuntimeAccess } from "../desktop/access";
-import { checkAgentCoreStartup, getAgentCoreStartupState, subscribeAgentCoreStartup } from "../desktop/agentCoreStartup";
+import { checkAgentCoreStartup, getAgentCoreStartupState, subscribeAgentCoreStartup } from "../desktop/coreStartup";
 import { useOptionalAuth } from "../features/auth/AuthContext";
 import { probeSystemPrerequisitesWithStartupGrace } from "../desktop/prerequisiteProbe";
 import {
@@ -54,7 +54,7 @@ import { launcherProgressFromEvidence } from "../desktop/launcherProgress";
 import {
   runtimeSessionContractFailure,
   verifyRuntimeSessionContract,
-} from "../desktop/runtimeSessionContract";
+} from "../desktop/runtimeSession";
 import {
   approveDesktopStartupGateForAccount,
   getDesktopStartupGateSession,

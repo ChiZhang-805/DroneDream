@@ -3,7 +3,7 @@ import {
   CloudModelAccessError,
   completeManagedModelChat,
   type ManagedModelGrant,
-} from "../settings/cloudModelAccess";
+} from "../settings/cloudAccess";
 import type {
   ExperimentAssistantDocumentContext,
   ExperimentAssistantFieldValue,

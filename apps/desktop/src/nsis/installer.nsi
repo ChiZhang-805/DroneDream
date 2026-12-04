@@ -1,7 +1,7 @@
 ; Vendored from tauri-apps/tauri tag tauri-v2.11.4.
 ; Upstream SHA-256 (UTF-8): 20f4ecc730defb71f1342eaeaec4021df13be3d843abba0effe88ea5835fa079
 ; DroneDream changes are limited to documented DRONEDREAM_* anchors and
-; presentation-identity substitutions verified by verify-nsis-template.ps1.
+; presentation-identity substitutions verified by verify-template.ps1.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[3] / "apps/desktop/scripts/check-signpath-readiness.py"
+SCRIPT = Path(__file__).resolve().parents[3] / "apps/desktop/scripts/check-signing.py"
 SPEC = importlib.util.spec_from_file_location("signpath_readiness", SCRIPT)
 assert SPEC and SPEC.loader
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -94,7 +94,7 @@ def test_repository_input_is_validated(value: str) -> None:
 #   无；来源或保密边界改变时断言失败。
 def test_public_core_reference_preserves_scope() -> None:
     root = SCRIPT.parents[3]
-    reference = json.loads((root / "shared/contracts/agent-core-source.json").read_text("utf-8"))
+    reference = json.loads((root / "shared/contracts/core-source.json").read_text("utf-8"))
     assert reference["repository"] == "ChiZhang-805/DroneDream-Agent-Core"
     assert re.fullmatch("[0-9a-f]{40}", reference["commit"])
     assert reference["license"] == "MIT"

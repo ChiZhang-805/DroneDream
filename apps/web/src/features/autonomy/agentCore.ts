@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { BrandEditionId } from "../../brand/edition-brand.generated";
-import { getAuthAccessToken } from "../auth/authTokenStore";
+import { getAuthAccessToken } from "../auth/tokenStore";
 import type { AutonomyPlannerArtifact } from "./missionHarness";
 import type { AutonomyClarification } from "./workspaceStore";
 
@@ -749,6 +749,7 @@ export interface AgentCoreLiveTelemetry {
   schema_version: "dronedream.live-telemetry.v1";
   mode: "simulation" | "hardware";
   coordinate_frame: "gazebo-enu" | "wgs84";
+  body_heading_deg?: number | null;
   elapsed_s?: number;
   east_m?: number;
   north_m?: number;
@@ -784,7 +785,26 @@ export interface AgentCoreExecutionEvidence {
       schema_version: "dronedream.completion-assessment.v1";
       accepted: boolean;
       issue_codes: string[];
+      observations?: Array<{
+        step_id: string;
+        record_sha256: string;
+        image_sha256: string;
+        status: "sufficient" | "insufficient" | "uncertain";
+        findings: string;
+        limitations: string;
+      }>;
     };
+    mission_outcome?: {
+      execution_requirements_met: boolean;
+      goal_status: "verified" | "unconfirmed";
+      model_review: "accepted" | "rejected" | "unavailable";
+    } | null;
+    observation_input_summary?: {
+      capture_action_count: number;
+      supplied_capture_count: number;
+      image_count: number;
+      issue_codes: string[];
+    } | null;
     gates: Record<string, boolean>;
     measurements: {
       pose_sample_count: number;

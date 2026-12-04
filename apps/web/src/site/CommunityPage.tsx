@@ -39,7 +39,7 @@ import {
   CommunityImageError,
   optimizeCommunityImage,
 } from "./communityMedia";
-import { useModalFocus } from "./useModalFocus";
+import { useModalFocus } from "../hooks/useFocus";
 
 type SiteLocale = "en" | "zh-CN";
 
@@ -970,7 +970,7 @@ export function CommunityPage({
 
         {!loading && !feedError && visibleTopics.length === 0 ? (
           <div className="community-empty-state" role="status">
-            <img src="/community-empty-topics.webp" alt={copy.emptyAlt} />
+            <img src="/community-empty.webp" alt={copy.emptyAlt} />
           </div>
         ) : null}
 

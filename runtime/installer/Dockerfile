@@ -117,10 +117,10 @@ COPY runtime/config/valkey.conf /etc/valkey/valkey.conf
 COPY runtime/config/journald-dronedream.conf /etc/systemd/journald.conf.d/60-dronedream-runtime.conf
 COPY runtime/scripts/runtime-init.sh /usr/lib/dronedream/runtime-init.sh
 COPY runtime/scripts/runtime-check.sh /usr/lib/dronedream/runtime-check.sh
-COPY runtime/scripts/px4-gazebo-smoke.py /usr/lib/dronedream/px4-gazebo-smoke.py
-COPY runtime/scripts/px4-log-cleanup.py /usr/lib/dronedream/px4-log-cleanup.py
-COPY runtime/scripts/engine-pack-manager.py /usr/lib/dronedream/engine-pack-manager.py
-COPY runtime/scripts/component-pack-manager.py /usr/lib/dronedream/component-pack-manager.py
+COPY runtime/scripts/flight-smoke.py /usr/lib/dronedream/flight-smoke.py
+COPY runtime/scripts/log-cleanup.py /usr/lib/dronedream/log-cleanup.py
+COPY runtime/scripts/engine-manager.py /usr/lib/dronedream/engine-manager.py
+COPY runtime/scripts/component-manager.py /usr/lib/dronedream/component-manager.py
 COPY runtime/engine/tools/engine_pack.py /usr/lib/dronedream/engine_pack.py
 COPY runtime/installer/systemd/*.service /etc/systemd/system/
 COPY runtime/installer/systemd/*.timer /etc/systemd/system/
@@ -138,9 +138,9 @@ RUN test -n "${OIDC_ISSUER}" && test -n "${OIDC_JWKS_URL}" && \
     ! grep -Eq '__OIDC_ISSUER__|__OIDC_JWKS_URL__|__MODEL_GATEWAY_BASE_URL__' \
       /usr/lib/dronedream/runtime.env.default && \
     chmod 0755 /usr/lib/dronedream/runtime-init.sh \
-      /usr/lib/dronedream/runtime-check.sh /usr/lib/dronedream/px4-gazebo-smoke.py \
-      /usr/lib/dronedream/px4-log-cleanup.py /usr/lib/dronedream/engine-pack-manager.py \
-      /usr/lib/dronedream/component-pack-manager.py && \
+      /usr/lib/dronedream/runtime-check.sh /usr/lib/dronedream/flight-smoke.py \
+      /usr/lib/dronedream/log-cleanup.py /usr/lib/dronedream/engine-manager.py \
+      /usr/lib/dronedream/component-manager.py && \
     chmod 0644 /usr/lib/dronedream/engine_pack.py && \
     install -d -m 0750 -o root -g dronedream /etc/dronedream && \
     install -d -m 0750 -o dronedream -g dronedream /var/lib/dronedream/artifacts && \
@@ -156,7 +156,7 @@ RUN test -n "${OIDC_ISSUER}" && test -n "${OIDC_JWKS_URL}" && \
       build --repository-root /opt/dronedream/source \
       --output-directory /tmp/dronedream-bootstrap-engine-pack \
       --source-commit "${DRONEDREAM_SOURCE_COMMIT}" && \
-    /usr/lib/dronedream/engine-pack-manager.py \
+    /usr/lib/dronedream/engine-manager.py \
       --descriptor /tmp/dronedream-bootstrap-engine-pack/engine-pack-bundle.json \
       --archive /tmp/dronedream-bootstrap-engine-pack/DroneDreamEnginePack.tar.gz \
       --no-services && \
@@ -170,9 +170,9 @@ RUN test -n "${OIDC_ISSUER}" && test -n "${OIDC_JWKS_URL}" && \
     test -x /opt/dronedream/venv/bin/alembic && \
     test -x /opt/dronedream/venv/bin/uvicorn && \
     test -x /opt/dronedream/venv/bin/drone-dream-worker && \
-    test -x /usr/lib/dronedream/px4-log-cleanup.py && \
-    test -x /usr/lib/dronedream/engine-pack-manager.py && \
-    test -x /usr/lib/dronedream/component-pack-manager.py && \
+    test -x /usr/lib/dronedream/log-cleanup.py && \
+    test -x /usr/lib/dronedream/engine-manager.py && \
+    test -x /usr/lib/dronedream/component-manager.py && \
     test -s /usr/lib/dronedream/engine_pack.py && \
     test -x /usr/bin/curl && \
     test -x /usr/bin/timeout && \

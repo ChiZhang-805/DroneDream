@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { EditionLicenseStrip } from "../components/EditionLicenseStrip";
+import { EditionLicenseStrip } from "../components/EditionLicense";
 import {
   addOrganizationMember,
   assignOrganizationDepartment,
@@ -40,7 +40,7 @@ import {
   type OrganizationStructure,
   type OrganizationSearchResult,
 } from "../features/organization/organizationConsole";
-import { useModalFocus } from "../hooks/useModalFocus";
+import { useModalFocus } from "../hooks/useFocus";
 
 const MEMBERS_PER_PAGE = 8;
 

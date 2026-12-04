@@ -9,7 +9,7 @@ import {
   approveDesktopStartupGateWithoutCloudAuth,
   resetDesktopStartupGateSession,
 } from "../src/desktop/startupGate";
-import { setAuthAccessToken } from "../src/features/auth/authTokenStore";
+import { setAuthAccessToken } from "../src/features/auth/tokenStore";
 
 function mockFetchOnce(body: unknown, status = 200) {
   // Serve one controlled wire envelope without contacting a running backend.

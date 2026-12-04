@@ -29,7 +29,7 @@ Build all five installers from the same `main` commit, then publish them as one
 synchronized release:
 
 ```powershell
-& apps/desktop/scripts/publish-five-edition-release.ps1 `
+& apps/desktop/scripts/publish-release.ps1 `
   -HandoffRoot "Q:\DroneDream-Workspace\Build\Release-Staging" `
   -PublishOnly `
   -Confirm:$false

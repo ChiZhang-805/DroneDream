@@ -10,7 +10,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Alert } from "../components/Alert";
 import { ParameterSelector } from "../components/ParameterSelector";
 import { SectionCard } from "../components/SectionCard";
-import { TrackEditor2D } from "../components/TrackEditor2D";
+import { TrackEditor2D } from "../components/TrackEditor";
 import { apiClient, ApiClientError } from "../api/client";
 import { openAppSettings } from "../appSettings";
 import { publicDemoConsole } from "../features/demo/publicDemo";
@@ -59,8 +59,8 @@ import {
   optimizerStrategyDescription,
   optimizerStrategyLabel,
 } from "../features/experiment/optimizerStrategies";
-import { useModelAccess } from "../features/settings/ModelAccessContext";
-import { issueManagedModelGrant } from "../features/settings/cloudModelAccess";
+import { useModelAccess } from "../features/settings/AccessContext";
+import { issueManagedModelGrant } from "../features/settings/cloudAccess";
 import {
   calculateTrialPlan as calculateTrialPlanFromInputs,
   type TrialPlan,
@@ -79,7 +79,7 @@ import {
   type ExperimentFormState,
   type ScenarioPreset,
 } from "../features/experiment/formState";
-import { ExperienceTrackPreview } from "../features/experiment/ExperienceTrackPreview";
+import { ExperienceTrackPreview } from "../features/experiment/TrackPreview";
 import {
   applyStarterExperienceTemplate,
   findStarterExperienceTemplate,
@@ -97,7 +97,7 @@ import {
 import { generateReferenceTrack } from "../utils/referenceTrack";
 import { formatNumber } from "../utils/format";
 import { useI18n } from "../i18n/I18nProvider";
-import { useEditionTheme } from "../theme/EditionThemeProvider";
+import { useEditionTheme } from "../theme/ThemeProvider";
 import type { TranslationKey, TranslationParams } from "../i18n/I18nProvider";
 
 type Translate = (key: TranslationKey, params?: TranslationParams) => string;

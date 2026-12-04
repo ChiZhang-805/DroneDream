@@ -105,8 +105,7 @@ fn emit_git_provenance_reruns(repository_root: &std::path::Path) {
 }
 
 fn expected_engine_pack_profile(manifest_dir: &std::path::Path, edition_id: &str) -> String {
-    let registry_path = manifest_dir
-        .join("../../../release/desktop/config/updates/edition-runtime-update-families.v1.json");
+    let registry_path = manifest_dir.join("../../../release/desktop/config/updates/families.json");
     println!("cargo:rerun-if-changed={}", registry_path.display());
     let registry: serde_json::Value = serde_json::from_slice(
         &std::fs::read(&registry_path)

@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import postcss from "postcss";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as cloudModels from "../src/features/settings/cloudModelAccess";
+import * as cloudModels from "../src/features/settings/cloudAccess";
 import type { AppUpdateStatus } from "../src/desktop/updater";
 
 const updaterState = vi.hoisted(() => ({
@@ -238,9 +238,9 @@ describe("FieldApp", () => {
   it("keeps the hardware-domain capability surface free of simulation and standalone Field shell payloads", () => {
     const sources = [
       "src/field/FieldApp.tsx",
-      "src/field/FieldAssistantWorkspace.tsx",
-      "src/field/FieldRecoveryWorkspace.tsx",
-      "src/field/FieldTuningWorkspace.tsx",
+      "src/field/Assistant.tsx",
+      "src/field/Recovery.tsx",
+      "src/field/TuningWorkspace.tsx",
       "src/field/catalog.ts",
       "src/field/hardwareDomain.ts",
       "src/field/safety.ts",
@@ -337,7 +337,7 @@ describe("FieldApp", () => {
     const routerSource = readFileSync(resolve(process.cwd(), "src/router.tsx"), "utf8");
 
     const adapterSource = readFileSync(
-      resolve(process.cwd(), "src/field/UniversalFieldApp.tsx"),
+      resolve(process.cwd(), "src/field/UniversalApp.tsx"),
       "utf8",
     );
     expect(adapterSource).toContain("export function UniversalFieldApp()");

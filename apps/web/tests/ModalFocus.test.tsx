@@ -2,8 +2,7 @@
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useModalFocus } from "../src/hooks/useModalFocus";
-import { useModalFocus as useSiteModalFocus } from "../src/site/useModalFocus";
+import { useModalFocus } from "../src/hooks/useFocus";
 
 function Dialog({ open, name, onClose = () => undefined }: {
   open: boolean; name: string; onClose?: () => void;
@@ -24,10 +23,6 @@ beforeEach(() => { vi.useFakeTimers(); document.body.style.overflow = "auto"; })
 afterEach(() => { cleanup(); vi.runOnlyPendingTimers(); vi.useRealTimers(); document.body.style.overflow = ""; });
 
 describe("modal focus and scroll ownership", () => {
-  it("shares one implementation across site and app", () => {
-    expect(useSiteModalFocus).toBe(useModalFocus);
-  });
-
   it("retains the lock when the lower dialog closes first and restores the original overflow last", () => {
     const { rerender } = render(<><Dialog open name="lower" /><Dialog open name="upper" /></>);
     expect(document.body.style.overflow).toBe("hidden");

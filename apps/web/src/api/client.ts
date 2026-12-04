@@ -10,13 +10,13 @@ import {
   FetchDeadlineError,
   FetchResponseSizeError,
   fetchWithDeadline,
-} from "./fetchWithDeadline";
+} from "./fetchDeadline";
 import {
   ensureDesktopRuntimeLiveness,
   getDesktopReadinessSession,
 } from "../desktop/readiness";
 import { getDesktopStartupGateSession } from "../desktop/startupGate";
-import { getAuthAccessToken } from "../features/auth/authTokenStore";
+import { getAuthAccessToken } from "../features/auth/tokenStore";
 import { publicDemoConsole } from "../features/demo/publicDemo";
 import type {
   ApiEnvelope,
