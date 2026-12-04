@@ -1266,7 +1266,7 @@ pub async fn repair_runtime(
     run_runtime_maintenance(installer.inner().clone(), keepalive.inner().clone(), true).await
 }
 
-async fn run_runtime_maintenance(
+pub(crate) async fn run_runtime_maintenance(
     installer: RuntimeInstaller,
     keepalive: crate::runtime_keepalive::RuntimeKeepalive,
     repair: bool,
@@ -2725,7 +2725,7 @@ impl WslExecutor for ProductionWslExecutor {
     }
 
     fn restore_user_state(&self, backup: &Path) -> Result<(), InstallFailure> {
-        let backup = crate::engine_pack::windows_path_to_wsl(backup)
+        let backup = crate::runtime::windows_path_to_wsl(backup)
             .map_err(|error| fail("upgrade_user_state", error, false))?;
         self.run_exact(
             "Runtime user state migration",
@@ -3514,7 +3514,7 @@ fn run_production_upgrade(
 pub(crate) fn upgrade_runtime_from_archive(archive: &str) -> Result<(), String> {
     let installer = RuntimeInstaller::default();
     let _operation = installer.prepare_installer_operation()?;
-    crate::engine_pack::ensure_app_update_idle()?;
+    crate::runtime::ensure_app_update_idle()?;
     installer.update(|snapshot| {
         snapshot.operation_id = Some(format!("offline-upgrade-{}", uuid::Uuid::new_v4()));
     });
@@ -6626,19 +6626,12 @@ mod tests {
             false,
         ));
         let elapsed = started.elapsed();
-        let session_contract = if result.as_ref().is_ok_and(|report| report.is_ready()) {
-            crate::api_bridge::verify_live_anonymous_session_contract_for_test()
-        } else {
-            Ok(())
-        };
         let _ = release_handle.release();
 
         let report = result.unwrap_or_else(|error| {
             panic!("live Runtime maintenance failed after {elapsed:?}: {error}")
         });
         assert!(report.is_ready(), "maintenance returned a non-ready report");
-        session_contract
-            .unwrap_or_else(|error| panic!("live signed session contract failed: {error}"));
         assert!(
             elapsed < RUNTIME_MAINTENANCE_TIMEOUT,
             "maintenance exceeded its native deadline: {elapsed:?}"

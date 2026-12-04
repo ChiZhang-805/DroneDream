@@ -715,7 +715,7 @@ fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
 }
 
 #[cfg(all(test, target_os = "windows"))]
-pub(crate) fn verify_live_anonymous_session_contract_for_test() -> Result<(), String> {
+fn verify_live_anonymous_session_contract_for_test() -> Result<(), String> {
     let credential = load_runtime_bridge_credential_sync()?;
     let response = forward_request(
         &Uuid::new_v4().to_string(),
@@ -754,6 +754,28 @@ pub(crate) fn verify_live_anonymous_session_contract_for_test() -> Result<(), St
 mod tests {
     use super::*;
     use std::io::Write as _;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "requires an installed, owned DroneDreamRuntime"]
+    fn live_runtime_signed_session_rejects_anonymous_access() {
+        let keepalive = crate::runtime_keepalive::RuntimeKeepalive::default();
+        let result =
+            tauri::async_runtime::block_on(crate::runtime_installer::run_runtime_maintenance(
+                crate::runtime_installer::RuntimeInstaller::default(),
+                keepalive.clone(),
+                false,
+            ))
+            .and_then(|report| {
+                if !report.is_ready() {
+                    return Err("Runtime maintenance did not reach readiness.".to_string());
+                }
+                verify_live_anonymous_session_contract_for_test()
+            });
+        let released = keepalive.release();
+        result.expect("live signed anonymous session contract");
+        released.expect("release the test Runtime lease");
+    }
 
     #[test]
     fn bridge_rejects_absolute_traversal_and_unsupported_methods() {

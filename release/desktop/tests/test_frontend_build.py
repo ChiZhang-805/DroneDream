@@ -13,25 +13,25 @@ COMMON_CHUNKS = (
     "Dashboard",
     "FixedScenarios",
     "History",
-    "NewJobRoute",
+    "JobRoute",
 )
 VALID_EDITION_CHUNKS = {
     "universal": (
         "ExperimentAssistant",
         "LabSetup",
-        "LabHardwareWorkspace",
-        "LabValidationWorkspace",
+        "Hardware",
+        "Validation",
         "FieldApp",
-        "UniversalFieldApp",
+        "UniversalApp",
     ),
     "sim": ("ExperimentAssistant",),
     "lab": (
         "ExperimentAssistant",
         "LabSetup",
-        "LabHardwareWorkspace",
-        "LabValidationWorkspace",
+        "Hardware",
+        "Validation",
     ),
-    "field": ("ExperimentAssistant", "UniversalFieldApp"),
+    "field": ("ExperimentAssistant", "UniversalApp"),
     "autonomy": (),
 }
 
@@ -81,7 +81,7 @@ def test_retired_vehicle_studio_is_forbidden_in_every_edition(
     assert f"{edition} contains foreign VehicleStudio code" in result.stderr
 
 
-@pytest.mark.parametrize("foreign_chunk", ("ExperimentAssistant", "UniversalFieldApp"))
+@pytest.mark.parametrize("foreign_chunk", ("ExperimentAssistant", "UniversalApp"))
 def test_autonomy_rejects_routes_folded_into_the_current_agent_workspace(
     tmp_path: Path,
     foreign_chunk: str,
@@ -98,8 +98,8 @@ def test_autonomy_rejects_routes_folded_into_the_current_agent_workspace(
     ("edition", "missing_chunk"),
     (
         ("universal", "LabSetup"),
-        ("lab", "LabHardwareWorkspace"),
-        ("field", "UniversalFieldApp"),
+        ("lab", "Hardware"),
+        ("field", "UniversalApp"),
         ("sim", "ExperimentAssistant"),
     ),
 )
@@ -115,3 +115,18 @@ def test_edition_specific_required_chunks_fail_closed(
 
     assert result.returncode != 0
     assert f"{edition} is missing its {missing_chunk} chunk" in result.stderr
+
+
+def test_common_chunks_follow_actual_router_modules() -> None:
+    router = (ROOT / "apps/web/src/router.tsx").read_text(encoding="utf-8")
+    for chunk in COMMON_CHUNKS:
+        assert f'./pages/{chunk}"' in router
+        assert (ROOT / "apps/web/src/pages" / f"{chunk}.tsx").is_file()
+
+
+def test_edition_chunks_follow_actual_lazy_imports() -> None:
+    sources = [ROOT / "apps/web/src/router.tsx", ROOT / "apps/web/src/field/FieldRoot.tsx"]
+    text = "\n".join(path.read_text(encoding="utf-8") for path in sources)
+    for chunks in VALID_EDITION_CHUNKS.values():
+        for chunk in chunks:
+            assert f'/{chunk}"' in text, chunk

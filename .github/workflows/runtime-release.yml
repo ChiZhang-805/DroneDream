@@ -14,6 +14,12 @@ on:
         default: false
         type: boolean
 
+      resume_signed:
+        description: "Resume uploading the verified signed package retained on this runner"
+        required: false
+        default: false
+        type: boolean
+
 permissions:
   contents: write
 
@@ -31,8 +37,23 @@ jobs:
     env:
       IMAGE: dronedream/runtime:${{ github.run_id }}-${{ github.run_attempt }}
       RELEASE_TAG: ${{ inputs.release_tag }}
+      RELEASE_OUTPUT: ${{ runner.temp }}/runtime-releases/${{ inputs.release_tag }}
       VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
     steps:
+      - name: Preserve signed package before checkout
+        if: ${{ inputs.resume_signed }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$RELEASE_TAG" =~ ^runtime-v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          existing="$GITHUB_WORKSPACE/runtime/installer/out/release/$RELEASE_TAG"
+          if [[ ! -d "$RELEASE_OUTPUT" ]]; then
+            test -s "$existing/runtime-release.json.sig"
+            mkdir -p -- "$(dirname "$RELEASE_OUTPUT")"
+            cp -a -- "$existing" "$RELEASE_OUTPUT"
+          fi
+          test -s "$RELEASE_OUTPUT/runtime-release.json.sig"
+
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
@@ -107,6 +128,7 @@ jobs:
           fi
 
       - name: Confirm signing secret is configured
+        if: ${{ ! inputs.resume_signed }}
         shell: bash
         env:
           SIGNING_KEY_CONFIGURED: ${{ secrets.DRONEDREAM_RUNTIME_ED25519_PRIVATE_KEY }}
@@ -132,14 +154,17 @@ jobs:
           bash -n runtime/installer/build-rootfs.sh runtime/installer/smoke-image.sh runtime/installer/export-rootfs.sh
 
       - name: Build immutable linux amd64 runtime image
+        if: ${{ ! inputs.resume_signed }}
         shell: bash
         run: bash runtime/installer/build-rootfs.sh
 
       - name: Run the real PX4 and Gazebo smoke gate
+        if: ${{ ! inputs.resume_signed }}
         shell: bash
         run: bash runtime/installer/smoke-image.sh "$IMAGE" runtime/installer/out/smoke-report.json
 
       - name: Export smoke-promoted WSL rootfs
+        if: ${{ ! inputs.resume_signed }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -150,12 +175,13 @@ jobs:
           test -s "$rootfs.manifest.json"
 
       - name: Split and describe release assets
+        if: ${{ ! inputs.resume_signed }}
         shell: bash
         run: |
           set -Eeuo pipefail
           version=$(sed -n 's/^DRONEDREAM_RUNTIME_VERSION=//p' runtime/installer/pins.env)
           rootfs="runtime/installer/out/DroneDreamRuntime-${version}-amd64.tar"
-          output="runtime/installer/out/release/$RELEASE_TAG"
+          output="$RELEASE_OUTPUT"
           base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
           image_created=$(docker image inspect --format '{{.Created}}' "$IMAGE")
           build_timestamp=$(date --utc --date="$image_created" '+%Y-%m-%dT%H:%M:%SZ')
@@ -177,12 +203,13 @@ jobs:
           test -s "$output/Valkey-COPYING.txt"
 
       - name: Sign canonical release manifest
+        if: ${{ ! inputs.resume_signed }}
         shell: bash
         env:
           DRONEDREAM_RUNTIME_ED25519_PRIVATE_KEY: ${{ secrets.DRONEDREAM_RUNTIME_ED25519_PRIVATE_KEY }}
         run: |
           set -Eeuo pipefail
-          output="runtime/installer/out/release/$RELEASE_TAG"
+          output="$RELEASE_OUTPUT"
           python runtime/installer/tools/runtime_release.py sign \
             --manifest "$output/runtime-release.json"
 
@@ -190,12 +217,14 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          output="runtime/installer/out/release/$RELEASE_TAG"
+          output="$RELEASE_OUTPUT"
           python runtime/installer/tools/runtime_release.py verify \
             --manifest "$output/runtime-release.json" \
             --signature "$output/runtime-release.json.sig" \
             --keyring runtime/installer/release-keys.json \
             --payload-directory "$output"
+          source_commit=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["source"]["gitCommit"])' "$output/runtime-release.json")
+          git merge-base --is-ancestor "$source_commit" HEAD
           find "$output" -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
 
       - name: Create immutable GitHub prerelease
@@ -205,22 +234,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          output="runtime/installer/out/release/$RELEASE_TAG"
+          output="$RELEASE_OUTPUT"
           # `package` enforces every part is strictly under GitHub's 2 GiB
           # per-asset ceiling. Assets enter an invisible draft first so a
           # network/upload failure cannot expose a partial public release.
+          source_commit=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["source"]["gitCommit"])' "$output/runtime-release.json")
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
+              --target "$source_commit" \
               --title "DroneDreamRuntime $RELEASE_TAG" \
               --notes "Signed beta WSL2 runtime. Real PX4/Gazebo smoke evidence is attached." \
               --draft
           fi
+          draft_target=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)
+          [[ "$draft_target" == "$source_commit" ]] || { echo "draft source differs from signed package" >&2; exit 2; }
           for asset in "$output"/*; do
+            name=$(basename "$asset")
+            digest="sha256:$(sha256sum "$asset" | cut -d ' ' -f 1)"
+            remote=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq ".assets[] | select(.name == \"$name\") | .digest")
+            if [[ -n "$remote" ]]; then
+              [[ "$remote" == "$digest" ]] || { echo "existing draft asset differs: $name" >&2; exit 2; }
+              echo "Verified uploaded asset: $name"
+              continue
+            fi
             for attempt in 1 2 3; do
               gh release upload "$RELEASE_TAG" "$asset" \
-                --repo "$GITHUB_REPOSITORY" --clobber && break
+                --repo "$GITHUB_REPOSITORY" && break
               [[ "$attempt" -lt 3 ]] || exit 1
               sleep 15
             done
@@ -236,7 +277,7 @@ jobs:
         run: |
           echo "Verified assets remain on this self-hosted runner at:" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          echo "$GITHUB_WORKSPACE/runtime/installer/out/release/$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "$RELEASE_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
   retain-runs:

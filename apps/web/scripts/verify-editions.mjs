@@ -46,7 +46,7 @@ const sharedConsoleChunks = [
   "Dashboard",
   "FixedScenarios",
   "History",
-  "NewJobRoute",
+  "JobRoute",
 ];
 for (const name of sharedConsoleChunks) requireChunk(name);
 
@@ -59,30 +59,30 @@ if (edition === "autonomy") {
   requireChunk("ExperimentAssistant");
 }
 
-const labChunks = ["LabSetup", "LabHardwareWorkspace", "LabValidationWorkspace"];
+const labChunks = ["LabSetup", "Hardware", "Validation"];
 
 if (edition === "universal") {
   for (const name of [
     ...labChunks,
     "FieldApp",
-    "UniversalFieldApp",
+    "UniversalApp",
   ]) requireChunk(name);
   forbidChunk("VehicleStudio");
 } else if (edition === "sim") {
-  for (const name of [...labChunks, "FieldApp", "UniversalFieldApp", "VehicleStudio"]) {
+  for (const name of [...labChunks, "FieldApp", "UniversalApp", "VehicleStudio"]) {
     forbidChunk(name);
   }
 } else if (edition === "lab") {
   for (const name of labChunks) requireChunk(name);
-  for (const name of ["FieldApp", "UniversalFieldApp", "VehicleStudio"]) forbidChunk(name);
+  for (const name of ["FieldApp", "UniversalApp", "VehicleStudio"]) forbidChunk(name);
 } else if (edition === "field") {
-  requireChunk("UniversalFieldApp");
+  requireChunk("UniversalApp");
   for (const name of [...labChunks, "FieldApp", "VehicleStudio"]) forbidChunk(name);
 } else {
   for (const name of [
     ...labChunks,
     "FieldApp",
-    "UniversalFieldApp",
+    "UniversalApp",
     "VehicleStudio",
   ]) forbidChunk(name);
 }

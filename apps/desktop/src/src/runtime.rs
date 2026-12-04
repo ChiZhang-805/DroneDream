@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
+#[cfg(target_os = "windows")]
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "windows")]
@@ -46,6 +48,110 @@ pub(crate) fn runtime_wsl_exec_args(program: &str, args: &[&str]) -> Vec<String>
     ];
     argv.extend(args.iter().map(|argument| (*argument).to_string()));
     argv
+}
+
+pub(crate) const MANAGER_PATH: &str = "/usr/lib/dronedream/engine-manager.py";
+
+#[cfg(target_os = "windows")]
+fn command_failure_message(label: &str, code: Option<i32>, stderr: &[u8]) -> String {
+    let code = code
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "terminated without an exit code".to_string());
+    let detail = String::from_utf8_lossy(stderr).trim().to_string();
+    if detail.is_empty() {
+        format!("{label} failed ({code}).")
+    } else {
+        format!("{label} failed ({code}): {detail}")
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn wsl_output(
+    program: &str,
+    arguments: &[&str],
+    timeout: Duration,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let argv = crate::runtime::runtime_wsl_exec_args(program, arguments);
+    let mut command = windows_command("wsl.exe");
+    command.args(argv);
+    let output = command_output(command, timeout, label)?;
+    if !output.status.success() {
+        return Err(command_failure_message(
+            label,
+            output.status.code(),
+            &output.stderr,
+        ));
+    }
+    Ok(output.stdout)
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn manager_available() -> bool {
+    wsl_output(
+        "/usr/bin/test",
+        &["-x", MANAGER_PATH],
+        Duration::from_secs(8),
+        "Engine Pack manager probe",
+    )
+    .is_ok()
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn ensure_manager_idle(label: &str) -> Result<(), String> {
+    let output = wsl_output(
+        MANAGER_PATH,
+        &["--check-idle"],
+        Duration::from_secs(15),
+        label,
+    )?;
+    let receipt: serde_json::Value = serde_json::from_slice(&output)
+        .map_err(|error| format!("{label} receipt was invalid: {error}"))?;
+    if receipt.get("idle").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(format!("{label} did not confirm an idle Runtime."));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn windows_path_to_wsl(path: &Path) -> Result<String, String> {
+    let raw = path
+        .to_str()
+        .ok_or_else(|| "Runtime path is not valid Unicode.".to_string())?;
+    let bytes = raw.as_bytes();
+    if bytes.len() < 3 || bytes[1] != b':' || !matches!(bytes[2], b'\\' | b'/') {
+        return Err("Runtime files must be on a local drive-letter path.".to_string());
+    }
+    let drive = (bytes[0] as char).to_ascii_lowercase();
+    if !drive.is_ascii_alphabetic() {
+        return Err("Runtime drive is invalid.".to_string());
+    }
+    let remainder = raw[3..].replace('\\', "/");
+    if remainder.split('/').any(|part| part == "..") {
+        return Err("Runtime path is unsafe.".to_string());
+    }
+    Ok(format!("/mnt/{drive}/{remainder}"))
+}
+
+pub(crate) fn ensure_app_update_idle() -> Result<(), String> {
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if !crate::runtime::runtime_is_registered()? {
+            return Ok(());
+        }
+        crate::runtime::validate_installed_runtime_ownership()?;
+        if !manager_available() {
+            return Err(
+                "The Runtime Base must be upgraded before DroneDream can update safely."
+                    .to_string(),
+            );
+        }
+        ensure_manager_idle("application update idle check")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2507,6 +2613,33 @@ fn run_powershell_json<T: for<'de> Deserialize<'de>>(
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn wsl_failures_always_preserve_an_actionable_message() {
+        assert_eq!(
+            command_failure_message("Engine Pack activation", Some(7), b"\r\n"),
+            "Engine Pack activation failed (7)."
+        );
+        assert_eq!(
+            command_failure_message(
+                "Engine Pack activation",
+                None,
+                b"  manager rejected the archive  ",
+            ),
+            "Engine Pack activation failed (terminated without an exit code): manager rejected the archive"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn converts_only_local_drive_paths_to_wsl_mounts() {
+        assert_eq!(
+            windows_path_to_wsl(Path::new(r"C:\Users\Example\pack.tar.gz")).unwrap(),
+            "/mnt/c/Users/Example/pack.tar.gz"
+        );
+        assert!(windows_path_to_wsl(Path::new(r"\\server\share\pack.tar.gz")).is_err());
+        assert!(windows_path_to_wsl(Path::new(r"relative\pack.tar.gz")).is_err());
+    }
     const TEST_RUNTIME_ID: &str = "123e4567-e89b-12d3-a456-426614174000";
 
     #[cfg(target_os = "windows")]
