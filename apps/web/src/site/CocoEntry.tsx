@@ -9,17 +9,17 @@ type Turn = { question: string; reply: Consultation };
 export function CocoMascot() {
   return <svg className="coco-pet" viewBox="0 0 64 52" aria-hidden="true" shapeRendering="crispEdges">
     <g className="coco-pet-body">
-      <path fill="#302445" d="M21 8h22v4h5v4h7v4h5v16h-5v4H43v5H21v-5H9v-4H4V20h5v-4h7v-4h5z" />
-      <path fill="#f5dce9" d="M23 10h18v5h6v22H17V15h6z" />
+      <path fill="#a363ff" d="M21 8h22v4h5v4h7v4h5v16h-5v4H43v5H21v-5H9v-4H4V20h5v-4h7v-4h5z" />
+      <path fill="#ffe4fc" d="M23 10h18v5h6v22H17V15h6z" />
       <path fill="#fff7ed" d="M23 10h18v4H23zM18 15h26v4H18z" />
-      <path fill="#cb91ce" d="M18 35h27v4H18zM26 40h13v4H26z" />
+      <path fill="#cc70ff" d="M18 35h27v4H18zM26 40h13v4H26z" />
       <path fill="#251e3c" d="M21 20h22v13H21z" />
-      <g className="coco-pet-eyes" fill="#ffd375"><path d="M24 25h5v3h-5zM35 25h5v3h-5z" /></g>
-      <path fill="#ec6aa7" d="M31 13h6v3h-6zM7 22h10v13H7zM47 22h10v13H47z" />
-      <path fill="#9969ef" d="M7 30h10v5H7zM47 30h10v5H47z" />
-      <g className="coco-pet-rotors" fill="#fff0db"><path d="M5 23h14v3H5zM45 23h14v3H45z" /></g>
-      <path fill="#f5dce9" d="M22 3h4v9h-4zM39 3h4v9h-4z" />
-      <path fill="#ffba81" d="M22 3h4v4h-4zM39 3h4v4h-4z" />
+      <g className="coco-pet-eyes" fill="#ffe76a"><path d="M24 25h5v3h-5zM35 25h5v3h-5z" /></g>
+      <path fill="#ff42b3" d="M31 13h6v3h-6zM7 22h10v13H7zM47 22h10v13H47z" />
+      <path fill="#7844ff" d="M7 30h10v5H7zM47 30h10v5H47z" />
+      <g className="coco-pet-rotors" fill="#76f2ff"><path d="M5 23h14v3H5zM45 23h14v3H45z" /></g>
+      <path fill="#ffe4fc" d="M22 3h4v9h-4zM39 3h4v9h-4z" />
+      <path fill="#ffc862" d="M22 3h4v4h-4zM39 3h4v4h-4z" />
     </g>
     <path className="coco-pet-shadow" fill="#1f153422" d="M22 48h21v2H22z" />
   </svg>;
