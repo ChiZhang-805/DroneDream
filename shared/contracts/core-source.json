@@ -1,7 +1,7 @@
 {
   "schema_version": "dronedream.public-core-source-reference.v1",
   "repository": "ChiZhang-805/DroneDream-Agent-Core",
-  "commit": "1ebf169c429697f7c6aa59bbf0bc46395b55944d",
+  "commit": "a0d986097cd3d1a35c52d774b8f0e6546a2e12e1",
   "license": "MIT",
   "default_asset_license_grant": "runtime/asset-licenses.json",
   "purpose": "Reviewed public source reference for signing preparation; not a qualified binary build or update-channel promotion.",
