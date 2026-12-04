@@ -2387,6 +2387,7 @@ trait WslExecutor: Send + Sync {
     fn is_registered(&self) -> Result<bool, InstallFailure>;
     fn registration_matches_target(&self, target: &Path) -> Result<bool, InstallFailure>;
     fn installed_identity(&self) -> Result<(String, String), InstallFailure>;
+    fn ensure_idle(&self) -> Result<(), InstallFailure>;
     fn export(&self, backup: &Path) -> Result<(), InstallFailure>;
     fn import(
         &self,
@@ -2652,6 +2653,11 @@ impl WslExecutor for ProductionWslExecutor {
     fn installed_identity(&self) -> Result<(String, String), InstallFailure> {
         crate::runtime::validate_installed_runtime_ownership()
             .map_err(|error| fail("runtime_ownership", error, false))
+    }
+
+    fn ensure_idle(&self) -> Result<(), InstallFailure> {
+        crate::runtime::ensure_app_update_idle()
+            .map_err(|error| fail("runtime_not_idle", error, true))
     }
 
     fn export(&self, backup: &Path) -> Result<(), InstallFailure> {
@@ -3251,6 +3257,13 @@ impl WslExecutor for ProductionWslExecutor {
             false,
         ))
     }
+    fn ensure_idle(&self) -> Result<(), InstallFailure> {
+        Err(fail(
+            "unsupported_platform",
+            "The runtime installer supports Windows only.",
+            false,
+        ))
+    }
     fn export(&self, _: &Path) -> Result<(), InstallFailure> {
         Err(fail(
             "unsupported_platform",
@@ -3514,7 +3527,6 @@ fn run_production_upgrade(
 pub(crate) fn upgrade_runtime_from_archive(archive: &str) -> Result<(), String> {
     let installer = RuntimeInstaller::default();
     let _operation = installer.prepare_installer_operation()?;
-    crate::runtime::ensure_app_update_idle()?;
     installer.update(|snapshot| {
         snapshot.operation_id = Some(format!("offline-upgrade-{}", uuid::Uuid::new_v4()));
     });
@@ -3641,6 +3653,7 @@ fn run_production_upgrade_with_archive(
         ));
     }
     let (old_build_id, old_version) = executor.installed_identity()?;
+    executor.ensure_idle()?;
     installer.update(|snapshot| {
         snapshot.target_root = Some(target.clone());
         snapshot.installed_version = Some(old_version.clone());
@@ -5387,6 +5400,9 @@ fn run_upgrade_replace(
             false,
         ));
     }
+    // Downloads can outlive the initial check. Recheck at the common online /
+    // offline replacement boundary before stopping or exporting the Runtime.
+    executor.ensure_idle()?;
     let cache_root = crate::runtime_cache::validate_managed_cache(target)
         .map_err(|error| fail("unsafe_cache", error, false))?;
     let artifact_root = cache_root.join("artifacts");
@@ -6934,6 +6950,7 @@ mod tests {
         leave_unexpected_import_file: bool,
         fail_import_with_foreign_registration: bool,
         fail_export: bool,
+        busy: bool,
         fail_user_state_restore: bool,
         cancel_during_import: bool,
         preparation_requires_restart: bool,
@@ -6986,6 +7003,14 @@ mod tests {
                     "fake runtime has no installed identity",
                     false,
                 )),
+            }
+        }
+
+        fn ensure_idle(&self) -> Result<(), InstallFailure> {
+            if self.state.lock().unwrap().busy {
+                Err(fail("runtime_not_idle", "active experiment", true))
+            } else {
+                Ok(())
             }
         }
 
@@ -7708,6 +7733,42 @@ mod tests {
         )
         .is_ok());
         assert_eq!(transport.fetches.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn upgrade_rechecks_idle_before_stopping_the_existing_runtime() {
+        let sandbox = Sandbox::new();
+        let target = sandbox.target();
+        let manifest = fixture_manifest(b"new-runtime");
+        let wsl = FakeWsl::default();
+        {
+            let mut state = wsl.state.lock().unwrap();
+            state.registered = true;
+            state.registration_owned_by_attempt = true;
+            state.installed_build_id = Some("old-build".to_string());
+            state.installed_version = Some("1.2.2".to_string());
+        }
+        wsl.ensure_idle().unwrap();
+        // An experiment may start while the release is being downloaded.
+        wsl.state.lock().unwrap().busy = true;
+        let error = run_upgrade_replace(
+            &RuntimeInstaller::default(),
+            &target,
+            &manifest,
+            &digest(&serde_jcs::to_vec(&manifest).unwrap()),
+            &target.join("unused.tar"),
+            &wsl,
+            &AtomicBool::new(false),
+            "old-build",
+            "1.2.2",
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "runtime_not_idle");
+        let state = wsl.state.lock().unwrap();
+        assert!(state.registered);
+        assert!(state.lifecycle_events.is_empty());
+        assert_eq!(state.exports, 0);
+        assert_eq!(state.unregisters, 0);
     }
 
     #[test]

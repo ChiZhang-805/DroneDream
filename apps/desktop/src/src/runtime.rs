@@ -105,7 +105,12 @@ pub(crate) fn ensure_manager_idle(label: &str) -> Result<(), String> {
         Duration::from_secs(15),
         label,
     )?;
-    let receipt: serde_json::Value = serde_json::from_slice(&output)
+    validate_idle_receipt(&output, label)
+}
+
+#[cfg(any(test, target_os = "windows"))]
+fn validate_idle_receipt(output: &[u8], label: &str) -> Result<(), String> {
+    let receipt: serde_json::Value = serde_json::from_slice(output)
         .map_err(|error| format!("{label} receipt was invalid: {error}"))?;
     if receipt.get("idle").and_then(serde_json::Value::as_bool) != Some(true) {
         return Err(format!("{label} did not confirm an idle Runtime."));
@@ -144,13 +149,24 @@ pub(crate) fn ensure_app_update_idle() -> Result<(), String> {
             return Ok(());
         }
         crate::runtime::validate_installed_runtime_ownership()?;
-        if !manager_available() {
-            return Err(
-                "The Runtime Base must be upgraded before DroneDream can update safely."
-                    .to_string(),
-            );
+        let label = "application update idle check";
+        if manager_available() {
+            return ensure_manager_idle(label);
         }
-        ensure_manager_idle("application update idle check")
+        // Older Runtime releases predate Engine Packs. Run the same read-only
+        // database check from the desktop so upgrading that Runtime does not
+        // depend on a manager supplied only by the upgrade itself.
+        let output = wsl_output(
+            "/usr/bin/python3",
+            &[
+                "-c",
+                include_str!("../../../../runtime/scripts/engine-manager.py"),
+                "--check-idle",
+            ],
+            Duration::from_secs(15),
+            label,
+        )?;
+        validate_idle_receipt(&output, label)
     }
 }
 
@@ -2612,6 +2628,27 @@ fn run_powershell_json<T: for<'de> Deserialize<'de>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_idle_requires_an_explicit_valid_receipt() {
+        assert!(validate_idle_receipt(br#"{"idle":true}"#, "test").is_ok());
+        for receipt in [
+            br#"{"idle":false}"#.as_slice(),
+            br#"{"idle":"true"}"#.as_slice(),
+            br#"{}"#.as_slice(),
+            b"not json".as_slice(),
+        ] {
+            assert!(validate_idle_receipt(receipt, "test").is_err());
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "requires the actual installed and idle DroneDreamRuntime"]
+    fn live_runtime_update_idle_supports_legacy_base() {
+        assert!(runtime_is_registered().unwrap());
+        ensure_app_update_idle().unwrap();
+    }
 
     #[cfg(target_os = "windows")]
     #[test]
