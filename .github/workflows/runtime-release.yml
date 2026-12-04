@@ -37,9 +37,15 @@ jobs:
     env:
       IMAGE: dronedream/runtime:${{ github.run_id }}-${{ github.run_attempt }}
       RELEASE_TAG: ${{ inputs.release_tag }}
-      RELEASE_OUTPUT: ${{ runner.temp }}/runtime-releases/${{ inputs.release_tag }}
       VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
     steps:
+      - name: Select release cache
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$RELEASE_TAG" =~ ^runtime-v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          echo "RELEASE_OUTPUT=$RUNNER_TEMP/runtime-releases/$RELEASE_TAG" >> "$GITHUB_ENV"
+
       - name: Preserve signed package before checkout
         if: ${{ inputs.resume_signed }}
         shell: bash
