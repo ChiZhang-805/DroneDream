@@ -15,7 +15,7 @@ function terms(text: string): string[] {
   const english = lower.match(/[a-z]{3,}/g) || [];
   const han = lower.match(/[\u3400-\u9fff]+/g) || [];
   const stop = new Set(["the","what","how","can","does","and","for","with","this","that","which","have","your","are","should","about"]);
-  return [...new Set([...english.filter(word => !stop.has(word)), ...han.flatMap(run => run.length === 1 ? [run] : Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2)))])];
+  return [...new Set([...english.filter(word => !stop.has(word)).map(word => word.endsWith("ies") ? word.slice(0, -3) + "y" : word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word), ...han.flatMap(run => run.length === 1 ? [run] : Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2)))])];
 }
 export function retrieve(input: Question) {
   const current = terms(input.question);

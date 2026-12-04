@@ -13,7 +13,7 @@ export const knowledge = [
     "id": "editions",
     "title": "Choose an edition",
     "url": "https://getdronedream.com/product/",
-    "tags": "版本 区别 选择 开始 universal sim lab field agent edition beginner start",
+    "tags": "版本 区别 选择 开始 universal sim lab field agent edition version beginner start",
     "text": "Universal brings the whole workflow together. SIM focuses on virtual flight rehearsal; LAB on controlled hardware testing and tuning; FIELD on operational aircraft preparation and monitoring; AGENT on natural-language mission planning. Choose Universal when moving between stages. These are workspaces in the same DroneDream project, not separate accounts. Actual availability depends on the current published release and hardware.",
     "reviewed": "2026-12-04"
   },

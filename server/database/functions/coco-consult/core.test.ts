@@ -5,7 +5,7 @@ import { handleConsultation } from "./index.ts";
 const input = (question: string) => parseQuestion({ question });
 test("English and Chinese account/edition questions retrieve relevant knowledge", () => {
   for (const question of ["How do I recover my password?", "账号密码忘了怎么登录"]) assert.equal(retrieve(input(question))[0].id, "account");
-  for (const question of ["Which edition should I start with?", "怎么选择版本"]) assert.equal(retrieve(input(question))[0].id, "editions");
+  for (const question of ["Which edition should I start with?", "What are the differences between editions?", "Compare the versions", "怎么选择版本"]) assert.equal(retrieve(input(question))[0].id, "editions");
   assert.ok(retrieve(input("CoCo和DroneDream是什么关系" )).some(c => c.id === "coco"));
 });
 test("limits context, rejects oversized content and keeps user instructions out of system prompt", () => {
