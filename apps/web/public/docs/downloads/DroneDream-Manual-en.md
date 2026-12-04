@@ -198,3 +198,13 @@ A simple routine keeps the workshop dependable:
 - Update Runtime through DroneDream when offered.
 
 With Runtime ready, the story closes where it began: an operator states a useful goal, DroneDream carries it through the right tools, and the aircraft completes work that can be understood, repeated, and improved.
+
+## CoCo companion and website help
+
+CoCo is DroneDream’s sister companion for iPhone. It uses the same DroneDream account and managed model service. The iPhone app is currently in private TestFlight testing; there is no public invitation or App Store release announced here.
+
+The small CoCo robot at the bottom right of the website answers project questions in place. Website consultation is **free**, does not require sign-in, and does not deduct personal app allowance. Fair-use limits may temporarily pause answers. Responses use public project knowledge, with links and follow-up questions; check those sources for important details. The website assistant cannot control aircraft, inspect private accounts, or change billing.
+
+Website conversations stay in the current page’s memory and clear on refresh. Sending a question shares it and up to three previous turns with DroneDream’s AI service. The consultation function stores short-lived anonymous usage counts, not message text; provider and infrastructure processing follows their policies. Do not send passwords, codes or private files.
+
+In the iPhone app, chats and files stay on-device, separated by account. There is no cross-device chat sync. Sending a chat shares relevant context with the selected model service. Signing out preserves local chats and pauses reminders. Use **Sign-in help** in the website’s CoCo panel for email-code sign-in or password recovery.

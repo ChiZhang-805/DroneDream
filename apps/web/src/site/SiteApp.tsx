@@ -54,7 +54,6 @@ import { OrganizationPage } from "./OrganizationPage";
 import { PricingPage } from "./PricingPage";
 import { ProductPage } from "./ProductPage";
 import { CocoEntry } from "./CocoEntry";
-import cocoImage from "./assets/coco.png";
 import {
   fallbackEditionAvailability,
   isEditionAvailabilityDocument,
@@ -85,7 +84,6 @@ const content = {
     navLabel: "Primary navigation",
     nav: [
       ["Product", "/product/"],
-      ["CoCo", "/coco/"],
       ["Pricing", "/pricing/"],
       ["Manual", "/manual/"],
       ["Community", "/community/"],
@@ -307,7 +305,6 @@ const content = {
     navLabel: "主导航",
     nav: [
       ["产品", "/product/"],
-      ["CoCo", "/coco/"],
       ["价格", "/pricing/"],
       ["说明书", "/manual/"],
       ["社区", "/community/"],
@@ -1283,7 +1280,6 @@ export function SiteApp() {
   const headerNavigation = [
     ["Home", experienceHref("/")],
     ["Products", experienceHref("/product/")],
-    ["CoCo", "/coco/"],
     ["Pricing", experienceHref("/pricing/")],
     ["Manual", experienceHref("/manual/")],
     ["Community", experienceHref("/community/")],
@@ -1340,14 +1336,9 @@ export function SiteApp() {
               key={target}
               href={target}
               aria-current={target === currentNavigationTarget ? "page" : undefined}
-              aria-label={label === "CoCo" ? "CoCo" : undefined}
-              title={label === "CoCo" ? "CoCo" : undefined}
-              onClick={(event) => {
-                closeMenu();
-                if (label === "CoCo") { event.preventDefault(); setCocoContext(true); setCocoSection(""); setCocoOpen(true); }
-              }}
+              onClick={closeMenu}
             >
-              {label === "CoCo" ? <img className="coco-nav-image" src={cocoImage} alt="" /> : label}
+              {label}
             </a>
           ))}
         </nav>
@@ -1546,9 +1537,9 @@ export function SiteApp() {
         </footer>
       ) : null}
 
-      {cocoOpen ? <CocoEntry key={cocoSection} initialPrivacy={cocoSection === "#privacy"} onClose={closeCoco}
+      <CocoEntry open={cocoOpen} locale={locale} onOpen={() => { setCocoContext(true); setCocoSection(""); setCocoOpen(true); }} initialPrivacy={cocoSection === "#privacy"} onClose={closeCoco}
         onAccount={() => { setCocoOpen(false); openAccount("sign-in"); }}
-        onRecovery={() => { setCocoOpen(false); openAccount("recovery-choice"); }} /> : null}
+        onRecovery={() => { setCocoOpen(false); openAccount("recovery-choice"); }} />
 
       {policyOpen ? (
         <Suspense

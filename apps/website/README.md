@@ -7,11 +7,16 @@ source lives in `apps/web/src/site`; the generated release is
 
 ## CoCo companion
 
-The website navigation has a small CoCo mascot image. It opens a compact account,
-help and privacy panel over the existing website, not a separate marketing page.
-`/coco/` is a compatibility entry for the iPhone App; `#account` opens the existing
-DroneDream recovery dialog and `#privacy` opens the concise data panel. No new
-authentication service or public TestFlight invitation is created.
+A small animated pixel CoCo lives at the bottom right of the website and opens
+an in-page consultation panel. Answers use public project knowledge, with concise
+emphasis, source links and follow-up questions. The service is free for visitors,
+separate from personal app allowance and bounded by server-side usage limits.
+`/coco/` opens the same panel; `#account` opens shared recovery and `#privacy`
+opens the data panel. No standalone marketing page or public TestFlight invitation.
+
+Deploy the quota migration and `server/database/functions/coco-consult` before
+publishing the frontend. That function’s README documents credentials, knowledge
+maintenance, limits and privacy behavior.
 
 Visual checks use realistic phone viewports (430 × 932 and 375 × 667), with all
 images loaded before capturing. Full-page screenshots are labelled separately

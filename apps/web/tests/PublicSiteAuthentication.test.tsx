@@ -124,7 +124,7 @@ describe("public website account authentication", () => {
     ].forEach((mock) => mock.mockClear());
   });
 
-  it("opens the compact CoCo image entry and shared account help", async () => {
+  it("opens floating CoCo consultation and shared account help", async () => {
     window.history.replaceState(null, "", "/coco/");
     render(<I18nProvider><SiteApp /></I18nProvider>);
     const panel = screen.getByRole("dialog", { name: "CoCo" });
@@ -136,7 +136,7 @@ describe("public website account authentication", () => {
     const signIn = await screen.findByRole("dialog", { name: "Sign in" });
     expect(within(signIn).getByLabelText("Email address")).toBeInTheDocument();
     fireEvent.click(within(signIn).getByRole("button", { name: "Close account dialog" }));
-    fireEvent.click(screen.getByRole("link", { name: "CoCo", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask CoCo", exact: true }));
     fireEvent.click(screen.getByRole("button", { name: "Sign-in help", exact: true }));
     expect(await screen.findByRole("dialog", { name: "Recover account" })).toBeInTheDocument();
   });

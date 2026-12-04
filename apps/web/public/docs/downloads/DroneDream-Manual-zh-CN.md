@@ -198,3 +198,13 @@ A simple routine keeps the workshop dependable:
 - Update Runtime through DroneDream when offered.
 
 With Runtime ready, the story closes where it began: an operator states a useful goal, DroneDream carries it through the right tools, and the aircraft completes work that can be understood, repeated, and improved.
+
+## CoCo 伴侣与网站咨询
+
+CoCo 是 DroneDream 的 iPhone 姊妹应用，共用 DroneDream 账号和托管模型服务。目前 iPhone 版处于私人 TestFlight 测试，尚未公布公开邀请或 App Store 正式版本。
+
+点击网站右下角的小机器人，即可在当前页面咨询项目问题。网站咨询**免费**，无需登录，也不扣个人 App 额度；达到合理使用限制时，可能暂时停止回答。答案基于公开项目资料，并附参考链接和追问方向。网站助手不能控制无人机、查看私人账号或修改账单。
+
+网站对话仅保留在当前页面内存，刷新后清空。提问会将问题及最近三轮对话发送至 DroneDream 的 AI 服务。咨询接口仅保存短期匿名用量统计，不保存对话正文；模型供应商及基础设施的处理仍遵循其各自政策。请勿提交密码、验证码或私密文件。
+
+在 iPhone App 中，聊天和文件保存在设备上，按账号区分，目前不支持跨设备聊天同步。发送消息时会向所选模型服务共享相关上下文。退出账号会保留本地聊天并暂停提醒。网站 CoCo 面板的**登录帮助**提供邮箱验证码登录与密码找回入口。
