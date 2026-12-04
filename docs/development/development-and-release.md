@@ -1,6 +1,6 @@
 # DroneDream 开发、发布与验收手册
 
-更新日期：2026-12-04。
+更新日期：2026-12-05。
 
 本文合并旧的代码交接、构建说明、测试清单、存储清理规则和阶段性验收结论。具体命令会随仓库变化；执行前以仓库 README、脚本参数和当前 Git 状态为准。
 
@@ -137,6 +137,10 @@ Go to the building where the computer science labs are and collect the package.
 失败证据保留到根因和最终成功能够复核。没有最终总结、必要检查或可信终态的运行不能验收。
 
 ## 7. 发布与安装
+
+2026-12-05 已完成五版同步交付：产品源码 `89a9fbb785fed486f2ada50fd60e556729ff7f1b`、Core `a4c847d755d6928c5d6f0ad55fa76af0f70f1efc` 对应不可变发布 `five-edition-v1.0.0-build-2280`。Universal、SIM、LAB、FIELD、AGENT 均已通过正式安装器更新，本机文件、Core 服务、已有快捷方式和卸载登记验证通过；官网五个下载及五条更新渠道绑定同一套已验证签名与摘要的包。Runtime 0.1.3 由产品管理器完成实际升级，升级后产品 5 项、Core 4 项真实 Runtime 检查通过。工作流回执、安装与公开地址检查见 `TestRuns/software/quality/delivery/`，Runtime 事务与服务检查见同级质量证据目录；这些回执不代替完整自然语言飞行验收。
+
+公开回滚集保留 build 2261；旧 build 2258、未发布候选 2278 和旧 Runtime 0.1.2 的本地包已移入唯一 `Trash/Build/Release-Staging/`，移动前后 44 个文件的相对路径、总计 7,736,965,658 字节及逐文件 SHA-256 完全一致，最终删除由用户操作。公开集合按策略保留两个桌面构建、五个渠道、一个 Runtime，Releases 与 Tags 对齐。后续仅记录交付结果的文档提交不重写已经签名发布的安装包，也不改变其源码身份。
 
 GitHub Actions 只保留四项职责：`Check code` 自动验证应用、Runtime 和仓库结构，`Deploy website` 部署官网，`Release Software` 统一签名并发布五款软件，`Release runtime` 构建并发布 WSL 镜像。运行记录不是源码分支；旧分支的失败应先在当前源码复现和修复，不盲目重跑历史提交。
 
