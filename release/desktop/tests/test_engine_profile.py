@@ -82,5 +82,5 @@ def test_profile_json_bytes_are_frozen_and_schema_is_closed() -> None:
     assert set(profile) == contract.PROFILE_KEYS
     assert raw.endswith(b"\n") and b"\r" not in raw
     assert contract.sha256_file(profile_path) == (
-        "a2c8eaffa1e4e32cf6f1cfa3357e32edeff90f7d29a504c56848629af1a885b7"
+        "0c5108075a5e4b3cec8d6d365645d499ac20bb5376116ed3695f263981719af6"
     )

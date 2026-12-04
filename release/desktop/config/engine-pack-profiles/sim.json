@@ -44,7 +44,7 @@
     {
       "payloadPath": "release/desktop/config/runtime.json",
       "sourcePath": "release/desktop/config/runtime-sim.json",
-      "sourceSha256": "947850bf965215f68f0f4f9059a7c5383fbb766bf40a2e99643591362ed46d79"
+      "sourceSha256": "bd0a7b9d0ae5d3b39a958c79ad2f4a6f6c68accd9b8012f42b6ab67e5922b079"
     },
     {
       "payloadPath": "release/desktop/config/vehicle-packs/registry.json",

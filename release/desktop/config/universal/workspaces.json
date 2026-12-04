@@ -122,7 +122,7 @@
     },
     {
       "path": "apps/web/src/field/FieldApp.tsx",
-      "sha256": "b8a0bc9362e83bbc4282be0a0a369530e65f8904b461257f378f27671c9ce1bf",
+      "sha256": "5f8ed16a2f3562920626ea2f80991057e5715a012d97600d04f64ccb73a2a51f",
       "donorEdition": "field",
       "donorBlob": "5c4e3f01f16d831cdf0d995904c5b8b0a9b11c0d",
       "integration": "semantic-universal-shared-locale-adapter"

@@ -1,6 +1,6 @@
 # DroneDream 开发、发布与验收手册
 
-更新日期：2026-12-02。
+更新日期：2026-12-04。
 
 本文合并旧的代码交接、构建说明、测试清单、存储清理规则和阶段性验收结论。具体命令会随仓库变化；执行前以仓库 README、脚本参数和当前 Git 状态为准。
 
@@ -25,6 +25,7 @@
 - Python 模块改名只迁移导入和实际模块路径；同名公共函数、Pydantic 字段、argparse 目的字段及动态加载器分别核对，不能全局替换词法标识符。Rust 文件短名与固定 Runtime 所依赖的 crate 接口名称也分开维护。检查正则中的转义文件名、无扩展名导入、Dockerfile、环境模板和生成样式，不能只搜索普通字符串。
 - 当前构建输入发生迁移时，先更新受标记的源码摘要，再更新引用该 manifest 的整文件摘要；按实际字节计算，统一换行后再冻结。历史视觉/飞行资格、源数据与许可证摘要不随源码变化重算。打包校验从当前索引比对资产身份和内容摘要，不用早期固定文件数量代替。
 - API 测试在收集前显式设置 `APP_ENV=test`、`DATABASE_URL=sqlite:///:memory:` 和对应 `PYTHONPATH`，避免导入 `app.main` 时初始化默认开发库。测试缺少依赖、资产摘要不一致或历史授权不明确时分别记录，不能通过改写资格、跳过测试或延长业务期限制造全绿结果。
+- API、Core 应用扩展与正式镜像的 FastAPI 固定为 `0.139.0`；CI 开发安装必须遵守同一约束。曾经的宽范围在干净环境解析到 `0.165.1`，其日志中间件与同时安装的 OpenTelemetry 调用签名不兼容，造成 225 项 API 回归失败。依赖升级须连同完整回归和锁文件一起验证，不关闭日志或修改第三方函数来掩盖不兼容。Core Ruff 同样固定实际验证的 `0.17.6`，产品 CI 固定 `0.15.21`，不依赖浮动的本机工具。
 - Core 完整 Python 回归需要 `dev,map-preparation,local-policy,local-policy-training,local-policy-refinement,local-vision-training` extras；Shapely、Torch/Torchvision、ONNX 的版本必须匹配项目约束，使用工作区隔离环境，不能替换用户全局训练环境。地图工具依赖见 `tools/requirements-maps.txt`，照片训练依赖见 `tools/requirements-training.txt`。照片输入和尺度的 CPU 检查必须实际运行；CUDA 投影测试在无 CUDA 环境时明确报告未执行，不计为通过。
 - 平台跳过不能只记录后结束：Linux/POSIX 和真实 SDFormat 检查可在已有构建器的隔离容器运行，结果写回同一测试证据目录。Core 的 Torch 2.13 与照片渲染的 Torch 2.4/gsplat 使用各自匹配环境；不能把 CPU wheel、设备可见性或安装依赖当作 GPU 回归通过。缺少冻结物理实验包或真实模型回放时必须保留缺证结论，不能生成替身冒充原始运行。
 - 用户输入按模糊自然语言设计，不能把地图、机型、航点和算法参数转嫁给用户。

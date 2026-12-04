@@ -112,7 +112,7 @@
   "integratedWorkspaceUiContract": {
     "contractId": "dronedream-universal-integrated-workspaces/v2",
     "manifest": "release/desktop/config/universal/workspaces.json",
-    "sha256": "9bb501230fee835eb4e8baebbab4f15630c29cd9bce6e3cb0d622fe2624b2bb2",
+    "sha256": "cb413f6e299c8d22a511ecd40ad110ea2a20dbe03615a3df441c0749eabc8e03",
     "sourceFileCount": 12,
     "workspaceModes": [
       "sim",
@@ -200,7 +200,7 @@
         },
         {
           "path": "server/database/migrations/20260822020000_replace_modeling_with_external_asset_qualification.sql",
-          "sha256": "4b8177cc2899c09200a549ab83b796c9fce85cfd74f6a9c699060f38d6379aca"
+          "sha256": "636d13ddd896e09faf3b27567ce3e24d66f95ae868f3851807b97562a28a5a71"
         },
         {
           "path": "release/desktop/config/shared/assets.json",
