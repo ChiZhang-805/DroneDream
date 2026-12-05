@@ -11,6 +11,7 @@ import pytest
 from app.simulator import campaign_evidence as physical_campaign_evidence
 from app.simulator.campaign_evidence import build_observation
 from app.simulator.telemetry_evidence import compile_telemetry_semantic_contract
+from scripts import campaign_evidence as campaign_cli
 from scripts import px4 as observe_px4_runtime
 from scripts.px4 import write_new_observation
 
@@ -247,13 +248,7 @@ def test_observation_rejects_command_or_declared_output_drift() -> None:
 
 def test_runtime_release_fixture_binds_campaign_firmware() -> None:
     repository_root = Path(__file__).resolve().parents[3]
-    release_path = (
-        repository_root
-        / "runtime"
-        / "tests"
-        / "fixtures"
-        / "runtime-release.json"
-    )
+    release_path = repository_root / "runtime" / "tests" / "fixtures" / "runtime-release.json"
     payload = json.loads(release_path.read_text(encoding="utf-8"))
 
     summary = physical_campaign_evidence._validate_runtime_release_manifest(
@@ -264,6 +259,55 @@ def test_runtime_release_fixture_binds_campaign_firmware() -> None:
     assert summary["runtime_id"] == _RUNTIME_ID
     assert summary["gazebo_release"] == "harmonic"
     assert summary["px4_commit"] == _PX4_COMMIT
+
+
+def test_export_cli_binds_runtime_input_and_current_fixture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    captured: dict[str, Any] = {}
+
+    def export(**kwargs: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+        captured.update(kwargs)
+        return {
+            "manifest_sha256": "a" * 64,
+            "summary": {"trial_count": 6, "retained_failure_probe_count": 4},
+        }, {"receipt_sha256": "b" * 64}
+
+    observation = tmp_path / "observation.json"
+    monkeypatch.setattr(campaign_cli, "export_physical_campaign_evidence", export)
+    monkeypatch.setattr(campaign_cli, "verify_physical_campaign_evidence", lambda *a, **k: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "campaign_evidence.py",
+            "generate",
+            "--source-root",
+            str(tmp_path / "source"),
+            "--failure-root",
+            str(tmp_path / "failures"),
+            "--output-root",
+            str(tmp_path / "output"),
+            "--runtime-observation",
+            str(observation),
+            "--subject-commit",
+            "a" * 40,
+            "--exporter-commit",
+            "b" * 40,
+            "--failure-source-commit",
+            "c" * 40,
+            "--generated-at",
+            "2026-12-05T00:00:00Z",
+        ],
+    )
+    assert campaign_cli.main() == 0
+    assert captured["observation_path"] == observation.resolve()
+    assert captured["runtime_manifest_path"] == (
+        Path(__file__).resolve().parents[3] / "runtime/tests/fixtures/runtime-release.json"
+    )
+    assert captured["runtime_manifest_path"].is_file()
 
 
 def test_pre_dispatch_failure_attempt_one_may_omit_result_identity(

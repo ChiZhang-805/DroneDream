@@ -2451,7 +2451,7 @@ def test_wrapper_windows_cleanup_timeout_is_best_effort(
     monkeypatch.setattr(wrapper.subprocess, "run", timeout_taskkill)
 
     with monkeypatch.context() as windows_context:
-        windows_context.setattr(wrapper.os, "name", "nt")
+        windows_context.setattr(wrapper, "os", SimpleNamespace(**{**vars(os), "name": "nt"}))
         wrapper._terminate_process_group(
             fake_proc,
             stderr_log,
@@ -2475,8 +2475,9 @@ def test_wrapper_posix_cleanup_terminates_group_after_launcher_exits(
 
     fake_proc = SimpleNamespace(pid=12345, poll=lambda: 0)
     with monkeypatch.context() as posix_context:
-        posix_context.setattr(wrapper.os, "name", "posix")
-        posix_context.setattr(wrapper.os, "killpg", fake_killpg, raising=False)
+        posix_context.setattr(
+            wrapper, "os", SimpleNamespace(**{**vars(os), "name": "posix", "killpg": fake_killpg})
+        )
         wrapper._terminate_process_group(
             fake_proc,
             tmp_path / "stderr.log",

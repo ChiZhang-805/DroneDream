@@ -5,6 +5,8 @@ from __future__ import annotations
 import heapq
 import math
 from collections import Counter, defaultdict
+from collections.abc import Mapping
+from xml.etree import ElementTree
 
 from shapely import STRtree, affinity, constrained_delaunay_triangles, set_precision
 from shapely.geometry import LineString, Polygon, box
@@ -87,7 +89,12 @@ def partition_polygon(geometry, maximum_vertices=1000):
     return result
 
 
-def extruded_obj(items, *, material_library: str | None = None, material_name="buildings") -> str:
+def extruded_obj(
+    items,
+    *,
+    material_library: str | None = None,
+    material_name: str | Mapping[str, str] = "buildings",
+) -> str:
     """Triangulate polygon caps explicitly, including concavities and holes.
 
     OBJ n-gons leave triangulation to the importer and can fill a courtyard or
@@ -140,9 +147,13 @@ def extruded_obj(items, *, material_library: str | None = None, material_name="b
                 if fan not in indices:
                     indices[fan] = (len(vertices), len(vertices) + 1)
                     vertices.extend(((x, y, 0.0), (x, y, height)))
-            output.append(f"g {name}-{part_index}")
+            # Single-building groups are also metadata keys; only disconnected
+            # parts need a suffix. Preserve the supplied identity on a polygon.
+            group = name if isinstance(geometry, Polygon) else f"{name}-{part_index}"
+            output.append(f"g {group}")
             if material_library:
-                output.append(f"usemtl {material_name}")
+                material = material_name if isinstance(material_name, str) else material_name[name]
+                output.append(f"usemtl {material}")
             output.extend("v " + " ".join(format(v, ".17g") for v in p) for p in vertices)
             faces = []
             for i in range(len(rings)):
@@ -173,6 +184,29 @@ def extruded_obj(items, *, material_library: str | None = None, material_name="b
                 )
             vertex_offset += len(vertices)
     return "\n".join(output) + "\n"
+
+
+def ground_material(visual: ElementTree.Element, texture: str) -> None:
+    """Make the orthophoto an opaque, non-metallic surface with untinted albedo."""
+    material = ElementTree.SubElement(visual, "material")
+    ElementTree.SubElement(material, "ambient").text = "1 1 1 1"
+    ElementTree.SubElement(material, "diffuse").text = "1 1 1 1"
+    metal = ElementTree.SubElement(ElementTree.SubElement(material, "pbr"), "metal")
+    ElementTree.SubElement(metal, "albedo_map").text = texture
+    ElementTree.SubElement(metal, "roughness").text = "1"
+    ElementTree.SubElement(metal, "metalness").text = "0"
+
+
+def daylight(world: ElementTree.Element) -> None:
+    """Supply explicit illumination for generated outdoor maps and RGB sensors."""
+    scene = ElementTree.SubElement(world, "scene")
+    ElementTree.SubElement(scene, "ambient").text = "0.55 0.55 0.55 1"
+    ElementTree.SubElement(scene, "background").text = "0.72 0.82 0.90 1"
+    light = ElementTree.SubElement(world, "light", {"name": "sun", "type": "directional"})
+    ElementTree.SubElement(light, "diffuse").text = "0.8 0.8 0.8 1"
+    ElementTree.SubElement(light, "specular").text = "0.2 0.2 0.2 1"
+    ElementTree.SubElement(light, "direction").text = "-0.4 0.2 -1"
+    ElementTree.SubElement(light, "cast_shadows").text = "false"
 
 
 def surface_network(surface):

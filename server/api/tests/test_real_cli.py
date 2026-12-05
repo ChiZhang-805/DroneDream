@@ -11,6 +11,7 @@ import time
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -2131,7 +2132,9 @@ def test_process_start_failure_is_not_masked_by_posix_cleanup(monkeypatch, tmp_p
         raise FileNotFoundError("simulator executable is missing")
 
     monkeypatch.setattr(real_cli_module.subprocess, "Popen", fail_to_start)
-    monkeypatch.setattr(real_cli_module.os, "name", "posix")
+    monkeypatch.setattr(
+        real_cli_module, "os", SimpleNamespace(**{**vars(real_cli_module.os), "name": "posix"})
+    )
 
     with pytest.raises(FileNotFoundError, match="simulator executable is missing"):
         real_cli_module._execute_command(

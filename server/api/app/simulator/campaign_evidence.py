@@ -1244,7 +1244,7 @@ def export_physical_campaign_evidence(
                 "sha256": _sha256_bytes(runtime_bytes),
                 "bytes": len(runtime_bytes),
             },
-            "observation": {
+            "runtime_observation": {
                 "path": observation_retained_path,
                 "sha256": _sha256_bytes(observation_bytes),
                 "bytes": len(observation_bytes),
@@ -1725,7 +1725,15 @@ def verify_physical_campaign_evidence(
     ):
         raise ValueError("physical campaign receipt Runtime identity drifted")
 
-    for label in ("runtime_manifest", "observation"):
+    # The v1 field is a persisted contract, independent of Python module names.
+    # Also read bundles emitted by the short-name regression without rewriting
+    # their hash-bound manifests or silently accepting contradictory references.
+    observation_label = "runtime_observation"
+    if observation_label not in runtime:
+        observation_label = "observation"
+    elif "observation" in runtime and runtime["observation"] != runtime[observation_label]:
+        raise ValueError("physical campaign has conflicting Runtime observation references")
+    for label in ("runtime_manifest", observation_label):
         artifact = _nested_mapping(runtime.get(label), field=f"runtime_identity.{label}")
         relative = _safe_relative_path(artifact.get("path"), field=f"runtime_identity.{label}.path")
         path = evidence_root / relative
@@ -1753,10 +1761,10 @@ def verify_physical_campaign_evidence(
         evidence_root
         / _safe_relative_path(
             _nested_mapping(
-                runtime.get("observation"),
-                field="runtime_identity.observation",
+                runtime.get(observation_label),
+                field=f"runtime_identity.{observation_label}",
             ).get("path"),
-            field="runtime_identity.observation.path",
+            field=f"runtime_identity.{observation_label}.path",
         )
     )
     observation_summary = _validate_observation(

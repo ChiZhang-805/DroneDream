@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
+from map_geometry import daylight, extruded_obj, ground_material
 from PIL import Image, ImageDraw, ImageFont
 from pyproj import Transformer
 from shapely.geometry import MultiPolygon, Point, Polygon, box, shape
@@ -347,31 +348,13 @@ def _obb(building: Building) -> dict[str, float | str]:
 def _building_obj(buildings: list[Building]) -> tuple[str, str]:
     """Extrude exact footprint rings into a deterministic OBJ/MTL visual mesh."""
 
-    lines = ["mtllib kumpula-buildings.mtl", "o KumpulaCampusBuildings"]
-    vertex_index = 1
-    for building in buildings:
-        points = list(building.polygon.exterior.coords)[:-1]
-        if len(points) < 3:
-            continue
-        material = "campus" if building.names else "context"
-        lines.extend((f"g {building.building_id}", f"usemtl {material}"))
-        for x, y in points:
-            lines.append(f"v {x:.4f} {y:.4f} 0.0000")
-        for x, y in points:
-            lines.append(f"v {x:.4f} {y:.4f} {building.height_m:.4f}")
-        count = len(points)
-        lines.append("f " + " ".join(str(vertex_index + count + offset) for offset in range(count)))
-        lines.append(
-            "f " + " ".join(str(vertex_index + offset) for offset in reversed(range(count)))
-        )
-        for offset in range(count):
-            nxt = (offset + 1) % count
-            lines.append(
-                "f "
-                f"{vertex_index + offset} {vertex_index + nxt} "
-                f"{vertex_index + count + nxt} {vertex_index + count + offset}"
-            )
-        vertex_index += count * 2
+    mesh = extruded_obj(
+        [(item.building_id, item.polygon, item.height_m) for item in buildings],
+        material_library="kumpula-buildings.mtl",
+        material_name={
+            item.building_id: "campus" if item.names else "context" for item in buildings
+        },
+    )
     material = """newmtl campus
 Kd 0.77 0.80 0.84
 Ka 0.12 0.12 0.12
@@ -384,7 +367,7 @@ Ka 0.08 0.08 0.08
 Ks 0.04 0.04 0.04
 Ns 10
 """
-    return "\n".join(lines) + "\n", material
+    return mesh, material
 
 
 def _ground_obj() -> str:
@@ -421,13 +404,7 @@ def _model_element(buildings: list[Building], *, visual: bool) -> ElementTree.El
         ground_geometry = ElementTree.SubElement(ground_visual, "geometry")
         mesh = ElementTree.SubElement(ground_geometry, "mesh")
         ElementTree.SubElement(mesh, "uri").text = "meshes/kumpula-ground.obj"
-        material = ElementTree.SubElement(ground_visual, "material")
-        pbr = ElementTree.SubElement(material, "pbr")
-        metal = ElementTree.SubElement(pbr, "metal")
-        ElementTree.SubElement(
-            metal, "albedo_map"
-        ).text = "materials/textures/kumpula-orthophoto.jpg"
-        ElementTree.SubElement(metal, "roughness").text = "1.0"
+        ground_material(ground_visual, "materials/textures/kumpula-orthophoto.jpg")
         building_link = ElementTree.SubElement(model, "link", {"name": "building-visuals"})
         building_visual = ElementTree.SubElement(
             building_link, "visual", {"name": "registered-buildings"}
@@ -504,9 +481,8 @@ def _world_sdf(buildings: list[Building], *, visual: bool) -> str:
     ElementTree.SubElement(spherical, "longitude_deg").text = "24.9629"
     ElementTree.SubElement(spherical, "elevation").text = "25.0"
     ElementTree.SubElement(spherical, "heading_deg").text = "0"
-    scene = ElementTree.SubElement(world, "scene")
-    ElementTree.SubElement(scene, "ambient").text = "0.55 0.55 0.55 1"
-    ElementTree.SubElement(scene, "background").text = "0.72 0.82 0.90 1"
+    if visual:
+        daylight(world)
     world.append(_model_element(buildings, visual=visual))
     return _sdf_text(root)
 

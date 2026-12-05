@@ -31,7 +31,6 @@ def _parse_args() -> argparse.Namespace:
         type=Path,
         default=(
             REPOSITORY_ROOT
-            / "platform"
             / "runtime"
             / "tests"
             / "fixtures"
@@ -60,7 +59,7 @@ def main() -> int:
             failure_root=args.failure_root.resolve(),
             output_root=output_root,
             runtime_manifest_path=args.runtime_release.resolve(),
-            observation_path=args.observation.resolve(),
+            observation_path=args.runtime_observation.resolve(),
             subject_commit=args.subject_commit,
             exporter_commit=args.exporter_commit,
             failure_source_commit=args.failure_source_commit,

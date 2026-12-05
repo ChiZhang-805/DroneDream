@@ -24,9 +24,68 @@ spec = importlib.util.spec_from_file_location(
 )
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
+campus_spec = importlib.util.spec_from_file_location(
+    "kumpula_maps", Path(__file__).resolve().parents[1] / "build-kumpula.py"
+)
+campus = importlib.util.module_from_spec(campus_spec)
+sys.modules[campus_spec.name] = campus
+campus_spec.loader.exec_module(campus)
 
 
 class FootprintGeometryTest(unittest.TestCase):
+    def test_campus_mesh_keeps_courtyard_normals_and_distinct_materials(self):
+        courtyard = box(0, 0, 10, 10).difference(box(2, 2, 8, 8))
+        items = [
+            campus.Building("named", ("Chemicum",), courtyard, 12, 3),
+            campus.Building("context", (), box(20, 0, 23, 4), 8, 2),
+        ]
+        mesh, _ = campus._building_obj(items)
+        self.assertEqual(
+            [line[2:] for line in mesh.splitlines() if line.startswith("g ")],
+            [item.building_id for item in items],
+        )
+        vertices, normals, roof = [], [], []
+        material = None
+        observed_materials = set()
+        for line in mesh.splitlines():
+            fields = line.split()
+            if fields[0] == "v":
+                vertices.append(tuple(map(float, fields[1:])))
+            elif fields[0] == "vn":
+                normal = tuple(map(float, fields[1:]))
+                self.assertAlmostEqual(math.hypot(*normal), 1)
+                normals.append(normal)
+            elif fields[0] == "usemtl":
+                material = fields[1]
+            elif fields[0] == "f":
+                self.assertEqual(len(fields), 4)
+                points = [vertices[int(f.split("/")[0]) - 1] for f in fields[1:]]
+                normal = normals[int(fields[1].split("/")[2]) - 1]
+                observed_materials.add(material)
+                if material == "campus" and all(p[2] == 12 for p in points):
+                    self.assertEqual(normal, (0, 0, 1))
+                    roof.append(Polygon([p[:2] for p in points]))
+        self.assertEqual(observed_materials, {"campus", "context"})
+        self.assertTrue(unary_union(roof).equals(courtyard))
+
+    def test_generated_worlds_light_the_camera_and_keep_ground_nonmetallic(self):
+        worlds = [
+            campus._world_sdf([], visual=True),
+            builder.sdf_text(
+                {"key": "test", "width_m": 100, "height_m": 100, "latitude": 60, "longitude": 25},
+                [], [],
+            ),
+        ]
+        for content in worlds:
+            world = ElementTree.fromstring(content).find("world")
+            self.assertEqual(len(world.findall("light")), 1)
+            self.assertEqual(world.find("light").get("type"), "directional")
+            material = world.find(".//visual[@name='orthophoto-ground']/material")
+            self.assertEqual(material.findtext("ambient"), "1 1 1 1")
+            self.assertEqual(material.findtext("diffuse"), "1 1 1 1")
+            self.assertEqual(float(material.findtext("pbr/metal/metalness")), 0)
+            self.assertTrue(material.findtext("pbr/metal/albedo_map").endswith("orthophoto.jpg"))
+
     def test_building_approach_tries_clear_road_instead_of_nearer_road_behind_neighbor(self):
         building, neighbor = box(0, 0, 10, 10), box(11, -5, 13, 15)
         roads = [LineString([(14, -4), (14, 14)]), LineString([(-8, -4), (-8, 14)])]

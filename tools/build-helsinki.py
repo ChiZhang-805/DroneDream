@@ -29,7 +29,14 @@ from xml.etree import ElementTree
 import requests
 from city_model import acquire_measured_heights
 from land_cover import ATTRIBUTION, acquire_layers, load_land_cover, polygon_parts
-from map_geometry import extruded_obj, footprint_cells, partition_polygon, surface_connections
+from map_geometry import (
+    daylight,
+    extruded_obj,
+    footprint_cells,
+    ground_material,
+    partition_polygon,
+    surface_connections,
+)
 from PIL import Image, ImageDraw
 from pyproj import Transformer
 from service_map import append_service_entrances
@@ -713,6 +720,7 @@ def sdf_text(
         ElementTree.SubElement(spherical, "longitude_deg").text = str(config["longitude"])
         ElementTree.SubElement(spherical, "elevation").text = "0"
         ElementTree.SubElement(spherical, "heading_deg").text = "0"
+        daylight(world)
         parent = world
     model = ElementTree.SubElement(parent, "model", {"name": config["key"]})
     ElementTree.SubElement(model, "static").text = "true"
@@ -726,13 +734,7 @@ def sdf_text(
     visual = ElementTree.SubElement(ground, "visual", {"name": "orthophoto-ground"})
     mesh = ElementTree.SubElement(ElementTree.SubElement(visual, "geometry"), "mesh")
     ElementTree.SubElement(mesh, "uri").text = f"meshes/{config['key']}-ground.obj"
-    metal = ElementTree.SubElement(
-        ElementTree.SubElement(ElementTree.SubElement(visual, "material"), "pbr"), "metal"
-    )
-    ElementTree.SubElement(
-        metal, "albedo_map"
-    ).text = f"materials/textures/{config['key']}-orthophoto.jpg"
-    ElementTree.SubElement(metal, "roughness").text = "1.0"
+    ground_material(visual, f"materials/textures/{config['key']}-orthophoto.jpg")
     structures = ElementTree.SubElement(model, "link", {"name": "building-visuals"})
     building_visual = ElementTree.SubElement(
         structures, "visual", {"name": "registered-building-visuals"}

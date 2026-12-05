@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -988,7 +989,7 @@ def test_lower_level_launcher_reaps_posix_group_after_normal_parent_exit(
             assert timeout == 5.0
             return 0
 
-    monkeypatch.setattr(runner_module.os, "name", "posix")
+    monkeypatch.setattr(runner_module, "os", SimpleNamespace(**{**vars(os), "name": "posix"}))
     monkeypatch.setattr(
         runner_module.subprocess,
         "Popen",
