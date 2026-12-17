@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import stat
+import subprocess
 import tempfile
 import time
 import urllib.request
@@ -76,8 +77,8 @@ def read_object(path: Path) -> dict:
 #   values：可传递给构建任务的固定来源字段。
 def resolve_inputs(reference: dict, inputs: dict, *, require_model: bool = False) -> dict:
     if (reference.get("schema_version") != "dronedream.public-core-source-reference.v1"
-            or reference.get("repository") != "ChiZhang-805/DroneDream-Agent-Core"
-            or not re.fullmatch(r"[0-9a-f]{40}", str(reference.get("commit", "")))):
+            or reference.get("repository") != "ChiZhang-805/DroneDream"
+            or reference.get("path") != "core" or "commit" in reference):
         raise ValueError("CORE_PUBLIC_SOURCE_PIN_INVALID")
     if inputs.get("schema_version") != "dronedream.core-build-inputs.v1":
         raise ValueError("CORE_BUILD_INPUT_SCHEMA_INVALID")
@@ -105,14 +106,20 @@ def resolve_inputs(reference: dict, inputs: dict, *, require_model: bool = False
         if (parsed.scheme != "https" or parsed.netloc != "github.com"
                 or parsed.query or parsed.fragment
                 or not re.fullmatch(
-                    r"/ChiZhang-805/(?:DroneDream|DroneDream-Agent-Core)/releases/download/"
+                    r"/ChiZhang-805/DroneDream/releases/download/"
                     r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.zip", parsed.path,
                 )
                 or not re.fullmatch(r"[0-9a-f]{64}", str(bundle.get("sha256", "")))
                 or type(bundle.get("bytes")) is not int
                 or not 0 < bundle["bytes"] <= MAX_ARCHIVE_BYTES):
             raise ValueError("CORE_MODEL_BUNDLE_PIN_INVALID")
-    values = {"repository": reference["repository"], "commit": reference["commit"], **native}
+    root = Path(__file__).resolve().parents[3]
+    revision = subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"], text=True,
+    ).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("CORE_PUBLIC_SOURCE_PIN_INVALID")
+    values = {"repository": reference["repository"], "commit": revision, **native}
     return values
 
 

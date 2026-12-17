@@ -1,0 +1,75 @@
+{
+  "schema_version": "dronedream.autonomy.shared-runtime-base.v1",
+  "source_repository": "https://github.com/ChiZhang-805/DroneDream.git",
+  "source": "workspace",
+  "runtime_product_id": "DroneDreamRuntime",
+  "release_manifest_url": "https://github.com/ChiZhang-805/DroneDream/releases/download/runtime-v0.1.4-beta.1/runtime-release.json",
+  "trusted_key_id": "ed25519:7839a33eb8451e26c0e03ec65857e0caef7af8df70e9ddde3430a681b3f0d8c1",
+  "source_files": [
+    {
+      "path": "apps/desktop/src/src/installer_handoff.rs",
+      "sha256": "a2a00ec7d52c899c9b92298288c95b8e028b04ea0c48de2683acfd7a4f829c79",
+      "bytes": 84078
+    },
+    {
+      "path": "apps/desktop/src/src/process.rs",
+      "sha256": "94c70a29e2ac2f9a236b4a9de956c5e7ee7d0c88fb04a1023feaa55f1066541c",
+      "bytes": 19219
+    },
+    {
+      "path": "apps/desktop/src/src/runtime.rs",
+      "sha256": "51b99a3bc0130f917f75249b6212ce7130588f4fb123e41cb5e0c751f2bb0be8",
+      "bytes": 131842
+    },
+    {
+      "path": "apps/desktop/src/src/runtime_cache.rs",
+      "sha256": "62bb4869f58076b52e016784111a947b036d76792d30d56c6cae21a058da896b",
+      "bytes": 29331
+    },
+    {
+      "path": "apps/desktop/src/src/runtime_installer.rs",
+      "sha256": "440b86f5c1898d47e5ab181d20eff4d73859b69a51070854066da0bfe39ae00f",
+      "bytes": 313660
+    },
+    {
+      "path": "apps/desktop/src/src/runtime_keepalive.rs",
+      "sha256": "cd0db9dcfd1e97a8047a85e0a3d9ec2802e026c5da8fffbf8223924ce285384d",
+      "bytes": 10597
+    },
+    {
+      "path": "runtime/installer/release-keys.json",
+      "sha256": "28dea530d781d89329cb22426c8f2e75efa88ab23f4803be0391dfe6a6148ff4",
+      "bytes": 245
+    },
+    {
+      "path": "runtime/scripts/restore-state.py",
+      "sha256": "5b0c1eaa91ab7c936c60119ac3972271d0a8477daa375a0e9a73b1dfbc40a5c6",
+      "bytes": 4183
+    },
+    {
+      "path": "runtime/tests/fixtures/jcs-release-vector.input.json",
+      "sha256": "b307fc70eddcee6d74c7c1a52a09cd94c3ab05aeea76b10b3bcc83752dd50cef",
+      "bytes": 193
+    },
+    {
+      "path": "runtime/tests/fixtures/runtime-release.json",
+      "sha256": "244475ddb22217c9400c2bb3ef27fb4105a4121f1fa09267b36c04e827865d34",
+      "bytes": 2204
+    },
+    {
+      "path": "runtime/tests/fixtures/runtime-release.json.sig",
+      "sha256": "8552946e371b13fdba3942c632158a6c2a2d24dcf99fb4a21dff4aa31f558076",
+      "bytes": 311
+    },
+    {
+      "path": "apps/web/.env.production",
+      "sha256": "c2c26b4f43dd9f32a7cf3774632c00792545716a7c4ca91ab8e4ee68caebd697",
+      "bytes": 282
+    },
+    {
+      "path": "runtime/scripts/engine-manager.py",
+      "bytes": 23371,
+      "sha256": "d61531fe200d4df3a09f210d167f9d21b1a14e4726ffb3a59cc201e0b6438660"
+    }
+  ]
+}

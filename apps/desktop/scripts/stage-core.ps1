@@ -159,29 +159,16 @@ function Read-OptionalLocalPolicyCatalog {
 }
 
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\.."))
-if ([string]::IsNullOrWhiteSpace($AgentCoreRepository)) {
-    $AgentCoreRepository = [Environment]::GetEnvironmentVariable(
-        "DRONEDREAM_AGENT_CORE_REPOSITORY",
-        "Process"
-    )
+$expectedCore = [IO.Path]::GetFullPath((Join-Path $repoRoot 'core'))
+if ([string]::IsNullOrWhiteSpace($AgentCoreRepository)) { $AgentCoreRepository = $expectedCore }
+$coreRoot = [IO.Path]::GetFullPath($AgentCoreRepository).TrimEnd('\', '/')
+if ($coreRoot -ine $expectedCore -or !(Test-Path -LiteralPath $coreRoot -PathType Container) -or
+    ((Get-Item -LiteralPath $coreRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Core must be the product's own core directory."
 }
-if ([string]::IsNullOrWhiteSpace($AgentCoreRepository)) {
-    throw (
-        "The current AGENT Core repository must be supplied with " +
-        "-AgentCoreRepository or DRONEDREAM_AGENT_CORE_REPOSITORY. " +
-        "Implicit checkout fallbacks are not allowed."
-    )
-}
-$coreRoot = [IO.Path]::GetFullPath($AgentCoreRepository)
-if (-not (Test-Path -LiteralPath $coreRoot -PathType Container)) {
-    throw "The DroneDream AGENT Core repository is unavailable: $coreRoot"
-}
-$embeddedCoreRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot "autonomy-core"))
-if ($coreRoot.TrimEnd('\', '/') -ieq $embeddedCoreRoot.TrimEnd('\', '/')) {
-    throw (
-        "The retired embedded autonomy-core snapshot is not a release input. " +
-        "Stage the explicitly selected AGENT Core repository instead."
-    )
+$gitRoot = (& git -C $coreRoot rev-parse --show-toplevel).Trim()
+if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($gitRoot) -ine $repoRoot.TrimEnd('\','/')) {
+    throw 'Core and product must be built from one checkout.'
 }
 
 $coreCommit = (& git -C $coreRoot rev-parse --verify HEAD).Trim()
@@ -210,7 +197,10 @@ $boundReceipt = $frozenReceipt.Receipt
     --expected-receipt-sha256 $boundReceiptHash
 if ($LASTEXITCODE -ne 0) { throw 'Core build receipt verification failed; existing staged output preserved.' }
 $sourceReference = Get-Content -LiteralPath (Join-Path $repoRoot 'shared\contracts\core-source.json') -Raw | ConvertFrom-Json
-if ($sourceReference.commit -cne $coreCommit -or
+$productCommit = (& git -C $repoRoot rev-parse --verify HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $productCommit -cne $coreCommit -or
+    $sourceReference.path -cne 'core' -or $sourceReference.PSObject.Properties['commit'] -or
+    $sourceReference.repository -cne 'ChiZhang-805/DroneDream' -or
     $boundReceipt.source_commit -cne $coreCommit -or
     $boundReceipt.source_repository -cne $sourceReference.repository) {
     throw 'Core components do not match the product public-source pin; existing output preserved.'

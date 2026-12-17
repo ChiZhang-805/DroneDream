@@ -97,7 +97,7 @@ Go to the building where the computer science labs are and collect the package.
 
 ## 5. 当前已验证范围
 
-2026-10-22 起点策略源码检查：`Agent-Core/DroneDream-Agent-Core` 已改为从地图运行起飞绑定选择唯一默认节点，解析提示词区分出发地点和取件地点，未解析的明确起点不再被默认值覆盖。起点策略、意图回归和 PX4 轨迹回归合计 61 项通过，结果见 `TestRuns/start-entity-policy-20261022-tests.xml`。这不是模型实测或安装版验收；执行层 `route_to_px4_track` 和 Gazebo 初始化仍要求地图原运行起飞绑定，非默认建筑起飞的执行适配和物理验收尚未完成，不能宣称任意明确起点已经可执行。
+2026-10-22 起点策略源码检查：`core/` 已改为从地图运行起飞绑定选择唯一默认节点，解析提示词区分出发地点和取件地点，未解析的明确起点不再被默认值覆盖。起点策略、意图回归和 PX4 轨迹回归合计 61 项通过，结果见 `TestRuns/start-entity-policy-20261022-tests.xml`。这不是模型实测或安装版验收；执行层 `route_to_px4_track` 和 Gazebo 初始化仍要求地图原运行起飞绑定，非默认建筑起飞的执行适配和物理验收尚未完成，不能宣称任意明确起点已经可执行。
 
 截至 2026-10-14，可以声明的安装版与物理仿真范围为：
 
@@ -123,7 +123,7 @@ Go to the building where the computer science labs are and collect the package.
 
 这五条资格证明的是各自正式地图包、X500 Depth 精确包和对应代表性路线的物理可执行性，不等于 411 个建筑交接点、任意自然语言任务或全部动态障碍条件均已逐点飞行验证。
 
-2026-11-04 六机型×六地图复核使用真实 PX4 SITL、Gazebo Harmonic、实际机型 SDF、当前地图碰撞、遥测、返航和落地门槛。X500 Depth、X500 Front LiDAR、X500 Gimbal、Standard VTOL 均为 6/6；Quadtailsitter 在 Kumpula、Kalasatama、Vuosaari 为 3/6；Tiltrotor 的多旋翼地图模式在 Kumpula、Vuosaari 为 2/6，合计 29/36 个精确配对。新增两款机型均实际挂载前向彩色与深度传感器，Gazebo 已观察到图像、深度与点云主题。Tiltrotor 地图模式使用真实 Tiltrotor 机体、竖直旋翼和 Standard VTOL 4004 多旋翼分配器；固定翼转换未验收，不得由本次结果继承。Tiltrotor–Kalasatama 因估计器姿态翻转失败，其余未开放组合仍保持不可选。最终 29 个组合均以当前六张地图源码重新打包并生成资格收据，机器可读索引在 `Agent-Core/app/desktop/src-tauri/resources/default-assets/index.json`，本轮实飞证据在 `TestRuns/compatibility/acceptance`。
+2026-11-04 六机型×六地图复核使用真实 PX4 SITL、Gazebo Harmonic、实际机型 SDF、当前地图碰撞、遥测、返航和落地门槛。X500 Depth、X500 Front LiDAR、X500 Gimbal、Standard VTOL 均为 6/6；Quadtailsitter 在 Kumpula、Kalasatama、Vuosaari 为 3/6；Tiltrotor 的多旋翼地图模式在 Kumpula、Vuosaari 为 2/6，合计 29/36 个精确配对。新增两款机型均实际挂载前向彩色与深度传感器，Gazebo 已观察到图像、深度与点云主题。Tiltrotor 地图模式使用真实 Tiltrotor 机体、竖直旋翼和 Standard VTOL 4004 多旋翼分配器；固定翼转换未验收，不得由本次结果继承。Tiltrotor–Kalasatama 因估计器姿态翻转失败，其余未开放组合仍保持不可选。最终 29 个组合均以当前六张地图源码重新打包并生成资格收据，机器可读索引在 `core/app/desktop/src-tauri/resources/default-assets/index.json`，本轮实飞证据在 `TestRuns/compatibility/acceptance`。
 
 本轮物理运行均明确记录 `natural_language_acceptance: false`。另用自然、略含糊的 `Go have a look near the Chemicum handoff and come back.` 调用真实规划链；插件隔离器和精确资产已进入运行，但 DroneDream 专用 DeepSeek 账户返回 HTTP 402，因此自然语言验收为阻塞而不是通过。不得用单元测试、确定性路线或其他项目的 Key 补写成功结论。
 

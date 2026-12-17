@@ -26,7 +26,7 @@ production signing run.
 | --- | --- |
 | Project | DroneDream |
 | Main repository | https://github.com/ChiZhang-805/DroneDream |
-| Core repository | https://github.com/ChiZhang-805/DroneDream-Agent-Core |
+| Core repository | https://github.com/ChiZhang-805/DroneDream/tree/main/core |
 | Website | https://getdronedream.com/ |
 | Downloads | https://github.com/ChiZhang-805/DroneDream/releases |
 | Maintainer | Chi Zhang, GitHub `ChiZhang-805` |
@@ -79,7 +79,7 @@ Prepared text; confirm project/contact details and complete the conditions above
 > AGENT. Its source covers desktop workflows, PX4/Gazebo simulation integration,
 > and an agent architecture combining cloud-language-model planning, local
 > low-latency models, and a Harness enforcing structured contracts and safety
-> boundaries. Core source: https://github.com/ChiZhang-805/DroneDream-Agent-Core.
+> boundaries. Core source: https://github.com/ChiZhang-805/DroneDream/tree/main/core.
 > Production user data and credentials are private and are not distributed with
 > the source. Autonomous-flight work is evaluated in simulation; the project does
 > not claim real-aircraft flight certification.

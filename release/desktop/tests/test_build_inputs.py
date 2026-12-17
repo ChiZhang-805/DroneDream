@@ -4,6 +4,7 @@ import copy
 import hashlib
 import importlib.util
 import stat
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -26,7 +27,7 @@ def inputs() -> tuple[dict, dict]:
     reference = module.read_object(ROOT / "shared/contracts/core-source.json")
     value = module.read_object(ROOT / "release/desktop/config/updates/core-inputs.json")
     value["model_bundle"] = {
-        "url": "https://github.com/ChiZhang-805/DroneDream-Agent-Core/releases/download/"
+        "url": "https://github.com/ChiZhang-805/DroneDream/releases/download/"
         "test-v1/models.zip",
         "sha256": "a" * 64,
         "bytes": 100,
@@ -47,7 +48,9 @@ def test_missing_current_model_never_falls_back() -> None:
     with pytest.raises(ValueError, match="CURRENT_MODEL_BUNDLE_NOT_QUALIFIED"):
         module.resolve_inputs(reference, value, require_model=True)
     resolved = module.resolve_inputs(reference, value)
-    assert resolved["commit"] == reference["commit"]
+    assert resolved["commit"] == subprocess.check_output(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True,
+    ).strip()
 
 
 # 功能：
@@ -88,6 +91,8 @@ def test_input_pins_reject_ambiguous_download(field: str, invalid) -> None:
     "field,invalid",
     [
         ("commit", "main"),
+        ("path", "../core"),
+        ("repository", "ChiZhang-805/DroneDream-Agent-Core"),
         ("commit", "a\nmalicious=value"),
         ("repository", "ChiZhang-805/DroneDream-Flight-Agent-Core"),
     ],
@@ -211,7 +216,11 @@ def test_workflow_builds_core_before_product_and_stage_checks_receipt() -> None:
     assert workflow.index("stage-core.ps1") < workflow.index(
         "Build DroneDream application or unsigned test installer"
     )
-    assert "ref: ${{ needs.native-core.outputs.commit }}" in workflow
+    assert "NATIVE_COMMIT: ${{ needs.native-core.outputs.commit }}" in workflow
+    assert "$env:NATIVE_COMMIT -cne $env:GITHUB_SHA" in workflow
+    assert 'test "$SOURCE_COMMIT" = "$GITHUB_SHA"' in workflow
+    assert "artifacts/agent-core-source" not in workflow
+    assert "core/scripts/build-windows.ps1" in workflow
     stage = (ROOT / "apps/desktop/scripts/stage-core.ps1").read_text(encoding="utf-8")
     assert stage.index("build_receipt.py") < stage.index("Remove-Item -LiteralPath $target")
     assert "$boundReceipt.files.PSObject.Properties" in stage

@@ -61,14 +61,12 @@ jobs:
             --inputs release/desktop/config/updates/core-inputs.json \
             --github-output "$GITHUB_OUTPUT"
 
-      - name: Check out exact public Core source
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          repository: ${{ steps.core-inputs.outputs.repository }}
-          ref: ${{ steps.core-inputs.outputs.commit }}
-          path: artifacts/agent-core-source
-          submodules: recursive
-          persist-credentials: false
+      - name: Verify product and Core have one source revision
+        env:
+          SOURCE_COMMIT: ${{ steps.core-inputs.outputs.commit }}
+        run: |
+          test "$SOURCE_COMMIT" = "$GITHUB_SHA"
+          python3 core/scripts/release/verify_runtime.py
 
       - name: Check out exact PX4 magnetic-table source
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -97,40 +95,35 @@ jobs:
       - name: Build and test current native sensor components
         run: |
           set -euo pipefail
-          python3 -m venv artifacts/agent-core-source/.venv
-          artifacts/agent-core-source/.venv/bin/python -m pip install setuptools wheel -e ./artifacts/agent-core-source
-          # Pinned Core revisions may predate the functional script layout.
-          scripts=artifacts/agent-core-source/scripts
-          native="$scripts"
-          sensors="$scripts"
-          if [[ -d "$scripts/native" ]]; then
-            native="$scripts/native"
-            sensors="$scripts/sensors"
-          fi
-          artifacts/agent-core-source/.venv/bin/python \
+          python3 -m venv core/.venv
+          core/.venv/bin/python -m pip install setuptools wheel -e ./core
+          scripts=core/scripts
+          native="$scripts/native"
+          sensors="$scripts/sensors"
+          core/.venv/bin/python \
             "$native/build_sensors.py" \
             --px4-root "$GITHUB_WORKSPACE/artifacts/px4-source" \
             --output "$GITHUB_WORKSPACE/artifacts/native-build"
-          artifacts/agent-core-source/.venv/bin/python \
+          core/.venv/bin/python \
             "$native/stage_sensors.py" \
             --source "$GITHUB_WORKSPACE/artifacts/native-build" \
             --output "$GITHUB_WORKSPACE/artifacts/native-runtime/native-sensors"
-          artifacts/agent-core-source/.venv/bin/python \
+          core/.venv/bin/python \
             "$native/build_payload.py" \
             --output "$GITHUB_WORKSPACE/artifacts/payload-build"
-          artifacts/agent-core-source/.venv/bin/python \
+          core/.venv/bin/python \
             "$native/build_payload.py" \
             --stage-from "$GITHUB_WORKSPACE/artifacts/payload-build" \
             --output "$GITHUB_WORKSPACE/artifacts/native-runtime/payload-placement"
-          cmake -S artifacts/agent-core-source/native/camera_clock -B artifacts/camera-clock-build -DCMAKE_BUILD_TYPE=Release
+          cmake -S core/native/camera_clock -B artifacts/camera-clock-build -DCMAKE_BUILD_TYPE=Release
           cmake --build artifacts/camera-clock-build -j 2
-          artifacts/agent-core-source/.venv/bin/python \
+          core/.venv/bin/python \
             "$sensors/record_clock.py" --build artifacts/camera-clock-build
-          artifacts/agent-core-source/.venv/bin/python \
+          core/.venv/bin/python \
             "$native/stage_clock.py" \
             --source artifacts/camera-clock-build --output artifacts/native-runtime/camera-clock
-          SOURCE_DATE_EPOCH=946684800 artifacts/agent-core-source/.venv/bin/python -m pip wheel \
-            --no-deps --no-build-isolation --wheel-dir artifacts/native-runtime/wheels ./artifacts/agent-core-source
+          SOURCE_DATE_EPOCH=946684800 core/.venv/bin/python -m pip wheel \
+            --no-deps --no-build-isolation --wheel-dir artifacts/native-runtime/wheels ./core
 
       - name: Upload source-bound native Runtime
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -360,14 +353,13 @@ jobs:
           python -m pip install "Pillow==12.2.0"
           python tools/build-brand.py --edition "${{ steps.release.outputs.edition_id }}"
 
-      - name: Check out source-bound Core for Windows
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          repository: ${{ needs.native-core.outputs.repository }}
-          ref: ${{ needs.native-core.outputs.commit }}
-          path: artifacts/agent-core-source
-          submodules: recursive
-          persist-credentials: false
+      - name: Confirm the source of the native components
+        shell: pwsh
+        env:
+          NATIVE_COMMIT: ${{ needs.native-core.outputs.commit }}
+        run: |
+          if ($env:NATIVE_COMMIT -cne $env:GITHUB_SHA) { throw 'Core source mismatch' }
+          python core/scripts/release/verify_runtime.py
 
       - name: Download this run's native components
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -390,7 +382,7 @@ jobs:
       - name: Build complete Core components from source
         shell: pwsh
         run: |
-          python -m venv artifacts/agent-core-source/.venv
+          python -m venv core/.venv
           if ($LASTEXITCODE -ne 0) { throw 'Core Python environment creation failed' }
           $policy = @{}
           if (Test-Path artifacts/model-input/package/manifest.json) {
@@ -400,7 +392,7 @@ jobs:
           }
           $wheels = @(Get-ChildItem artifacts/native-runtime/wheels -Filter '*.whl' -File)
           if ($wheels.Count -ne 1) { throw 'Expected one source-built Linux Core wheel from this run' }
-          ./artifacts/agent-core-source/scripts/build-windows.ps1 `
+          ./core/scripts/build-windows.ps1 `
             -StageOnly @policy `
             -RuntimeCoreWheel $wheels[0].FullName `
             -NativeSensorRuntime (Join-Path $env:GITHUB_WORKSPACE 'artifacts/native-runtime/native-sensors') `
@@ -420,7 +412,7 @@ jobs:
           Remove-Item Env:RUSTFLAGS,Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
           ./apps/desktop/scripts/build-installers.ps1 `
             -Edition all -AllowUnsignedUpdater -StorageRoot $storage `
-            -AgentCoreRepository (Join-Path $env:GITHUB_WORKSPACE 'artifacts/agent-core-source')
+            -AgentCoreRepository (Join-Path $env:GITHUB_WORKSPACE 'core')
           # The release builder tidies generated inputs between editions. Restore
           # the icons for the installed-window smoke test below.
           python tools/build-brand.py --edition "${{ steps.release.outputs.edition_id }}"
@@ -439,7 +431,7 @@ jobs:
         shell: pwsh
         run: |
           ./apps/desktop/scripts/stage-core.ps1 `
-            -AgentCoreRepository (Join-Path $env:GITHUB_WORKSPACE 'artifacts/agent-core-source')
+            -AgentCoreRepository (Join-Path $env:GITHUB_WORKSPACE 'core')
 
       - name: Install backend test dependencies
         # Pull requests are already gated by the repository quality workflow.

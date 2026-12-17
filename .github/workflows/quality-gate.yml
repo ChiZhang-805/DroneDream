@@ -18,6 +18,89 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  core-python:
+    name: Flight engine / Python 3.11
+    defaults:
+      run:
+        working-directory: core
+    # AGENT is a Windows desktop product and these contracts intentionally
+    # exercise DPAPI, Windows paths, and the WSL bridge. Running them on Linux
+    # reports platform-unavailable failures instead of testing the product.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: core/pyproject.toml
+      - name: Install
+        # The complete test suite exercises ONNX and offline training contracts;
+        # installing dev alone left 62 modules unable to collect on clean runners.
+        run: python -m pip install -e ".[dev,map-preparation,local-policy,local-policy-training,local-policy-refinement,local-vision-training]"
+      - name: Lint
+        run: ruff check .
+      - name: Contract schemas
+        run: python scripts/release/export_schemas.py --check
+      - name: Shared Runtime Base source contract
+        run: python scripts/release/verify_runtime.py
+      - name: Unit and contract tests
+        run: python -m pytest
+
+  core-desktop:
+    name: Core desktop / Windows
+    defaults:
+      run:
+        working-directory: core
+    runs-on: windows-2025
+    env:
+      DRONEDREAM_OAUTH_CLIENT_ID_AGENT: ${{ vars.DRONEDREAM_OAUTH_CLIENT_ID_AGENT || vars.DRONEDREAM_OAUTH_CLIENT_ID_AUTONOMY }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            core/app/frontend/package-lock.json
+            core/app/desktop/package-lock.json
+      - name: Verify registered public OAuth client
+        shell: pwsh
+        run: |
+          if ($env:DRONEDREAM_OAUTH_CLIENT_ID_AGENT -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$') {
+            throw 'DRONEDREAM_OAUTH_CLIENT_ID_AGENT is missing or malformed.'
+          }
+      - name: Verify shared Runtime Base source
+        run: python scripts/release/verify_runtime.py
+      - name: Install frontend dependencies
+        run: |
+          npm ci --prefix app/frontend
+          npm ci --prefix app/desktop
+      - name: Frontend tests and production build
+        run: |
+          npm --prefix app/frontend test -- --run
+          npm --prefix app/frontend run build
+      - name: Rust shared Runtime Base checks
+        shell: pwsh
+        run: |
+          # Unit tests exercise the Rust integration without packaging resources. The
+          # product repository owns formal installers; this is not a packaging check.
+          New-Item -ItemType Directory -Force -Path app/desktop/src-tauri/resources/runtime | Out-Null
+          New-Item -ItemType Directory -Force -Path app/desktop/src-tauri/resources/official-plugins | Out-Null
+          $env:TAURI_CONFIG = '{"bundle":{"externalBin":[]}}'
+          cargo test --manifest-path app/desktop/src-tauri/Cargo.toml --lib
+
   backend:
     name: Backend / Python 3.11
     runs-on: ubuntu-24.04
@@ -429,6 +512,8 @@ jobs:
       - runtime-contract
       - desktop-rust
       - deployment-images
+      - core-python
+      - core-desktop
     permissions:
       actions: write
       contents: read
@@ -449,6 +534,8 @@ jobs:
       - runtime-contract
       - desktop-rust
       - deployment-images
+      - core-python
+      - core-desktop
       - deploy-website
     runs-on: ubuntu-24.04
     permissions:

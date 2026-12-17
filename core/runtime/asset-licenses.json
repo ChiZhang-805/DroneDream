@@ -1,0 +1,20 @@
+{
+  "schema_version": "dronedream.first-party-asset-license-grant.v1",
+  "copyright_holder": "Chi Zhang",
+  "effective_date": "2026-09-16",
+  "license_expression": "MIT",
+  "license_file": "LICENSE",
+  "scope": "First-party asset content and qualification fixtures only; no third-party code, weights, trademarks, or private user data are relicensed.",
+  "assets": [
+    {
+      "asset_id": "dronedream.school-map.v1",
+      "path": "app/desktop/src-tauri/resources/default-assets/school-map.ddpkg",
+      "sha256": "aa49f873bf6cc69f9e3a9681c357d4b0aecf55b504777971aaff6f49862b33da"
+    },
+    {
+      "asset_id": "dronedream.my-drone.v1",
+      "path": "app/desktop/src-tauri/resources/default-assets/my-drone.ddpkg",
+      "sha256": "165f728e3f955ec72ad71eda2d75d8e1214624f82f8459bfa20c03a64d706324"
+    }
+  ]
+}

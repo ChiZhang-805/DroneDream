@@ -27,7 +27,9 @@ Parameter Tuning turns an objective and bounded PX4 parameter space into an evid
 | Feature | Entry points |
 | --- | --- |
 | Workbench | [React entry](apps/web/src/main.tsx) → [routes](apps/web/src/router.tsx) → [pages and feature modules](apps/web/README.md) |
-| Mission | [Task page](apps/web/src/pages/AutonomyPlatform.tsx) → [plan and confirm](apps/web/src/features/autonomy/corePlanning.ts) → [Core client](apps/web/src/features/autonomy/agentCore.ts) → [Tauri bridge](apps/desktop/src/src/agent_core.rs). The [architecture guide](docs/product/architecture.md#核心代码阅读入口) follows the request into the separate Agent Core repository. |
+| Mission | [Task page](apps/web/src/pages/AutonomyPlatform.tsx) → [plan and confirm](apps/web/src/features/autonomy/corePlanning.ts) → [Core client](apps/web/src/features/autonomy/agentCore.ts) → [Tauri bridge](apps/desktop/src/src/agent_core.rs). Follow the request into [Core](core/README.md) and the [mission service](core/src/dronedream_agent_app/mission_service.py). |
+| Autonomous flight | [Planning](core/src/dronedream_agent_core/orchestrator.py) → [execution](core/src/dronedream_agent_core/execution.py) → [PX4 checkpoints](core/scripts/checkpoints.py) · [perception](core/scripts/perception.py) · [ROS 2](core/ros_ws/) |
+| Models | [Training](core/training/) · [native sensors](core/native/) · [model contracts](core/schemas/) · [tests](core/tests/) |
 | Tuning | [Experiment page](apps/web/src/pages/NewJob.tsx) → [experiment options](apps/web/src/features/experiment/) → [API](server/api/app/main.py) → [jobs](server/api/app/routers/jobs.py) → [worker](server/worker/drone_dream_worker/main.py) |
 | Assets | [Aircraft](tools/aircraft/) · [city maps](tools/maps/) · [photo reconstruction](tools/photos/) · [Haining campus](tools/haining/) · [simulation tools](tools/simulators/) |
 | Desktop | [Executable](apps/desktop/src/src/main.rs) → [command registration](apps/desktop/src/src/lib.rs) · [Runtime manager](apps/desktop/src/src/runtime_installer.rs) · [Runtime image](runtime/installer/README.md) · [edition profiles](release/desktop/config/editions/) · [names, colors and icons](shared/brand/README.md) |

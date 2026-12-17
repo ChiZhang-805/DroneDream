@@ -1,0 +1,1310 @@
+{
+  "default_qualification_id": "asset-qualification-2745a53f0dee2d683cd57b27",
+  "qualified_pair": {
+    "packages": [
+      {
+        "asset_id": "dronedream.school-map.v1",
+        "content_sha256": "7ac74f5358f919649d6597c9eee25fde2e86381367266f066072adcaf9543d58",
+        "file": "school-map.ddpkg",
+        "kind": "map",
+        "sha256": "aa49f873bf6cc69f9e3a9681c357d4b0aecf55b504777971aaff6f49862b33da",
+        "source_content_sha256": "44f55c8e71bf1a908f51b996059052fddade1cffc3143c9b48daa42c3b10f26f"
+      },
+      {
+        "asset_id": "dronedream.my-drone.v1",
+        "content_sha256": "587b048830da552a2e9abb8fd44995786831c0b0f62f03589921f6bd7f9b660b",
+        "file": "my-drone.ddpkg",
+        "kind": "vehicle",
+        "sha256": "165f728e3f955ec72ad71eda2d75d8e1214624f82f8459bfa20c03a64d706324",
+        "source_content_sha256": "7100d3e9536e5d46946b6f097da9a3ab5f5bb645edd8a18be300994649bce26b"
+      }
+    ],
+    "qualification_id": "asset-qualification-2745a53f0dee2d683cd57b27",
+    "receipt_sha256": "3af2bd21544ef387d2467da5c3700cf2e8fea231a74e252670d01e9e9e2f1f4d",
+    "resource_id": "dronedream-school-map",
+    "schema_version": "dronedream.bundled-qualified-pair.v1",
+    "vehicle_resource_id": "px4-x500-depth"
+  },
+  "qualified_pairs": [
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.kalasatama-waterfront-map.v1",
+          "content_sha256": "2dca2ecf694d04d542a6797d941ed3cf4da7518f30a8b5aaf6cb35aa5ba17896",
+          "file": "kalasatama-waterfront-quadtailsitter.ddpkg",
+          "kind": "map",
+          "sha256": "b42f596d9ba573de33ac99a5b3b459d76c90cead29e2a20cc3e0d8691c133e94",
+          "source_content_sha256": "af736f9c288e413580340037f256b3fe4dd693360590d75048bc3a8e98b7ba99"
+        },
+        {
+          "asset_id": "quadtailsitter",
+          "content_sha256": "9b34f84193ac4a1745173cdee35b67a20279ed2755fba3357e095cca9597a5f4",
+          "file": "quadtailsitter-kalasatama-waterfront.ddpkg",
+          "kind": "vehicle",
+          "sha256": "ceaa0af5df51ccb00eb17f7da867ed40a966908f8fb76f8b9f95cf6581221f39",
+          "source_content_sha256": "f1fa847b8295b25adb326140fab042f35650e67f6349fd80163a12d84accffcf"
+        }
+      ],
+      "qualification_id": "asset-qualification-195a031665429a9299887464",
+      "receipt_sha256": "c635dd980e3a7dd1016f27c8ad2cc660ba1ec0ff25b9620f592a8e2a7995f0ed",
+      "resource_id": "dronedream-kalasatama-waterfront-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-quadtailsitter"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.school-map.v1",
+          "content_sha256": "833fbeda5a7c2a76399ba7f7574281412c2ec6cf360b80d83b3e5c7c2ae205d7",
+          "file": "kumpula-campus-quadtailsitter.ddpkg",
+          "kind": "map",
+          "sha256": "ad32080c5c80ef4678422b564f080cb0f0fd36c17a733441446de3b2c93fb455",
+          "source_content_sha256": "1ea853b33875bd042ddbdbb1bb7c38737a37b2759e2d9227d31415456d16d32b"
+        },
+        {
+          "asset_id": "quadtailsitter",
+          "content_sha256": "17cec2f32e24bb54874a3d49225f7bfd6e521e1359b16c200869059baf4b3c41",
+          "file": "quadtailsitter-kumpula-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "c3b4897190cb6d32a7cf99424e729b8c1075bd96d46763b4d361495a672b938a",
+          "source_content_sha256": "f1fa847b8295b25adb326140fab042f35650e67f6349fd80163a12d84accffcf"
+        }
+      ],
+      "qualification_id": "asset-qualification-3f95369ca6bb5bcad30bfa0b",
+      "receipt_sha256": "50a250875b99ab34e17f36a58abd0d7ed78eca8a8fd07e34891a6aff02244885",
+      "resource_id": "dronedream-school-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-quadtailsitter"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.vuosaari-harbour-map.v1",
+          "content_sha256": "fe9793c977aea4acebfeabec1e31f1d2f55ab64f7ab023a634bf31655ea3fe60",
+          "file": "vuosaari-harbour-quadtailsitter.ddpkg",
+          "kind": "map",
+          "sha256": "0d7771bfda3f56d2aa6a9422f62fe49b4986a3abbf2f29e5ffcb51ffb0f14362",
+          "source_content_sha256": "a7cb0b4269af925b9de647a7a492fe94b7365b41cee4310aef764d8d3b8fade6"
+        },
+        {
+          "asset_id": "quadtailsitter",
+          "content_sha256": "6b4e732d2b13344b6ee8fb325b5c7e58187140529e41fd0ab7d9b3d3be764e2b",
+          "file": "quadtailsitter-vuosaari-harbour.ddpkg",
+          "kind": "vehicle",
+          "sha256": "7d4e7d58a1031304ce3f44b50e7c7a71277496e92b34b10aae51184777da80ca",
+          "source_content_sha256": "f1fa847b8295b25adb326140fab042f35650e67f6349fd80163a12d84accffcf"
+        }
+      ],
+      "qualification_id": "asset-qualification-b4abf36a1a936d3925060d21",
+      "receipt_sha256": "2a07dc5c7d907d5bf5c5323d27f8c8f94551e16b75a5443a48fd48ff86679c8b",
+      "resource_id": "dronedream-vuosaari-harbour-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-quadtailsitter"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.kalasatama-waterfront-map.v1",
+          "content_sha256": "3a5c8473d7fe55244b9bdcf7a0f9b31823b3eaab6d67d8a904d4829c5e287e10",
+          "file": "kalasatama-waterfront-standard-vtol.ddpkg",
+          "kind": "map",
+          "sha256": "33609dda310ee2246a8a9a0401fce8bc66bae80c3c24ddba4de37879ea3b1901",
+          "source_content_sha256": "af736f9c288e413580340037f256b3fe4dd693360590d75048bc3a8e98b7ba99"
+        },
+        {
+          "asset_id": "standard-vtol",
+          "content_sha256": "be78fcbfc2abe44296a0624cbb4a5764fb883fe473d9663a215b55195a6a2a3a",
+          "file": "standard-vtol-kalasatama-waterfront.ddpkg",
+          "kind": "vehicle",
+          "sha256": "7d028d5e3c217bc5fa6056b44ad73aa1ff568af3ad9cc28ceb64cbc309b0e8ae",
+          "source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+        }
+      ],
+      "qualification_id": "asset-qualification-085299b0ed050236b23e6bbb",
+      "receipt_sha256": "6277c2e50ffe9a8976782fb0b64b0e3d2f7199b88f8b22c58b51594f3b92ef90",
+      "resource_id": "dronedream-kalasatama-waterfront-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-standard-vtol"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.school-map.v1",
+          "content_sha256": "ff1d3665df6d54d884bb77a0fdfc71308634e1f9873013a42d9eba2959fc0c16",
+          "file": "kumpula-campus-standard-vtol.ddpkg",
+          "kind": "map",
+          "sha256": "732a7d566db7ee1761560cedfeeaeca94deaa9b5860826158f00bdd937225a0b",
+          "source_content_sha256": "1ea853b33875bd042ddbdbb1bb7c38737a37b2759e2d9227d31415456d16d32b"
+        },
+        {
+          "asset_id": "standard-vtol",
+          "content_sha256": "48f323f32d9a4802e5e9f57bf2422dbffa0b4fb75164c70a20c603fbf6f50e2a",
+          "file": "standard-vtol-kumpula-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "082a95b48e2e5d467812690517c0b09f06fe0ff0189f81b7d17472a94f90f1fa",
+          "source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+        }
+      ],
+      "qualification_id": "asset-qualification-ba42c1b4e3b9c0ce89a6a0f2",
+      "receipt_sha256": "40b8ca57999f3d611ace5640610f0c1e157cd1374340cdad146ae119ab506d90",
+      "resource_id": "dronedream-school-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-standard-vtol"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.meilahti-hospital-map.v1",
+          "content_sha256": "42e491f6f90684df0954a4260308532266113f0cf7aab39a08340e25536a5fd7",
+          "file": "meilahti-hospital-campus-standard-vtol.ddpkg",
+          "kind": "map",
+          "sha256": "d9500d3598929fb25fcc395deedf04db1373e054ea1a92b926f329e73ed66436",
+          "source_content_sha256": "1a1cd45c10d8c953030e20ab2513321b17ef188801978e22f156dccd61d8ab49"
+        },
+        {
+          "asset_id": "standard-vtol",
+          "content_sha256": "cbc7168dd4892d31a5797e0fe832b19d582c46943cc755158b37fd97ca68a0e0",
+          "file": "standard-vtol-meilahti-hospital-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "83d53c672115cc01f269de35a8de64532db08070fc51679b8abc45e608416639",
+          "source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+        }
+      ],
+      "qualification_id": "asset-qualification-cd5edd28575e1e895f91e9aa",
+      "receipt_sha256": "d79424c4a2d739614c4a3fd1bf819870aed4243bc6d65b38915c7d42354ca8b8",
+      "resource_id": "dronedream-meilahti-hospital-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-standard-vtol"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.suomenlinna-map.v1",
+          "content_sha256": "10be3acea452f87c8184f38a8fd1552e1bffb4902f78bbf9ab93a771a2d70ebd",
+          "file": "suomenlinna-sea-fortress-standard-vtol.ddpkg",
+          "kind": "map",
+          "sha256": "36e85723e1b058009a4c56ca892e164148f047041c6e1892e158181295670880",
+          "source_content_sha256": "5a8156e811c41123d1c4f30d4a0f503569a3d819dffad0d09d22ea2f608af05e"
+        },
+        {
+          "asset_id": "standard-vtol",
+          "content_sha256": "d6fc0a034ce37d1d3a98b785d10d7d8b64d92c10623e8fd807280521a58e57da",
+          "file": "standard-vtol-suomenlinna-sea-fortress.ddpkg",
+          "kind": "vehicle",
+          "sha256": "be37f6502b09b798ae94a615b060b4a7548797bd04139ba4d37fdebf70905518",
+          "source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+        }
+      ],
+      "qualification_id": "asset-qualification-37873000c9fbe121637bb2f8",
+      "receipt_sha256": "15a0aba7719a10c768180036b8b2bdd421c725f5d1913f9d38ef95145110c651",
+      "resource_id": "dronedream-suomenlinna-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-standard-vtol"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.uutela-coastal-forest-map.v1",
+          "content_sha256": "4dd0ba3ec6bea6b7a545ef0d2be083b6f9ee1b49853975bb1156161546a7bbbf",
+          "file": "uutela-coastal-forest-standard-vtol.ddpkg",
+          "kind": "map",
+          "sha256": "dd84eba538e0715444925217c29a1d5672d2cd657dd24a8f296b0fcf23c5b5bc",
+          "source_content_sha256": "a1ee36221bbab1f340f9f85abdac14405c31482785b5b4a9b8455c2e78d0b943"
+        },
+        {
+          "asset_id": "standard-vtol",
+          "content_sha256": "840ff60288dd5c8c53efe152c0489ff170a953b47f2b068569cd493e47bf954d",
+          "file": "standard-vtol-uutela-coastal-forest.ddpkg",
+          "kind": "vehicle",
+          "sha256": "9215bc05f58b46e3e452cce08c79e721dc4334bb7cb18dc429415c31d64b0dbe",
+          "source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+        }
+      ],
+      "qualification_id": "asset-qualification-22ca549661d8701920acb3c2",
+      "receipt_sha256": "78b7a58bb6ebcc3ab4f2e6ffbf57ca80df440af1d922ed5986d0352da7bbb56f",
+      "resource_id": "dronedream-uutela-coastal-forest-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-standard-vtol"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.vuosaari-harbour-map.v1",
+          "content_sha256": "3f95f69d11b3f6d5eaa1fdccede989dd2f0007c3046f4452f3e97eac3cc78a0f",
+          "file": "vuosaari-harbour-standard-vtol.ddpkg",
+          "kind": "map",
+          "sha256": "69509cac117f93304cf708a5a9ea7a82d22c7e382bec09b62953abb973b50682",
+          "source_content_sha256": "a7cb0b4269af925b9de647a7a492fe94b7365b41cee4310aef764d8d3b8fade6"
+        },
+        {
+          "asset_id": "standard-vtol",
+          "content_sha256": "5e140241cfacfc8fa9dc621ec39674f89c618973fd313ba71aeef184690d1a28",
+          "file": "standard-vtol-vuosaari-harbour.ddpkg",
+          "kind": "vehicle",
+          "sha256": "4b34a73b4bdaf24670e9000eeb03f8efef07a45881d15e884e95b8e69668e0fb",
+          "source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+        }
+      ],
+      "qualification_id": "asset-qualification-b1939982697bf768ddd2df3b",
+      "receipt_sha256": "1e0ec4466e6b7b4f1e5d5ff5a13f1f031ee77711515ce31cc82bf8e3ac4ef137",
+      "resource_id": "dronedream-vuosaari-harbour-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-standard-vtol"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.school-map.v1",
+          "content_sha256": "2e45f97bd06e6fa54798b4b0535a00cc38082580c272eb44c1461a1632d59dca",
+          "file": "kumpula-campus-tiltrotor.ddpkg",
+          "kind": "map",
+          "sha256": "f6dc3746dd2e974ccdd65417880a259d0afe51d9d1219071516c61eb97155492",
+          "source_content_sha256": "1ea853b33875bd042ddbdbb1bb7c38737a37b2759e2d9227d31415456d16d32b"
+        },
+        {
+          "asset_id": "tiltrotor",
+          "content_sha256": "ae4b33069dacc0c5105109db8b977abfa96e722f385ee7828109a6ffb76264a4",
+          "file": "tiltrotor-kumpula-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "f8a5c947029dc40124e31f4638e97f6695c9cfba1274714452fbd9c25f7b3255",
+          "source_content_sha256": "ff9aed8dd9a99570917700b8ffa4231d84b13d8ba9c6e7b27a7bcfe540e7c77b"
+        }
+      ],
+      "qualification_id": "asset-qualification-7aec603e3563a349f60cab9f",
+      "receipt_sha256": "b1efd76216d2ad29fd31c958064c29edcdaf3f3d838a4953a11ad6a99a2252fd",
+      "resource_id": "dronedream-school-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-tiltrotor"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.vuosaari-harbour-map.v1",
+          "content_sha256": "cdb0d1de6a6ee886b9bf0dc242ebc87023b7c3c8cf28ce80cec34885e14354bd",
+          "file": "vuosaari-harbour-tiltrotor.ddpkg",
+          "kind": "map",
+          "sha256": "0a6e65ff7f827eede4163be9ccc36d9c7b7fc95546505163b102d433b036f370",
+          "source_content_sha256": "a7cb0b4269af925b9de647a7a492fe94b7365b41cee4310aef764d8d3b8fade6"
+        },
+        {
+          "asset_id": "tiltrotor",
+          "content_sha256": "23ef11291845be981aa1bc5b13d83b2730bf5ab6d2df22e6fce670a509060fc1",
+          "file": "tiltrotor-vuosaari-harbour.ddpkg",
+          "kind": "vehicle",
+          "sha256": "b4757c90179910e69936f9e4935277e09dd2d15a00e9c7c642013c22142eaf8e",
+          "source_content_sha256": "ff9aed8dd9a99570917700b8ffa4231d84b13d8ba9c6e7b27a7bcfe540e7c77b"
+        }
+      ],
+      "qualification_id": "asset-qualification-cc5552f50f349fa0ce46d460",
+      "receipt_sha256": "fcb58af0152768945031273d41e3e36f01c379aec65027d5abee722ea529766f",
+      "resource_id": "dronedream-vuosaari-harbour-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-tiltrotor"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.kalasatama-waterfront-map.v1",
+          "content_sha256": "35a3c78bc9f96ae91f2a7a8f59d9bde2c2ef9682659bcb6677b2a9c1b33d458f",
+          "file": "kalasatama-waterfront-x500-depth.ddpkg",
+          "kind": "map",
+          "sha256": "e112ccbb505be70da9f5b5a0995aececa40810dcca0236d6275d781f5f701ec6",
+          "source_content_sha256": "af736f9c288e413580340037f256b3fe4dd693360590d75048bc3a8e98b7ba99"
+        },
+        {
+          "asset_id": "dronedream.my-drone.v1",
+          "content_sha256": "b717700c6e685bb76c3a4f39acb5cc0226024779a2c42bad45019e2eeb1505ad",
+          "file": "x500-depth-kalasatama-waterfront.ddpkg",
+          "kind": "vehicle",
+          "sha256": "709bfdf84e68c6b5403cb3a60ecfc8a881638415eed966e8de05ddca99114c03",
+          "source_content_sha256": "b6241ee2e52649e74f7d225ea9d77c4f89b7396c80e12fab263f6207c9f59c99"
+        }
+      ],
+      "qualification_id": "asset-qualification-e6d37830d9a774127d5311b1",
+      "receipt_sha256": "466520939b05ac1dc7723a361a2765d289671b9420c87e4772980c0eb9d82701",
+      "resource_id": "dronedream-kalasatama-waterfront-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-depth"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.school-map.v1",
+          "content_sha256": "7ac74f5358f919649d6597c9eee25fde2e86381367266f066072adcaf9543d58",
+          "file": "school-map.ddpkg",
+          "kind": "map",
+          "sha256": "aa49f873bf6cc69f9e3a9681c357d4b0aecf55b504777971aaff6f49862b33da",
+          "source_content_sha256": "44f55c8e71bf1a908f51b996059052fddade1cffc3143c9b48daa42c3b10f26f"
+        },
+        {
+          "asset_id": "dronedream.my-drone.v1",
+          "content_sha256": "587b048830da552a2e9abb8fd44995786831c0b0f62f03589921f6bd7f9b660b",
+          "file": "my-drone.ddpkg",
+          "kind": "vehicle",
+          "sha256": "165f728e3f955ec72ad71eda2d75d8e1214624f82f8459bfa20c03a64d706324",
+          "source_content_sha256": "7100d3e9536e5d46946b6f097da9a3ab5f5bb645edd8a18be300994649bce26b"
+        }
+      ],
+      "qualification_id": "asset-qualification-2745a53f0dee2d683cd57b27",
+      "receipt_sha256": "3af2bd21544ef387d2467da5c3700cf2e8fea231a74e252670d01e9e9e2f1f4d",
+      "resource_id": "dronedream-school-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-depth"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.meilahti-hospital-map.v1",
+          "content_sha256": "900625dc619d342fffa5e59406db45986a5a381d34b0b5afac72612742bdde42",
+          "file": "meilahti-hospital-campus-x500-depth.ddpkg",
+          "kind": "map",
+          "sha256": "d2aa3ac59ff509ee71b4c2a62db95e8b96235677b54acee29ba95fdf24fc4ffc",
+          "source_content_sha256": "1a1cd45c10d8c953030e20ab2513321b17ef188801978e22f156dccd61d8ab49"
+        },
+        {
+          "asset_id": "dronedream.my-drone.v1",
+          "content_sha256": "259fbddbd4418e40784022b40271dcc7e59e3f4d1aa0cbb939b6b025e723ec1b",
+          "file": "x500-depth-meilahti-hospital-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "097b42c5db8ca6782ea04210611b19e2e247f842b008f1243c2f316d2edcb21c",
+          "source_content_sha256": "b6241ee2e52649e74f7d225ea9d77c4f89b7396c80e12fab263f6207c9f59c99"
+        }
+      ],
+      "qualification_id": "asset-qualification-d54f51ed66ef3002184e7be3",
+      "receipt_sha256": "721078709638a760f75fe6a9e42302cb228196a5ba7813aaf3838d2071eee9bf",
+      "resource_id": "dronedream-meilahti-hospital-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-depth"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.suomenlinna-map.v1",
+          "content_sha256": "c09aa3e41f7f92f34912e72c80dff8be0df9f58a33af0f6431330d7957cb8e77",
+          "file": "suomenlinna-sea-fortress-x500-depth.ddpkg",
+          "kind": "map",
+          "sha256": "4e4d7f93b13b75de793b659535b8d384e60b2826c0096aca78b2e4925cf8febb",
+          "source_content_sha256": "5a8156e811c41123d1c4f30d4a0f503569a3d819dffad0d09d22ea2f608af05e"
+        },
+        {
+          "asset_id": "dronedream.my-drone.v1",
+          "content_sha256": "faf96d353a3ce290521b2ce3888f4bba15b1ffb2d5c72ae62826284168b04a57",
+          "file": "x500-depth-suomenlinna-sea-fortress.ddpkg",
+          "kind": "vehicle",
+          "sha256": "8b46e9deea6c6beeffb4e43bbad464b20ee30adc53e5fe4b8458d13aa6d49a34",
+          "source_content_sha256": "b6241ee2e52649e74f7d225ea9d77c4f89b7396c80e12fab263f6207c9f59c99"
+        }
+      ],
+      "qualification_id": "asset-qualification-993adde240e4cb8700f05f18",
+      "receipt_sha256": "d769f1c44797a4c3cf6b9d1bc39b0df8c1ef55dc3c0145b6ffc3fa9f0041907d",
+      "resource_id": "dronedream-suomenlinna-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-depth"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.uutela-coastal-forest-map.v1",
+          "content_sha256": "30289a5472fd77eef30e1a4e3c8f57ee58f87a6c941d2789af0296d02656a1ac",
+          "file": "uutela-coastal-forest-x500-depth.ddpkg",
+          "kind": "map",
+          "sha256": "5852ce7d960076c9d75966aa0e78683469f604496da6c6d6f50f26adad25a2be",
+          "source_content_sha256": "a1ee36221bbab1f340f9f85abdac14405c31482785b5b4a9b8455c2e78d0b943"
+        },
+        {
+          "asset_id": "dronedream.my-drone.v1",
+          "content_sha256": "81dfbf8fbe103adec5d36db915042c9c3f367f05a93d33c21b17dd3d69f9619a",
+          "file": "x500-depth-uutela-coastal-forest.ddpkg",
+          "kind": "vehicle",
+          "sha256": "8fd5684d48afeb0b82de4eced3bd13ee99ec8603a354b97dde283f061b4ee756",
+          "source_content_sha256": "b6241ee2e52649e74f7d225ea9d77c4f89b7396c80e12fab263f6207c9f59c99"
+        }
+      ],
+      "qualification_id": "asset-qualification-590b751d9ab0ff375daf42d0",
+      "receipt_sha256": "c2aa4a8abb45cb32094e4dc5239ccca4439405b57b6bd7dd810daff7fb101d5d",
+      "resource_id": "dronedream-uutela-coastal-forest-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-depth"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.vuosaari-harbour-map.v1",
+          "content_sha256": "7567861f849d595ed5b867960920b67b3fb1e5bc4a6ee6ae4f2216ca3425f073",
+          "file": "vuosaari-harbour-x500-depth.ddpkg",
+          "kind": "map",
+          "sha256": "4a15eb6dbc98364180477dacfdda57427369e86201c0e43247bc0bd099c2cd0d",
+          "source_content_sha256": "a7cb0b4269af925b9de647a7a492fe94b7365b41cee4310aef764d8d3b8fade6"
+        },
+        {
+          "asset_id": "dronedream.my-drone.v1",
+          "content_sha256": "31d9db09e64f76caee7adc8bbede11965d6b112f0d7669d75ba1cf2a92de429b",
+          "file": "x500-depth-vuosaari-harbour.ddpkg",
+          "kind": "vehicle",
+          "sha256": "3bb9d153049a16fab1762dc1f9b67620c1c60a6c29c28e5648f71127538af072",
+          "source_content_sha256": "b6241ee2e52649e74f7d225ea9d77c4f89b7396c80e12fab263f6207c9f59c99"
+        }
+      ],
+      "qualification_id": "asset-qualification-0d8a81fff392ec6bdb9f120b",
+      "receipt_sha256": "f6a60dbc4b7f27913265bf2d76173504022db853c99470b6d353ccbd9f471e3f",
+      "resource_id": "dronedream-vuosaari-harbour-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-depth"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.kalasatama-waterfront-map.v1",
+          "content_sha256": "6289c506175eb87709176880f05a8102d494a3b8276109c162d8afacd1c4523e",
+          "file": "kalasatama-waterfront-x500-gimbal.ddpkg",
+          "kind": "map",
+          "sha256": "8112654c1d144013b1f6924e5561b3d1ce40f23460adfe7b98d96767932ca927",
+          "source_content_sha256": "af736f9c288e413580340037f256b3fe4dd693360590d75048bc3a8e98b7ba99"
+        },
+        {
+          "asset_id": "x500-gimbal",
+          "content_sha256": "5e4f2afab41b4dceb70d6bb84b15de1837d33e34b580046a2de76388017e566b",
+          "file": "x500-gimbal-kalasatama-waterfront.ddpkg",
+          "kind": "vehicle",
+          "sha256": "99f27811dccf7b14a210a4cb382a8d1686a48a313884e06774ceb4e6cad7103c",
+          "source_content_sha256": "5e5f4ff96ef00af3a9f893f81598b5d955b45dab0d55db0b24cedd3ff9bb7531"
+        }
+      ],
+      "qualification_id": "asset-qualification-00ee6af6417a4fb438a1a168",
+      "receipt_sha256": "9a3ae32fa92ca6e6890b6b2234819e781430ed333554b520ce680b947fdf5069",
+      "resource_id": "dronedream-kalasatama-waterfront-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-gimbal"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.school-map.v1",
+          "content_sha256": "c920b3f6c78d07509f829c721d52f078fb948e04c1226ab74eb073bcfc69fddf",
+          "file": "kumpula-campus-x500-gimbal.ddpkg",
+          "kind": "map",
+          "sha256": "034d3debe079b6eb25ade6572cca151c7044ba7e27b8419330ba3d2eac75fe88",
+          "source_content_sha256": "1ea853b33875bd042ddbdbb1bb7c38737a37b2759e2d9227d31415456d16d32b"
+        },
+        {
+          "asset_id": "x500-gimbal",
+          "content_sha256": "ca9964438a00dcd7853a281239c46a1a1d987d6d7b5b0ef6ae07c5adccdc1f28",
+          "file": "x500-gimbal-kumpula-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "3fdcd79bd5f7020d911190d281b84ccd24b8e3be21dca78c5dcb79f04333b0b9",
+          "source_content_sha256": "5e5f4ff96ef00af3a9f893f81598b5d955b45dab0d55db0b24cedd3ff9bb7531"
+        }
+      ],
+      "qualification_id": "asset-qualification-c96cd1357be4252129ab8b75",
+      "receipt_sha256": "c81b82408e5131825e7345f96fb47201e16415700066d9078da893908eff3710",
+      "resource_id": "dronedream-school-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-gimbal"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.meilahti-hospital-map.v1",
+          "content_sha256": "3916aa703eb389b6187e1d8b816198d7f4ee747e50f163231d032e8b7e72bba3",
+          "file": "meilahti-hospital-campus-x500-gimbal.ddpkg",
+          "kind": "map",
+          "sha256": "a5d58f1a74de4cfcd8b5ecbaf044f1482de17702401a61b1f4e4fdd4b6848d23",
+          "source_content_sha256": "1a1cd45c10d8c953030e20ab2513321b17ef188801978e22f156dccd61d8ab49"
+        },
+        {
+          "asset_id": "x500-gimbal",
+          "content_sha256": "96e05173398f59fb8c4a0dd04a2f78c27e311249f841bd2bc7f394777ab8908e",
+          "file": "x500-gimbal-meilahti-hospital-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "ab63c96bad5fe087da66db61822962eb6c1c928ee4fb95555963a21fd0cccbfb",
+          "source_content_sha256": "5e5f4ff96ef00af3a9f893f81598b5d955b45dab0d55db0b24cedd3ff9bb7531"
+        }
+      ],
+      "qualification_id": "asset-qualification-190595c0942ff1c656581838",
+      "receipt_sha256": "06ed1929b9d65ecc9870442bca230169f4c547f7f35babdd5c498addf9b5595c",
+      "resource_id": "dronedream-meilahti-hospital-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-gimbal"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.suomenlinna-map.v1",
+          "content_sha256": "0c6e069f58201e7168d748e743aa667c825ee7e4adb2054ce754ffc20b5e681f",
+          "file": "suomenlinna-sea-fortress-x500-gimbal.ddpkg",
+          "kind": "map",
+          "sha256": "6133233ba39830e1ade912f0a50ac19b195606276fb49f722b2bf81d4e25459b",
+          "source_content_sha256": "5a8156e811c41123d1c4f30d4a0f503569a3d819dffad0d09d22ea2f608af05e"
+        },
+        {
+          "asset_id": "x500-gimbal",
+          "content_sha256": "a782a3dc656bc12ed50b5aa29197d467f282896042d705cc4ef7895c9f9b4fd6",
+          "file": "x500-gimbal-suomenlinna-sea-fortress.ddpkg",
+          "kind": "vehicle",
+          "sha256": "0fffa35799fb33a3bcc5124fb768e980a8da84e49dc64d24a7e195fe6fe08cc7",
+          "source_content_sha256": "5e5f4ff96ef00af3a9f893f81598b5d955b45dab0d55db0b24cedd3ff9bb7531"
+        }
+      ],
+      "qualification_id": "asset-qualification-a5a0376f3627e9565cb08b72",
+      "receipt_sha256": "a270f220973843ceb15799a4c8a60cf1009207b0b0d6f7fa5e6019996e9efcc3",
+      "resource_id": "dronedream-suomenlinna-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-gimbal"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.uutela-coastal-forest-map.v1",
+          "content_sha256": "1a039ba6c7056e5b5a013df4a6071433531020b72ca76a4355e648a1b57b98d7",
+          "file": "uutela-coastal-forest-x500-gimbal.ddpkg",
+          "kind": "map",
+          "sha256": "aa57c376283435817aba9ef00cb15818fd26a9d101591aedf8f494d05b7d5931",
+          "source_content_sha256": "a1ee36221bbab1f340f9f85abdac14405c31482785b5b4a9b8455c2e78d0b943"
+        },
+        {
+          "asset_id": "x500-gimbal",
+          "content_sha256": "435e29bbea7013da96b4686e973bdc81e032dbbf450d88e04fa3d91dd7161eba",
+          "file": "x500-gimbal-uutela-coastal-forest.ddpkg",
+          "kind": "vehicle",
+          "sha256": "9997c5f564a496affaa1c46b00d4902fcc731dee828327aefde7fd21222a9132",
+          "source_content_sha256": "5e5f4ff96ef00af3a9f893f81598b5d955b45dab0d55db0b24cedd3ff9bb7531"
+        }
+      ],
+      "qualification_id": "asset-qualification-ff3b5ae3e2129bbb8a3feb44",
+      "receipt_sha256": "af3f44ad25b98cf62f24a0f6624e7dd1c367db36bd1d77438893373158732dd2",
+      "resource_id": "dronedream-uutela-coastal-forest-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-gimbal"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.vuosaari-harbour-map.v1",
+          "content_sha256": "f867b9cf362b4287a35e66d429e95a70b5c6d86f19cd4b5270fe18c90ccf8280",
+          "file": "vuosaari-harbour-x500-gimbal.ddpkg",
+          "kind": "map",
+          "sha256": "f988a5d6e3ceb2573903ce5cd21f1cc8fee2e881c23e163927f92a5e2de0808f",
+          "source_content_sha256": "a7cb0b4269af925b9de647a7a492fe94b7365b41cee4310aef764d8d3b8fade6"
+        },
+        {
+          "asset_id": "x500-gimbal",
+          "content_sha256": "360c4fbe87286e125263c5f9bc3c0d54111b0ea1f5616d5c612a94126b0c34e4",
+          "file": "x500-gimbal-vuosaari-harbour.ddpkg",
+          "kind": "vehicle",
+          "sha256": "e8a5b30503c284841d8c253043e1eea68d7fb2b1e7165571f964de68be865130",
+          "source_content_sha256": "5e5f4ff96ef00af3a9f893f81598b5d955b45dab0d55db0b24cedd3ff9bb7531"
+        }
+      ],
+      "qualification_id": "asset-qualification-4cc5b0b16cd6deb084e14006",
+      "receipt_sha256": "f8191f65d9f593486b12e632fd03ca5c229dc38f1c116499920afb032159425b",
+      "resource_id": "dronedream-vuosaari-harbour-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-gimbal"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.kalasatama-waterfront-map.v1",
+          "content_sha256": "94dade2afd0e24771c0c151218eb2c77e077d55967fa1a636e10c271b4e66f5a",
+          "file": "kalasatama-waterfront-x500-lidar-front.ddpkg",
+          "kind": "map",
+          "sha256": "96d38b259783fce84d6d130540341eceaee0955f6af2e3981dfd49536f938232",
+          "source_content_sha256": "af736f9c288e413580340037f256b3fe4dd693360590d75048bc3a8e98b7ba99"
+        },
+        {
+          "asset_id": "x500-lidar-front",
+          "content_sha256": "d95668d0c6470c72a75cdb95ab134cbfa029a202783473d6a39ace123bd424b0",
+          "file": "x500-lidar-front-kalasatama-waterfront.ddpkg",
+          "kind": "vehicle",
+          "sha256": "0fdb591e9ad4e3e23b249ee39617be64316416ae3bff60762b78a0a0c2c57aa7",
+          "source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+        }
+      ],
+      "qualification_id": "asset-qualification-7feee706208f9d979b11d4f3",
+      "receipt_sha256": "12d271c8f6ef27aa4c0a45fdbf6c81d577aa0aadcebcd2e3ede9026cdb4fc401",
+      "resource_id": "dronedream-kalasatama-waterfront-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-lidar-front"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.school-map.v1",
+          "content_sha256": "71e83e5f1f5d8901fa577a9f3d217541237fd844437ef0846e7cfaeb4589ce85",
+          "file": "kumpula-campus-x500-lidar-front.ddpkg",
+          "kind": "map",
+          "sha256": "50318fdb7da65b7917ddd64c1d4ed725288ab8f56e9f56a64f226398af8c5220",
+          "source_content_sha256": "1ea853b33875bd042ddbdbb1bb7c38737a37b2759e2d9227d31415456d16d32b"
+        },
+        {
+          "asset_id": "x500-lidar-front",
+          "content_sha256": "5ec8fc88188ff0d4f3dea897dedf9b095304c928173ae160d5a7308981a993e9",
+          "file": "x500-lidar-front-kumpula-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "dc007ff8ecae8493a5f96a207d3b7c759af639e5b5703c044ceb2844276b2143",
+          "source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+        }
+      ],
+      "qualification_id": "asset-qualification-370bb5b88b34a07bc6a7e928",
+      "receipt_sha256": "6f42d5bffe9e5ebb165f7d188ba661ec0c79b4433ac510d6c3928bc3b5fc515a",
+      "resource_id": "dronedream-school-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-lidar-front"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.meilahti-hospital-map.v1",
+          "content_sha256": "d5872c234b4a8edc35ac600bb074eac1cb70cfcfb8ce1113ac9fef66b8430e5d",
+          "file": "meilahti-hospital-campus-x500-lidar-front.ddpkg",
+          "kind": "map",
+          "sha256": "4a5b25c5204147936642967f88c8c6cb8d00862754f50bc4960a8078b9412257",
+          "source_content_sha256": "1a1cd45c10d8c953030e20ab2513321b17ef188801978e22f156dccd61d8ab49"
+        },
+        {
+          "asset_id": "x500-lidar-front",
+          "content_sha256": "a6078f41b3831751241edca4d732688e285fc3151ba16b006aee176406d2a1d8",
+          "file": "x500-lidar-front-meilahti-hospital-campus.ddpkg",
+          "kind": "vehicle",
+          "sha256": "5549c6cebbe45d7542fecfa9cbeda917cd73a932d75b34d06d2a10f93407e1d4",
+          "source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+        }
+      ],
+      "qualification_id": "asset-qualification-4e69dbccc2949f4eae9788fd",
+      "receipt_sha256": "97f149850531f3dc77736c3ab5257bafcf4cb0769250b3443df616a29c797d7c",
+      "resource_id": "dronedream-meilahti-hospital-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-lidar-front"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.suomenlinna-map.v1",
+          "content_sha256": "56c188788cb9faec8fabd869daa99105f2f1b7b656a03e309e8f4ff411cb9ba0",
+          "file": "suomenlinna-sea-fortress-x500-lidar-front.ddpkg",
+          "kind": "map",
+          "sha256": "db1e059514a7c3e39083953b5914d1fa5dfc86ffd82c16d0c46dad8ad1ac59e3",
+          "source_content_sha256": "5a8156e811c41123d1c4f30d4a0f503569a3d819dffad0d09d22ea2f608af05e"
+        },
+        {
+          "asset_id": "x500-lidar-front",
+          "content_sha256": "81c98d81ebe598da36eef73893932a5493a68fd845e42ebfa622333c966b6251",
+          "file": "x500-lidar-front-suomenlinna-sea-fortress.ddpkg",
+          "kind": "vehicle",
+          "sha256": "943bb05939b26b7b8961ab1526d4096eb9d269e42041035317e1dff9a1a7c8a9",
+          "source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+        }
+      ],
+      "qualification_id": "asset-qualification-830391bf96fc9502e33a6760",
+      "receipt_sha256": "76701dc8bca7dafe0757811dbaf9462f3461d4e6fd6b6d7a8341c8c80b8046a3",
+      "resource_id": "dronedream-suomenlinna-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-lidar-front"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.uutela-coastal-forest-map.v1",
+          "content_sha256": "44f7232f1ddc3b762f79231f1817f9db60bbb13b1b83d05d41f1d5166ac5a218",
+          "file": "uutela-coastal-forest-x500-lidar-front.ddpkg",
+          "kind": "map",
+          "sha256": "40838121fa812635fd3de151db4af8cf0eb8f73f3b66bd5efdfd7182faeddc49",
+          "source_content_sha256": "a1ee36221bbab1f340f9f85abdac14405c31482785b5b4a9b8455c2e78d0b943"
+        },
+        {
+          "asset_id": "x500-lidar-front",
+          "content_sha256": "59eeeca895f944e6ca87adb327b304b39726578ca707f319a8d27c26fdb63902",
+          "file": "x500-lidar-front-uutela-coastal-forest.ddpkg",
+          "kind": "vehicle",
+          "sha256": "681cb69624df2b80e8061f0e5630186cc060e885738d8ad8202396138e09e132",
+          "source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+        }
+      ],
+      "qualification_id": "asset-qualification-a97132c2ab3a6b0aa35e0d33",
+      "receipt_sha256": "d9a414797edab2da1c2670122cb3497e543df14e6a0f590e05b7e896c285dcda",
+      "resource_id": "dronedream-uutela-coastal-forest-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-lidar-front"
+    },
+    {
+      "packages": [
+        {
+          "asset_id": "dronedream.vuosaari-harbour-map.v1",
+          "content_sha256": "6412200acad1b2818f63d046268207fe21494aff53c189aca5cc96f6557e86cc",
+          "file": "vuosaari-harbour-x500-lidar-front.ddpkg",
+          "kind": "map",
+          "sha256": "5e961953c86f858f7ab2ea674f275f9bf73832f3bec02932136520356dca65e8",
+          "source_content_sha256": "a7cb0b4269af925b9de647a7a492fe94b7365b41cee4310aef764d8d3b8fade6"
+        },
+        {
+          "asset_id": "x500-lidar-front",
+          "content_sha256": "db40f4506cd934a24e42034d4cf2356756b21dfa7857508c5f3af2ec1dc90a94",
+          "file": "x500-lidar-front-vuosaari-harbour.ddpkg",
+          "kind": "vehicle",
+          "sha256": "59fc6fcdd0068f86418f5b234ff2024dc5ccc855ff9bed2d6063ed5a1a3df142",
+          "source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+        }
+      ],
+      "qualification_id": "asset-qualification-0ef3fdd18c8458f4d0dc2f53",
+      "receipt_sha256": "042ac8575e0cc943e9fc79469d42259bd2bd9dffc459905394974b4cee8464d6",
+      "resource_id": "dronedream-vuosaari-harbour-map",
+      "schema_version": "dronedream.bundled-qualified-pair.v1",
+      "vehicle_resource_id": "px4-x500-lidar-front"
+    }
+  ],
+  "schema_version": "dronedream.bundled-assets.v3",
+  "superseded_qualified_pairs": [
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "b588d38a28c1fb9dd7bd0ddd678bdcf199d1d156b4a7b24972c463e36d4c98c2",
+      "map_source_content_sha256": "d85a29d6e1c2f3998566d79536b3621ec0b13408c6eca87b9ce9fc2e3a968b3f",
+      "qualification_id": "asset-qualification-7ea177c2913c88852e9e1a27",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "d2e05c765ebae095693d89c57e209977e1a6d89022ae873f7b410fe1e736bf79",
+      "vehicle_source_content_sha256": "a98bb9d8d5918ff25df011034c2d452eb1e65207fd3552ede067533e534c3bbf"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "2e4e1680c8675ea7df5a85cb38fe6ca401c1477481d0841897a70ad5d77a0c51",
+      "map_source_content_sha256": "96006ce38f26a6e88b2ecad8197d7ea9ec23310edb525b674a144fc81bd668c0",
+      "qualification_id": "asset-qualification-186c3104673ac6f278bf00ee",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "30716d42ffb522c11fe6874e2efa99a145c4805ff3b352141202658a1e5373e3",
+      "vehicle_source_content_sha256": "c386f044c10ff957ffd51b832bf323092f4e9ff60c6613835ea5a49cd196a74b"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "bc88b79228ec7ae4c974957b6b692d7941607885c5489fc1d9f5f925dba10f2d",
+      "map_source_content_sha256": "f5e6e1e2d7997c2bac1fd12274774ccccf412903eb0e4a4d58a85792341cacde",
+      "qualification_id": "asset-qualification-9968cd42eaf394ff55ce5792",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "7be3c22e426acf7f0f794a6d8a8de6fb839544fd2362e2ede96b68e98f6419fd",
+      "vehicle_source_content_sha256": "cc576b3000346dfeb7b8cf91a6e8353db57c3b9c9460d19a790d07513ad8c4e9"
+    },
+    {
+      "map_content_sha256": "37ab7bec4a8015a940feabac09a48257bd286b7ed6bff0a565cb9eec4c6c029d",
+      "map_source_content_sha256": "e8b7fae2271dad808624120b70929e1e60a5e49d5d93739fb6ba99b2a537b513",
+      "qualification_id": "asset-qualification-c116c1c3cdd90d658649babc",
+      "vehicle_content_sha256": "782b8b7be279d01f3dc7936fc029223df3b73eb792a6048b704abe4951e9269a",
+      "vehicle_source_content_sha256": "304ec691f4c9a24752dfcfb3ae74681f5bb7692e4e12383d006fea493a1df5fc"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "f929a4bd7e5151065f417cf659e7c1f59e7bf92c0af7856c0e0628b52b3d676c",
+      "map_source_content_sha256": "8aab33879ca7a4209b5a9efc3941f8478ea5d3015ec736f0c5477e3a0b27823c",
+      "qualification_id": "asset-qualification-582554632b54abc53723f55b",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "3394638815e07cc49c9203ddd787694cb9aab968416c4c4e9a284150a9dc4eb5",
+      "vehicle_source_content_sha256": "304ec691f4c9a24752dfcfb3ae74681f5bb7692e4e12383d006fea493a1df5fc"
+    },
+    {
+      "map_content_sha256": "892abb6dcf55c61893e6e2ddb145521217b311ef89c91205bd0b5fcde4e5f29b",
+      "map_source_content_sha256": "7d439195f00ac2f7140b38dab9be23e76635b83b6adecb03d3b097db849bd04f",
+      "qualification_id": "asset-qualification-2558f8e2b7ce9395fd738634",
+      "vehicle_content_sha256": "6d3495dcd4f83a6a18dbb5c30612029faa280f06af8698518418b394b8c73122",
+      "vehicle_source_content_sha256": "304ec691f4c9a24752dfcfb3ae74681f5bb7692e4e12383d006fea493a1df5fc"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "65488825e2e31e14139ab62bc1b1eebe3c44cabe1b8593a85cecf032d93cf475",
+      "map_source_content_sha256": "4391a518ba681dab791257a2f8aaaf84f2d140cd929880c8d4c9d07ad43aafbd",
+      "qualification_id": "asset-qualification-9e8f76549880788ec9e81ef0",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "69513d1c5857e4e044613e6e7d5091c800a1dfdbe837275bfd27e8447c22ed3f",
+      "vehicle_source_content_sha256": "304ec691f4c9a24752dfcfb3ae74681f5bb7692e4e12383d006fea493a1df5fc"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "56b00dff36c1a33117dfaaf9583c1cdc1eff278c474e9aef7893f6b3429b4e6c",
+      "map_source_content_sha256": "0ee4a677966b3eeb068883abedd3b252dd536e86cb06c9087428c5751815a931",
+      "qualification_id": "asset-qualification-54d4f94f3633bccf433f3f31",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "78de5528ff379d08d0276e89aa00d3811c7bbab28c4db6361d32b706c39e866d",
+      "vehicle_source_content_sha256": "3135dfde32c44a8c1ccdca9ea9ef941079a79d261e26c5adcff89666df53bac9"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "783f9a5346e081661fbdf409657c1a4cf59144c2c82b590110bd76b31d4adc9a",
+      "map_source_content_sha256": "f34b480cb0c515da85167f6e0958a4e4ab5ccb535f4dfcbe7b210fff5f5f86ff",
+      "qualification_id": "asset-qualification-57aa3819b5591401b2a92387",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "0f74998da7cb790cd13237e00f94b0131edea59138f348beeb18ae06f63f6d25",
+      "vehicle_source_content_sha256": "3135dfde32c44a8c1ccdca9ea9ef941079a79d261e26c5adcff89666df53bac9"
+    },
+    {
+      "map_content_sha256": "863c2de93c403a4ee633503ec17e3692218f9010ec868d17d310b7f2793fad0a",
+      "map_source_content_sha256": "7b0d6bbe8ba021412aedb7ba93ca1ee92610f71323f3c08b95cfb1d0078e0fd1",
+      "qualification_id": "asset-qualification-c06f08cbe90144b008893654",
+      "vehicle_content_sha256": "50a34fb4d14f2d1179e1fb7f83055400447a5e0c6ac3983c7e65761d8101589c",
+      "vehicle_source_content_sha256": "3135dfde32c44a8c1ccdca9ea9ef941079a79d261e26c5adcff89666df53bac9"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "9e2126194ffe1f88a5db7a172eb8d8fcbe9fdd881fae723765fb98537cec4df1",
+      "map_source_content_sha256": "2c989b463f7e71c626ec4806c1bced740304d2884e97800eaab2cd78559996a6",
+      "qualification_id": "asset-qualification-e237228f40bdc1c2c50ea411",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "2cb2a2f0c0d16ed5cb80453f5dc84b4099e63f6fb112f31a4654db5fd7152de3",
+      "vehicle_source_content_sha256": "3135dfde32c44a8c1ccdca9ea9ef941079a79d261e26c5adcff89666df53bac9"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "893d71f4c58090543dd7cddd5a02f618f09216cdda6cc66435722d37eb1d0cd5",
+      "map_source_content_sha256": "067f5edbd2c51a1a404cc55f441c8cff9120cd2614678e12bbafefec22c4788b",
+      "qualification_id": "asset-qualification-daa2b60cd02725d65b803eba",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "b99d0981031a0a771808a9058b6fec4dbae4becb1aae5ba2fbab87944f5e340b",
+      "vehicle_source_content_sha256": "92f695534b2f62c8ce9562ec4dec459c5fdddcad7ddd10772901920078effe1f"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "b9c378376907f199095c1c65393530f523f6a971bb881997bf852785c1b84124",
+      "map_source_content_sha256": "baa6f11e36a9271a8b4fc83da3e9ab4975bc8bea3787f0367d66b87bd18847db",
+      "qualification_id": "asset-qualification-6221cd88f723cab1e18a70b9",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "5a4bf301a6cb464aa1c4f65cb35a10d15454406fc1048dce824fbcd22bf95ece",
+      "vehicle_source_content_sha256": "a0cd6965f81ffb1613652822d485b9a7727e4c5428271945dffa73e85128e4c8"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "9f869001c8cd2252a8fd99aafbc9caa68bb4510a31eb7a4125238cf73a046567",
+      "map_source_content_sha256": "baa6f11e36a9271a8b4fc83da3e9ab4975bc8bea3787f0367d66b87bd18847db",
+      "qualification_id": "asset-qualification-f3f1b091b23b4b830a0ef4b1",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "e30fbee24c76a00c59f445e804019a9e23fc0bd0d62cc8df6b0e593d9886538f",
+      "vehicle_source_content_sha256": "bf0cd6d9029b4e45a107480119f8cc7e04291faa4d9c82665764becd1425ed76"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "c660a0a4f738384aff62838b61ce1f1b8d868060e1fd586755d04a2c6242a27b",
+      "map_source_content_sha256": "9edc4e8112585938a172309f6833dd7efb416083f071a425682c063263204577",
+      "qualification_id": "asset-qualification-4260cc65446dd95fb0ead2b0",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "66946239c4d92c52b91641884bb7b7255d2a8e43cfbc2826961fda280e0adb2d",
+      "vehicle_source_content_sha256": "dce6f3094bad64fea346dbd301b3a48a6fd11920752415b39c3e9b11b5f40e9e"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "412a1451f4d400f47d56a35421ffbc420ea539aae63087b13a68f8d856281228",
+      "map_source_content_sha256": "b207db5f64e93741a9260ea9101ec5cdd7489276bcabdefd430f2152310a1747",
+      "qualification_id": "asset-qualification-057d887a1c9b1703c3a44f07",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "61f3398e5324a36bd08f3abe6346ce3b3f997982d9869dcb20375c435bdd89bf",
+      "vehicle_source_content_sha256": "7294e41cde3b5c0208c0076e856136a9d65cb0c1ff2c6eb0a841f48c14738d11"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "9977aa50b7babc064a4997e7bcf2892844e7920e41b2fb222af411affe319b99",
+      "map_source_content_sha256": "f794c14e1b7939cff4c66b11a3e3cc3ca11cd6c1cdd7b7408013c693eacc9aad",
+      "qualification_id": "asset-qualification-5988204a3891a2d3b50f2d37",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "ed1326804fb08a02940d3355806175eb2cffde46dcff30543a9d65386a878e2c",
+      "vehicle_source_content_sha256": "834b72ec530129db9f4913fdfe792a35eb9a48a089c9cfab6b70b1307cfa8c49"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "d0c78578c16391e7bb673b61822786a0eb53c7204b2a6422e13a36ff250ec14b",
+      "map_source_content_sha256": "f794c14e1b7939cff4c66b11a3e3cc3ca11cd6c1cdd7b7408013c693eacc9aad",
+      "qualification_id": "asset-qualification-e6b4e5d8d596851ee549d46a",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385",
+      "vehicle_source_content_sha256": "7100d3e9536e5d46946b6f097da9a3ab5f5bb645edd8a18be300994649bce26b"
+    },
+    {
+      "map_asset_id": "dronedream.meilahti-hospital-map.v1",
+      "map_content_sha256": "0d864badb0ea547b6e2770358a382e98021ee465f2eba66e01b044672266d40f",
+      "map_source_content_sha256": "a9aea94c78eea55aec34cf46ae243f7f6d1339058a96eaea4acacc7c1b9ce95b",
+      "qualification_id": "asset-qualification-6fb9cd6b77569fecb298c000",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "a8023316427596ed87bc58f9d12746f8da274bba447b54739fa534f5a36ee01b",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.kalasatama-waterfront-map.v1",
+      "map_content_sha256": "2a98fbc0afdd9629e79e77bb17faad62759f92baa9be9dbff3bb7f7d1a9c515b",
+      "map_source_content_sha256": "d4fb2017098a1231f2f8301ac82d780d4d521cd479f9aed717148ae01b8993e7",
+      "qualification_id": "asset-qualification-d2fb2947d03555333fc64ac4",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "59388a70b42e0d465a2eb747c26b0e2fcbb0a05a7603af4bd1364fc765ecae4e",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "a01938f8687cf09c11bc9aa7d2dd2c4beb798026cb3f72b55dd9656acd29e9f0",
+      "map_source_content_sha256": "fd296b029774a3ffd4dc4f7c3b4325b0fd1f7e4195a10e024e81941e27672510",
+      "qualification_id": "asset-qualification-94994abb257e999e2f0805f6",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "f95e72fc6c761d5a67d199ba509e19fe0126a432ff5c97ad2015e1966ac0a437",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.suomenlinna-map.v1",
+      "map_content_sha256": "199722fd5936ba633490d15e802638e9f8b9c88ce983913b8b7a18febfaac1d5",
+      "map_source_content_sha256": "db850c955bb77070ffdb1b8c916f1b0260cee90058d1ee77904455026fe262c4",
+      "qualification_id": "asset-qualification-49de1e9af06907248637e4be",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "11acb9b89bb39a5645a10832aff60673b2fffcd83685ab2dc0134b306cc54a1a",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.uutela-coastal-forest-map.v1",
+      "map_content_sha256": "df7f7b4870334d4e64b42cadf7c29f52b0d91bc62a98d43b3bc6819bd61f7bbd",
+      "map_source_content_sha256": "3e14e02d3f9851b1330b57ec1d9f948b60d7870e04aa17388c098082fe45e3c9",
+      "qualification_id": "asset-qualification-23d9556be930ad2c8f3a4ce0",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "9b6c579bee35c3c895ad1c55935dc641f89b1119a01629cc80e0d51858a9312f",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "d9453d86d4a024534ea3d298c3bb0b5a7f16d9fb13daf0b092fd621e0588f98f",
+      "map_source_content_sha256": "4c37c47253655be8c2c4a5c7ee155274bbc1d5f5c1c54aa374c028b6ca73dd36",
+      "qualification_id": "asset-qualification-fa690ccfacd75c5c9e137b97",
+      "vehicle_asset_id": "standard-vtol",
+      "vehicle_content_sha256": "52e6381d6447023c27fdd3ed59a06ce50653b972bf075043e11ae1d5648c2f2a",
+      "vehicle_source_content_sha256": "81f090a2ffaa241a74ad32165bd9d9c0015a4da01bf500a56e3e16b4e2b6c12e"
+    },
+    {
+      "map_asset_id": "dronedream.kalasatama-waterfront-map.v1",
+      "map_content_sha256": "7081f56de024664ce6e4f932032f2f2c082ff6cc4efc8c63ab9b076461790be3",
+      "map_source_content_sha256": "cf6c4dc785dff66da019b2798b55b59cd6f5f0870bea41bb2f92b1aab6813500",
+      "qualification_id": "asset-qualification-98ed5be71e02d6e97f14f603",
+      "vehicle_asset_id": "quadtailsitter",
+      "vehicle_content_sha256": "c2d2371cb39382802d551e56ef64942c1e67206b05fff1f0209e13b3da7d9a40",
+      "vehicle_source_content_sha256": "f1fa847b8295b25adb326140fab042f35650e67f6349fd80163a12d84accffcf"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "25603267a685d3077a3bc001c9e878a5d3b4b55555c641bda03cb81c35ec32e3",
+      "map_source_content_sha256": "09ec224cf55a44bfc2999c7a147378d78967997ba9c45de9b32e3fc9fdd6671b",
+      "qualification_id": "asset-qualification-5bddd8bb9c4a5bffee44731d",
+      "vehicle_asset_id": "quadtailsitter",
+      "vehicle_content_sha256": "59002c09fb388e1d0da2df2e545d7570ed95892786494ba542c237ee43e839fa",
+      "vehicle_source_content_sha256": "f1fa847b8295b25adb326140fab042f35650e67f6349fd80163a12d84accffcf"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "45190876123ac3ac919e02a7aabaadc9c7bf3c1147418c323b4e571e9418e24b",
+      "map_source_content_sha256": "6a0cf7467f74e5848dafc20c3aa32cd498c398aa5197f326a3edffb90740180e",
+      "qualification_id": "asset-qualification-0bb8af69a4bb5c5a12a265ff",
+      "vehicle_asset_id": "quadtailsitter",
+      "vehicle_content_sha256": "763d6207c8ca8f1b6b9a7cfac9f8f373f12c6d8b6e4b8b96f74c8205bca69648",
+      "vehicle_source_content_sha256": "f1fa847b8295b25adb326140fab042f35650e67f6349fd80163a12d84accffcf"
+    },
+    {
+      "map_asset_id": "dronedream.kalasatama-waterfront-map.v1",
+      "map_content_sha256": "d1d30e8dc14dac0be3fa73f3d6e2e2c761b41f751d3c9b8b1cc7300e543458ce",
+      "map_source_content_sha256": "cf6c4dc785dff66da019b2798b55b59cd6f5f0870bea41bb2f92b1aab6813500",
+      "qualification_id": "asset-qualification-330781d22029d32696f5397e",
+      "vehicle_asset_id": "standard-vtol",
+      "vehicle_content_sha256": "baff806a68bd1f4361f974f4fb1af6d33736c9b7b3393cdaa53824117c51a383",
+      "vehicle_source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "d271ccdec6541d19343366d02db89b553a728bbe2b7d29aa053b188290faf0b7",
+      "map_source_content_sha256": "09ec224cf55a44bfc2999c7a147378d78967997ba9c45de9b32e3fc9fdd6671b",
+      "qualification_id": "asset-qualification-7ee0efd0f4cd17753f996173",
+      "vehicle_asset_id": "standard-vtol",
+      "vehicle_content_sha256": "ec2a9282d826ef445fb3ea33799fba77dae9141bca83029d32e78285e4cc4662",
+      "vehicle_source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+    },
+    {
+      "map_asset_id": "dronedream.meilahti-hospital-map.v1",
+      "map_content_sha256": "2caa52475a6f5d83210b93cad9d8669935f2a2f03ff4ac91c1e8c13c31f37a07",
+      "map_source_content_sha256": "dc3611d410df2635bedbad00688719a613559d4cbce6af70f0c23dd843248b0c",
+      "qualification_id": "asset-qualification-71c29815ab673b6524ce6abd",
+      "vehicle_asset_id": "standard-vtol",
+      "vehicle_content_sha256": "816f59646aa6b02c26cbcc83ea666e9f263c351035569159e9defe145f184f88",
+      "vehicle_source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+    },
+    {
+      "map_asset_id": "dronedream.suomenlinna-map.v1",
+      "map_content_sha256": "63e21c63220b6beab446be66c8430ed45cf5f8888b51c81bee9153bfdba3c279",
+      "map_source_content_sha256": "fe9181a911e4d507e946a708c6e04113f2e6f9bc188fbb5f9dcd52199271bcbf",
+      "qualification_id": "asset-qualification-45bc3ceb5bd062bc477cf185",
+      "vehicle_asset_id": "standard-vtol",
+      "vehicle_content_sha256": "dfdac0d06cd417fac38bd959c1fcf53ebe24771266e7466f00614b9b2aae4e64",
+      "vehicle_source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+    },
+    {
+      "map_asset_id": "dronedream.uutela-coastal-forest-map.v1",
+      "map_content_sha256": "356fb7c72a8e2a77d82af45846d710f5d3b0e33c94daf4e3f2e225de8a7d2980",
+      "map_source_content_sha256": "da9c1792b4ccd0cef219dafe0e9e25d669c1430e4dff0ad0a01347a6a1295f95",
+      "qualification_id": "asset-qualification-2176af1bbd6960225386c348",
+      "vehicle_asset_id": "standard-vtol",
+      "vehicle_content_sha256": "d32f2210702fabc6766cf16c93761ebd6ae563a2981f9078a72ca9db855e01ba",
+      "vehicle_source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "fcae3ea477fe9b31f53becb7bb6769967f364a59d456574206ef16b43cae9e57",
+      "map_source_content_sha256": "6a0cf7467f74e5848dafc20c3aa32cd498c398aa5197f326a3edffb90740180e",
+      "qualification_id": "asset-qualification-297b654e2d730e41da13aaca",
+      "vehicle_asset_id": "standard-vtol",
+      "vehicle_content_sha256": "f39ddcfb13bbdc06c2f552bbbd9bae7c16095b2cd71a8e44eee218a765ea8136",
+      "vehicle_source_content_sha256": "98de669fcb46b40bc7dc626ce5597868d2e9b78da60db33684fb36c5a4e24ed4"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "316ca5646febf80a7593edfff284c2f93bf116c16ed7565c742be07460aebd78",
+      "map_source_content_sha256": "09ec224cf55a44bfc2999c7a147378d78967997ba9c45de9b32e3fc9fdd6671b",
+      "qualification_id": "asset-qualification-ef07b3a631c737ffeafa7300",
+      "vehicle_asset_id": "tiltrotor",
+      "vehicle_content_sha256": "29e0236906ddfc78ac38568d2e317096def2ff84fa4334aa7fc982ff7ee115e7",
+      "vehicle_source_content_sha256": "3db43b5322f91eb8fcf69f52760e0cbe7779cb84deb59365792281afd337d75c"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "9251077f53ee602c78ff1e2a4701cd9fd1ce58f829fcbefaef9ef6130b11431d",
+      "map_source_content_sha256": "6a0cf7467f74e5848dafc20c3aa32cd498c398aa5197f326a3edffb90740180e",
+      "qualification_id": "asset-qualification-1268a028812be6667a2ee5c8",
+      "vehicle_asset_id": "tiltrotor",
+      "vehicle_content_sha256": "5437fcce74e581af898cb0943f826798da67a2fda98b1616bb69b694899b90f0",
+      "vehicle_source_content_sha256": "3db43b5322f91eb8fcf69f52760e0cbe7779cb84deb59365792281afd337d75c"
+    },
+    {
+      "map_asset_id": "dronedream.kalasatama-waterfront-map.v1",
+      "map_content_sha256": "b80914b3615bbf2f299ec1c5144bebcb9275bc50dcd575fa41f4e8425c868115",
+      "map_source_content_sha256": "cf6c4dc785dff66da019b2798b55b59cd6f5f0870bea41bb2f92b1aab6813500",
+      "qualification_id": "asset-qualification-f51d39a5c1249acd5a5548b8",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "2c87c946ad2cdbaf8f7c314610c45fd6913ce4f9df551d68c1c09e1b61d325d8",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "52a3b3b2cab12a94934f913efd6a5b8e7ae2fc983f4c0d66d600fe1e845bb0c5",
+      "map_source_content_sha256": "09ec224cf55a44bfc2999c7a147378d78967997ba9c45de9b32e3fc9fdd6671b",
+      "qualification_id": "asset-qualification-f0a2e2ba42e63ff5a5a0b324",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "b6241ee2e52649e74f7d225ea9d77c4f89b7396c80e12fab263f6207c9f59c99",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.meilahti-hospital-map.v1",
+      "map_content_sha256": "22c3b76b551ffabc653cd06c9a02b67bfde9c2d3a0e19fb0f1e0d7b35b4d3d59",
+      "map_source_content_sha256": "dc3611d410df2635bedbad00688719a613559d4cbce6af70f0c23dd843248b0c",
+      "qualification_id": "asset-qualification-82442ac276708c548addaf25",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "2a9c79e7483fac26c004bf1223a9232b7ea9194b7cb1523a419860beda9bc420",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.suomenlinna-map.v1",
+      "map_content_sha256": "ff7c84dcd22572a3710f6dc5eecb2827bc6bc73483a3a77dd2ecbdde02ab5242",
+      "map_source_content_sha256": "fe9181a911e4d507e946a708c6e04113f2e6f9bc188fbb5f9dcd52199271bcbf",
+      "qualification_id": "asset-qualification-59903929c68b193a77fcd645",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "e47dd9e230739fe9de505aee6bfc37e78ff9e1ed9985cb17bc27a034d541e0c9",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.uutela-coastal-forest-map.v1",
+      "map_content_sha256": "4ffb2f772f6d78b7f0e97429ca69335996d559ad8907b9f94dfc57cf2e358e75",
+      "map_source_content_sha256": "da9c1792b4ccd0cef219dafe0e9e25d669c1430e4dff0ad0a01347a6a1295f95",
+      "qualification_id": "asset-qualification-d341087edb7637d739a00d9f",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "df37b83360250d80b99517229c29c4b5acc187ed1c1ccf1a62b7fb6c3ee0237c",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "ff7f5f82eb4af9331cad9cb35e1eb4883fb87f6f067f433d5b59937b3d9f5c29",
+      "map_source_content_sha256": "6a0cf7467f74e5848dafc20c3aa32cd498c398aa5197f326a3edffb90740180e",
+      "qualification_id": "asset-qualification-14bf21914809e1735aae16b7",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "293233eb07a88ef670ab926e52d03380cfe80892b2de2de96432f39088c0f45e",
+      "vehicle_source_content_sha256": "ec176de8d95f7302ef3b5659ee64121d7e31800e7734c297fc9136d97863a385"
+    },
+    {
+      "map_asset_id": "dronedream.kalasatama-waterfront-map.v1",
+      "map_content_sha256": "955a8f793d9f84fdb3e5e79c0ad54c3503b5e1c9a887cc6fc9c267417d17ddda",
+      "map_source_content_sha256": "cf6c4dc785dff66da019b2798b55b59cd6f5f0870bea41bb2f92b1aab6813500",
+      "qualification_id": "asset-qualification-ff287c20ae6e677a132774d1",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "b658ce291a0177143ead6ec8b8700306952495786b33114a5fe417b6a121d983",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "e2e91f8b8d1e7202b1e50efa160d27b44080fa5cf9aecfd7c04daaa1c05bdd28",
+      "map_source_content_sha256": "09ec224cf55a44bfc2999c7a147378d78967997ba9c45de9b32e3fc9fdd6671b",
+      "qualification_id": "asset-qualification-c50779ea5da98f2ec24afc0d",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "12483449f01a1d8bd4b5529c9314c817ac2e499eb19e0e0c0c07f36fc89b9ed1",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.meilahti-hospital-map.v1",
+      "map_content_sha256": "62297da6ae506e9be148c6da08ba82cd87ae27e10ffe195ad247f6c61f29f463",
+      "map_source_content_sha256": "dc3611d410df2635bedbad00688719a613559d4cbce6af70f0c23dd843248b0c",
+      "qualification_id": "asset-qualification-ea693728b72d2f4a73b418e3",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "c1b00557b2e866f9614fc43c5b24e342089e4f3b95f32d61a1923dfe3748f5ae",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.suomenlinna-map.v1",
+      "map_content_sha256": "2c11b3808c3cc180ed8fc872c63a45ca4a539f8e231bd4a3736c410ad24f546f",
+      "map_source_content_sha256": "fe9181a911e4d507e946a708c6e04113f2e6f9bc188fbb5f9dcd52199271bcbf",
+      "qualification_id": "asset-qualification-cd4000f352f50be6e1b6487d",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "0a0d13b89195fae348afebcd3ecc431c6455533efa46cb8889b0943153110c2d",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.uutela-coastal-forest-map.v1",
+      "map_content_sha256": "ad5b7f8e9263835057cbecb865a9855d5504e0cbcb1977864d896e77bfd8cd73",
+      "map_source_content_sha256": "da9c1792b4ccd0cef219dafe0e9e25d669c1430e4dff0ad0a01347a6a1295f95",
+      "qualification_id": "asset-qualification-754395aeffa720538b9bf643",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "dfeb7a5a8d3705936224230fe386f48058832eae4ed7344e22d103cd14cf57bc",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "2682ae94476cb92d8257801eac7db5dc5691c1eb34ef73eb1978fd643bc76f17",
+      "map_source_content_sha256": "6a0cf7467f74e5848dafc20c3aa32cd498c398aa5197f326a3edffb90740180e",
+      "qualification_id": "asset-qualification-5b5cab6810a5926eaf831e85",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "21a30cf0da82690f991688c24fbd0428193bab194750ae4e95707f393c048fa1",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.kalasatama-waterfront-map.v1",
+      "map_content_sha256": "c5c7947f5e5723930d5e876e0aca4b4a695235160e6475a57b2717d9686d49bf",
+      "map_source_content_sha256": "cf6c4dc785dff66da019b2798b55b59cd6f5f0870bea41bb2f92b1aab6813500",
+      "qualification_id": "asset-qualification-9c028bdd4969ed7892f97772",
+      "vehicle_asset_id": "x500-lidar-front",
+      "vehicle_content_sha256": "ecfc96780ce2b94d3e6c34a005f40288a01f702cfe15aa7b66d24fe042f5089b",
+      "vehicle_source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "4a31b1c278c60fafdb55b41af1e7073fd0b8cb194eb8548cc0f6e9011a3c91e9",
+      "map_source_content_sha256": "09ec224cf55a44bfc2999c7a147378d78967997ba9c45de9b32e3fc9fdd6671b",
+      "qualification_id": "asset-qualification-2ee46e6ab03a0360290ac8f8",
+      "vehicle_asset_id": "x500-lidar-front",
+      "vehicle_content_sha256": "aa0ff35ef7a84542356786fe001b3da638520010d343e82560bdd77b5a88420e",
+      "vehicle_source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+    },
+    {
+      "map_asset_id": "dronedream.meilahti-hospital-map.v1",
+      "map_content_sha256": "3e9b2c8eca043140461040edbe621ec32b39ce070467b98c95d13a48e9723f78",
+      "map_source_content_sha256": "dc3611d410df2635bedbad00688719a613559d4cbce6af70f0c23dd843248b0c",
+      "qualification_id": "asset-qualification-942adf592fe5fb5d9ee00909",
+      "vehicle_asset_id": "x500-lidar-front",
+      "vehicle_content_sha256": "0cee03b1a1524874ce08326bafe414a4d79db89f8f94e90e2694d119656c13e2",
+      "vehicle_source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+    },
+    {
+      "map_asset_id": "dronedream.suomenlinna-map.v1",
+      "map_content_sha256": "7adf329a0191bef4da2a625ea7d9ff8c747e218d918afab6e34a6a9549a7d338",
+      "map_source_content_sha256": "fe9181a911e4d507e946a708c6e04113f2e6f9bc188fbb5f9dcd52199271bcbf",
+      "qualification_id": "asset-qualification-cc0ffb87a0ea7ce6c825bc2e",
+      "vehicle_asset_id": "x500-lidar-front",
+      "vehicle_content_sha256": "c912c202016172b608dfd369f82c3c37dd987b396d970b2691d645abe70aa939",
+      "vehicle_source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+    },
+    {
+      "map_asset_id": "dronedream.uutela-coastal-forest-map.v1",
+      "map_content_sha256": "296243c181c7268af037d2c98870104fc8c0c6cf12da29874c00fe5644d66435",
+      "map_source_content_sha256": "da9c1792b4ccd0cef219dafe0e9e25d669c1430e4dff0ad0a01347a6a1295f95",
+      "qualification_id": "asset-qualification-cc4730c3ee330f8770a2a118",
+      "vehicle_asset_id": "x500-lidar-front",
+      "vehicle_content_sha256": "aefceac5fc24001cd29420cabcea68c6e8fb0da70110f88ac3af51e1581565e9",
+      "vehicle_source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "4d391ba266e0ce7cb781c003c7fde787f843be9cdb644a219733fe7b7067be27",
+      "map_source_content_sha256": "6a0cf7467f74e5848dafc20c3aa32cd498c398aa5197f326a3edffb90740180e",
+      "qualification_id": "asset-qualification-28bb3324a436381195a8c699",
+      "vehicle_asset_id": "x500-lidar-front",
+      "vehicle_content_sha256": "a3544ea739491b3711368ab6ad04f665e0bcaba561ea52cfcd318e95ebabce81",
+      "vehicle_source_content_sha256": "101863fc4f483fae794850a7d9b5de1d8695a8c75827fbcd45238c09f8967398"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "3078311f22b1d6addaf8d490a79a434d6518fba1f49d99bb5e2dc0ece090095b",
+      "map_source_content_sha256": "1ea853b33875bd042ddbdbb1bb7c38737a37b2759e2d9227d31415456d16d32b",
+      "qualification_id": "asset-qualification-4592b14ae411615a82ed3e6a",
+      "vehicle_asset_id": "tiltrotor",
+      "vehicle_content_sha256": "d6f3660660c9b626ecc498a1d6d3571cb70121d57a3af85924985ee7e17e8342",
+      "vehicle_source_content_sha256": "3db43b5322f91eb8fcf69f52760e0cbe7779cb84deb59365792281afd337d75c"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "2c354e33cb0c535f23141bc554d07ba43b51ada2349c1120a8e375f9bcb7bd04",
+      "map_source_content_sha256": "a7cb0b4269af925b9de647a7a492fe94b7365b41cee4310aef764d8d3b8fade6",
+      "qualification_id": "asset-qualification-631ab4d3a54065373115f117",
+      "vehicle_asset_id": "tiltrotor",
+      "vehicle_content_sha256": "dc2935e920226cf27f851c89537e920e59352308049b88f98d87a09bf14b4689",
+      "vehicle_source_content_sha256": "3db43b5322f91eb8fcf69f52760e0cbe7779cb84deb59365792281afd337d75c"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "22d31c32077db3b690a99d09c32dcd3b61252659eb357d04012cf517a665161a",
+      "map_source_content_sha256": "1ea853b33875bd042ddbdbb1bb7c38737a37b2759e2d9227d31415456d16d32b",
+      "qualification_id": "asset-qualification-46faa210569e26a41acb3dbe",
+      "vehicle_asset_id": "dronedream.my-drone.v1",
+      "vehicle_content_sha256": "9dd17d6c3160ca77262759163984bca716e6522e4f5a0b0f07db4c204a04725d",
+      "vehicle_source_content_sha256": "b6241ee2e52649e74f7d225ea9d77c4f89b7396c80e12fab263f6207c9f59c99"
+    },
+    {
+      "map_asset_id": "dronedream.kalasatama-waterfront-map.v1",
+      "map_content_sha256": "54a6fddbdafb86735b79e1d83388266927de481011e287bf1b5eb3fe8173bc63",
+      "map_source_content_sha256": "af736f9c288e413580340037f256b3fe4dd693360590d75048bc3a8e98b7ba99",
+      "qualification_id": "asset-qualification-c88b8aab85becd465562a884",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "26e75078d5fa95ddfb65883a9875a959320226770a3de73429b073f50ab4c404",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.school-map.v1",
+      "map_content_sha256": "9f4f85ee8f4564aa466a08243539d613b97078f1e7d2a6f35911c482646a79bc",
+      "map_source_content_sha256": "1ea853b33875bd042ddbdbb1bb7c38737a37b2759e2d9227d31415456d16d32b",
+      "qualification_id": "asset-qualification-5cd5108b56bb9c86ef7a527a",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "ce294ed8f4ab43993de1d56676e47a3618557e9b5263ceb6948bd24067b4f3b6",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.meilahti-hospital-map.v1",
+      "map_content_sha256": "2e2d3d9e07fe464fe58323cc69b6a6a8b87a2277a6c1bf6289319c50fdb9a494",
+      "map_source_content_sha256": "1a1cd45c10d8c953030e20ab2513321b17ef188801978e22f156dccd61d8ab49",
+      "qualification_id": "asset-qualification-18191a34fdf487b9de0d2d78",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "7b9bf99a11586ec233547f3428fe45d432d8fb80a86157605f6b5bff517a57a3",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.suomenlinna-map.v1",
+      "map_content_sha256": "6bc5bf894be24de1f8b5e1378ad91c15b496e78f5d4e6c194575ad837c5a4fe2",
+      "map_source_content_sha256": "5a8156e811c41123d1c4f30d4a0f503569a3d819dffad0d09d22ea2f608af05e",
+      "qualification_id": "asset-qualification-b1c6b26aa8d81a63a093e2ab",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "aa2ba82f8ef9162204dd8414bb03ec1f7633700e48bbd1dcdd38f29ecff44203",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.uutela-coastal-forest-map.v1",
+      "map_content_sha256": "07700a7458d9581d241a91a6581823e3a4fb95c31015aa8484b243b5b1d58947",
+      "map_source_content_sha256": "a1ee36221bbab1f340f9f85abdac14405c31482785b5b4a9b8455c2e78d0b943",
+      "qualification_id": "asset-qualification-2ba3c68e4625db0982e1d307",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "dc0b178644d025b7e490d29891b17f3fcdcf5937f0b1ec7afe171be7950580b4",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    },
+    {
+      "map_asset_id": "dronedream.vuosaari-harbour-map.v1",
+      "map_content_sha256": "0c3c230c83349947af129d78cafe92912ab956f319fa7d47e257254e01bbfd5b",
+      "map_source_content_sha256": "a7cb0b4269af925b9de647a7a492fe94b7365b41cee4310aef764d8d3b8fade6",
+      "qualification_id": "asset-qualification-86f3495cc281973579209289",
+      "vehicle_asset_id": "x500-gimbal",
+      "vehicle_content_sha256": "eae1fcb38b0b4d5be010a24a9ebd7b977000f826d81748c54f46aafce0e42a2b",
+      "vehicle_source_content_sha256": "81423281c93e780c2ede5a4329845d38f00b4e18f04b8af0e5d02bce103f3a8f"
+    }
+  ]
+}

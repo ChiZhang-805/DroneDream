@@ -1,0 +1,505 @@
+{
+  "resources": [
+    {
+      "schema_version": "dronedream.map-resource.v1",
+      "resource_id": "dronedream-school-map",
+      "display_name": {
+        "zh-CN": "赫尔辛基大学昆普拉校区",
+        "en-US": "Kumpula Campus"
+      },
+      "aliases": {
+        "zh-CN": [
+          "昆普拉校区",
+          "昆普拉科学园区",
+          "赫尔辛基大学昆普拉校区"
+        ],
+        "en-US": [
+          "Kumpula Campus",
+          "Kumpula Science Campus",
+          "Kumpulan kampus"
+        ]
+      },
+      "description": {
+        "zh-CN": "赫尔辛基大学真实校园三维仿真地图，包含建筑、正射影像、碰撞体和经验证航线。",
+        "en-US": "A real University of Helsinki campus simulation with buildings, orthophoto terrain, collision geometry, and a flight-verified route."
+      },
+      "category": "real_outdoor_3d_campus",
+      "default_resource": true,
+      "install_mode": "bundled",
+      "review": {
+        "status": "approved",
+        "reviewed_at": "2026-10-11",
+        "source_commit_pinned": false,
+        "source_data_hashes_pinned": true,
+        "license_reviewed": true,
+        "executable_content_required": false
+      },
+      "license": {
+        "spdx_id": "LicenseRef-CC-BY-4.0-AND-ODbL-1.0",
+        "name": "City of Helsinki CC BY 4.0 and OpenStreetMap ODbL 1.0",
+        "commercial_use": true,
+        "redistribution": true,
+        "automated_analysis": true,
+        "attribution_required": true
+      },
+      "source": {
+        "source_type": "bundled_ddpkg",
+        "location": "dronedream://default-assets/school-map.ddpkg",
+        "expected_sha256": "aa49f873bf6cc69f9e3a9681c357d4b0aecf55b504777971aaff6f49862b33da",
+        "source_format": "dronedream-ddpkg",
+        "expected_kind": "map",
+        "real_world_crs": "EPSG:3879"
+      },
+      "analysis": {
+        "status": "qualified",
+        "parser": "dronedream.kumpula-campus-3d.v1",
+        "named_buildings": [
+          "Chemicum",
+          "Dynamicum",
+          "Exactum",
+          "Physicum"
+        ],
+        "named_buildings_zh": [
+          "化学楼",
+          "气象楼",
+          "信息科学楼",
+          "物理楼"
+        ],
+        "coordinate_frame": "ENU",
+        "origin": {
+          "latitude": 60.2038,
+          "longitude": 24.9629,
+          "altitude_m": 0
+        },
+        "notes": [
+          "Building footprints and the orthophoto are real geospatial data.",
+          "The bundled route was executed end to end with PX4 and Gazebo."
+        ],
+        "asset_id": "dronedream.school-map.v1",
+        "bounds_m": {
+          "x": 500.0,
+          "y": 500.0,
+          "z": 35.0
+        },
+        "building_count": 42,
+        "collision_primitive_count": 44,
+        "visual_primitive_count": 43
+      },
+      "readiness": {
+        "catalog": "ready",
+        "planning": "ready",
+        "simulation": "ready",
+        "flight": "qualified",
+        "qualification_id": "asset-qualification-2745a53f0dee2d683cd57b27",
+        "required_inputs": []
+      }
+    },
+    {
+      "aliases": {
+        "en-US": [
+          "Meilahti Hospital Campus"
+        ],
+        "zh-CN": [
+          "梅拉赫蒂医院园区"
+        ]
+      },
+      "analysis": {
+        "asset_id": "dronedream.meilahti-hospital-map.v1",
+        "coordinate_frame": "ENU",
+        "origin": {
+          "altitude_m": 0,
+          "latitude": 60.189,
+          "longitude": 24.907
+        },
+        "parser": "dronedream.helsinki-open-data-map.v1",
+        "source_page": "https://www.hus.fi/en/patient/hospitals-and-other-units",
+        "status": "qualified",
+        "bounds_m": {
+          "x": 600,
+          "y": 600,
+          "z": 55
+        },
+        "building_count": 87,
+        "collision_primitive_count": 162,
+        "visual_primitive_count": 88,
+        "resolution_m": 0.29,
+        "building_handoff_count": 87,
+        "forest_region_count": 0,
+        "tree_collision_count": 74,
+        "road_edge_count": 761,
+        "road_node_count": 711
+      },
+      "category": "real_outdoor_3d_medical_campus",
+      "default_resource": true,
+      "description": {
+        "en-US": "A real Helsinki hospital district for outdoor medical logistics, building-to-building delivery, and restricted-area planning.",
+        "zh-CN": "用于室外医疗物流、楼间交付与限制区域规划的赫尔辛基真实医院园区。"
+      },
+      "display_name": {
+        "en-US": "Meilahti Hospital Campus",
+        "zh-CN": "梅拉赫蒂医院园区"
+      },
+      "install_mode": "bundled",
+      "license": {
+        "attribution_required": true,
+        "automated_analysis": true,
+        "commercial_use": true,
+        "name": "City of Helsinki open data CC BY 4.0",
+        "redistribution": true,
+        "spdx_id": "CC-BY-4.0"
+      },
+      "readiness": {
+        "catalog": "ready",
+        "flight": "qualified",
+        "planning": "ready",
+        "qualification_id": "asset-qualification-d54f51ed66ef3002184e7be3",
+        "required_inputs": [],
+        "simulation": "ready"
+      },
+      "resource_id": "dronedream-meilahti-hospital-map",
+      "review": {
+        "executable_content_required": false,
+        "license_reviewed": true,
+        "reviewed_at": "2026-10-27",
+        "source_commit_pinned": false,
+        "source_data_hashes_pinned": true,
+        "status": "approved"
+      },
+      "schema_version": "dronedream.map-resource.v1",
+      "source": {
+        "expected_kind": "map",
+        "expected_sha256": "d2aa3ac59ff509ee71b4c2a62db95e8b96235677b54acee29ba95fdf24fc4ffc",
+        "location": "dronedream://default-assets/meilahti-hospital-campus-x500-depth.ddpkg",
+        "real_world_crs": "EPSG:3879",
+        "source_format": "dronedream-ddpkg",
+        "source_type": "bundled_ddpkg"
+      }
+    },
+    {
+      "aliases": {
+        "en-US": [
+          "Kalasatama Waterfront"
+        ],
+        "zh-CN": [
+          "卡拉萨塔马滨水区"
+        ]
+      },
+      "analysis": {
+        "asset_id": "dronedream.kalasatama-waterfront-map.v1",
+        "coordinate_frame": "ENU",
+        "origin": {
+          "altitude_m": 0,
+          "latitude": 60.187,
+          "longitude": 24.978
+        },
+        "parser": "dronedream.helsinki-open-data-map.v1",
+        "source_page": "https://hri.fi/data/en_GB/dataset/helsingin-3d-kaupunkimalli/resource/cd7ed6e8-fd77-4319-bc67-692f7dfc43de",
+        "status": "qualified",
+        "bounds_m": {
+          "x": 650,
+          "y": 650,
+          "z": 95
+        },
+        "building_count": 105,
+        "collision_primitive_count": 452,
+        "visual_primitive_count": 106,
+        "resolution_m": 0.32,
+        "building_handoff_count": 105,
+        "forest_region_count": 0,
+        "tree_collision_count": 346,
+        "road_edge_count": 1097,
+        "road_node_count": 983
+      },
+      "category": "real_outdoor_3d_urban_waterfront",
+      "default_resource": true,
+      "description": {
+        "en-US": "A real Helsinki waterfront district for high-rise inspection, construction observation, and urban delivery.",
+        "zh-CN": "用于高层巡检、施工观察与城市配送的赫尔辛基真实滨水城区。"
+      },
+      "display_name": {
+        "en-US": "Kalasatama Waterfront",
+        "zh-CN": "卡拉萨塔马滨水区"
+      },
+      "install_mode": "bundled",
+      "license": {
+        "attribution_required": true,
+        "automated_analysis": true,
+        "commercial_use": true,
+        "name": "City of Helsinki open data CC BY 4.0",
+        "redistribution": true,
+        "spdx_id": "CC-BY-4.0"
+      },
+      "readiness": {
+        "catalog": "ready",
+        "flight": "qualified",
+        "planning": "ready",
+        "qualification_id": "asset-qualification-e6d37830d9a774127d5311b1",
+        "required_inputs": [],
+        "simulation": "ready"
+      },
+      "resource_id": "dronedream-kalasatama-waterfront-map",
+      "review": {
+        "executable_content_required": false,
+        "license_reviewed": true,
+        "reviewed_at": "2026-10-27",
+        "source_commit_pinned": false,
+        "source_data_hashes_pinned": true,
+        "status": "approved"
+      },
+      "schema_version": "dronedream.map-resource.v1",
+      "source": {
+        "expected_kind": "map",
+        "expected_sha256": "e112ccbb505be70da9f5b5a0995aececa40810dcca0236d6275d781f5f701ec6",
+        "location": "dronedream://default-assets/kalasatama-waterfront-x500-depth.ddpkg",
+        "real_world_crs": "EPSG:3879",
+        "source_format": "dronedream-ddpkg",
+        "source_type": "bundled_ddpkg"
+      }
+    },
+    {
+      "aliases": {
+        "en-US": [
+          "Vuosaari Harbour"
+        ],
+        "zh-CN": [
+          "沃萨里港"
+        ]
+      },
+      "analysis": {
+        "asset_id": "dronedream.vuosaari-harbour-map.v1",
+        "coordinate_frame": "ENU",
+        "origin": {
+          "altitude_m": 0,
+          "latitude": 60.2178,
+          "longitude": 25.18
+        },
+        "parser": "dronedream.helsinki-open-data-map.v1",
+        "source_page": "https://www.portofhelsinki.fi/en/professionals/cargo-and-passenger-harbours/vuosaari-harbour/",
+        "status": "qualified",
+        "bounds_m": {
+          "x": 1200,
+          "y": 1200,
+          "z": 60
+        },
+        "building_count": 62,
+        "collision_primitive_count": 152,
+        "visual_primitive_count": 63,
+        "resolution_m": 0.59,
+        "building_handoff_count": 62,
+        "forest_region_count": 0,
+        "tree_collision_count": 89,
+        "road_edge_count": 343,
+        "road_node_count": 350
+      },
+      "category": "real_outdoor_3d_harbour",
+      "default_resource": true,
+      "description": {
+        "en-US": "A real cargo harbour area for warehouse, gate, rail, yard, and quay inspection missions.",
+        "zh-CN": "用于仓库、闸口、铁路、堆场与码头巡检任务的真实货运港区。"
+      },
+      "display_name": {
+        "en-US": "Vuosaari Harbour",
+        "zh-CN": "沃萨里港"
+      },
+      "install_mode": "bundled",
+      "license": {
+        "attribution_required": true,
+        "automated_analysis": true,
+        "commercial_use": true,
+        "name": "City of Helsinki open data CC BY 4.0",
+        "redistribution": true,
+        "spdx_id": "CC-BY-4.0"
+      },
+      "readiness": {
+        "catalog": "ready",
+        "flight": "qualified",
+        "planning": "ready",
+        "qualification_id": "asset-qualification-0d8a81fff392ec6bdb9f120b",
+        "required_inputs": [],
+        "simulation": "ready"
+      },
+      "resource_id": "dronedream-vuosaari-harbour-map",
+      "review": {
+        "executable_content_required": false,
+        "license_reviewed": true,
+        "reviewed_at": "2026-10-27",
+        "source_commit_pinned": false,
+        "source_data_hashes_pinned": true,
+        "status": "approved"
+      },
+      "schema_version": "dronedream.map-resource.v1",
+      "source": {
+        "expected_kind": "map",
+        "expected_sha256": "4a15eb6dbc98364180477dacfdda57427369e86201c0e43247bc0bd099c2cd0d",
+        "location": "dronedream://default-assets/vuosaari-harbour-x500-depth.ddpkg",
+        "real_world_crs": "EPSG:3879",
+        "source_format": "dronedream-ddpkg",
+        "source_type": "bundled_ddpkg"
+      }
+    },
+    {
+      "aliases": {
+        "en-US": [
+          "Suomenlinna Sea Fortress"
+        ],
+        "zh-CN": [
+          "芬兰堡海上要塞"
+        ]
+      },
+      "analysis": {
+        "asset_id": "dronedream.suomenlinna-map.v1",
+        "coordinate_frame": "ENU",
+        "origin": {
+          "altitude_m": 0,
+          "latitude": 60.145,
+          "longitude": 24.988
+        },
+        "parser": "dronedream.helsinki-open-data-map.v1",
+        "source_page": "https://suomenlinna.fi/en/area-and-buildings/",
+        "status": "qualified",
+        "bounds_m": {
+          "x": 700,
+          "y": 700,
+          "z": 45
+        },
+        "building_count": 135,
+        "collision_primitive_count": 304,
+        "visual_primitive_count": 136,
+        "resolution_m": 0.34,
+        "building_handoff_count": 135,
+        "forest_region_count": 0,
+        "tree_collision_count": 168,
+        "road_edge_count": 661,
+        "road_node_count": 670
+      },
+      "category": "real_outdoor_3d_island_heritage",
+      "default_resource": true,
+      "description": {
+        "en-US": "A bounded real island-fortress area for pier delivery, coastal inspection, and heritage-aware routing.",
+        "zh-CN": "用于码头配送、海岸巡检与遗产保护路径规划的真实岛屿要塞区域。"
+      },
+      "display_name": {
+        "en-US": "Suomenlinna Sea Fortress",
+        "zh-CN": "芬兰堡海上要塞"
+      },
+      "install_mode": "bundled",
+      "license": {
+        "attribution_required": true,
+        "automated_analysis": true,
+        "commercial_use": true,
+        "name": "City of Helsinki open data CC BY 4.0",
+        "redistribution": true,
+        "spdx_id": "CC-BY-4.0"
+      },
+      "readiness": {
+        "catalog": "ready",
+        "flight": "qualified",
+        "planning": "ready",
+        "qualification_id": "asset-qualification-993adde240e4cb8700f05f18",
+        "required_inputs": [],
+        "simulation": "ready"
+      },
+      "resource_id": "dronedream-suomenlinna-map",
+      "review": {
+        "executable_content_required": false,
+        "license_reviewed": true,
+        "reviewed_at": "2026-10-27",
+        "source_commit_pinned": false,
+        "source_data_hashes_pinned": true,
+        "status": "approved"
+      },
+      "schema_version": "dronedream.map-resource.v1",
+      "source": {
+        "expected_kind": "map",
+        "expected_sha256": "4e4d7f93b13b75de793b659535b8d384e60b2826c0096aca78b2e4925cf8febb",
+        "location": "dronedream://default-assets/suomenlinna-sea-fortress-x500-depth.ddpkg",
+        "real_world_crs": "EPSG:3879",
+        "source_format": "dronedream-ddpkg",
+        "source_type": "bundled_ddpkg"
+      }
+    },
+    {
+      "aliases": {
+        "en-US": [
+          "Uutela Coastal Forest"
+        ],
+        "zh-CN": [
+          "乌特拉海岸森林"
+        ]
+      },
+      "analysis": {
+        "asset_id": "dronedream.uutela-coastal-forest-map.v1",
+        "coordinate_frame": "ENU",
+        "origin": {
+          "altitude_m": 0,
+          "latitude": 60.198,
+          "longitude": 25.17
+        },
+        "parser": "dronedream.helsinki-open-data-map.v1",
+        "source_page": "https://www.hel.fi/en/culture-and-leisure/outdoor-activities-parks-and-nature-destinations/outdoor-recreation-areas/uutela-outdoor-recreation-area",
+        "status": "qualified",
+        "bounds_m": {
+          "x": 800,
+          "y": 800,
+          "z": 45
+        },
+        "building_count": 22,
+        "collision_primitive_count": 23,
+        "visual_primitive_count": 23,
+        "resolution_m": 0.39,
+        "building_handoff_count": 22,
+        "forest_region_count": 6,
+        "tree_collision_count": 0,
+        "road_edge_count": 428,
+        "road_node_count": 428
+      },
+      "category": "real_outdoor_3d_coastal_forest",
+      "default_resource": true,
+      "description": {
+        "en-US": "A real coastal forest for path-constrained search, terrain-aware rescue, and protected-area planning.",
+        "zh-CN": "用于沿路搜索、地形感知救援与自然保护区规划的真实海岸森林。"
+      },
+      "display_name": {
+        "en-US": "Uutela Coastal Forest",
+        "zh-CN": "乌特拉海岸森林"
+      },
+      "install_mode": "bundled",
+      "license": {
+        "attribution_required": true,
+        "automated_analysis": true,
+        "commercial_use": true,
+        "name": "City of Helsinki open data CC BY 4.0",
+        "redistribution": true,
+        "spdx_id": "CC-BY-4.0"
+      },
+      "readiness": {
+        "catalog": "ready",
+        "flight": "qualified",
+        "planning": "ready",
+        "qualification_id": "asset-qualification-590b751d9ab0ff375daf42d0",
+        "required_inputs": [],
+        "simulation": "ready"
+      },
+      "resource_id": "dronedream-uutela-coastal-forest-map",
+      "review": {
+        "executable_content_required": false,
+        "license_reviewed": true,
+        "reviewed_at": "2026-10-27",
+        "source_commit_pinned": false,
+        "source_data_hashes_pinned": true,
+        "status": "approved"
+      },
+      "schema_version": "dronedream.map-resource.v1",
+      "source": {
+        "expected_kind": "map",
+        "expected_sha256": "5852ce7d960076c9d75966aa0e78683469f604496da6c6d6f50f26adad25a2be",
+        "location": "dronedream://default-assets/uutela-coastal-forest-x500-depth.ddpkg",
+        "real_world_crs": "EPSG:3879",
+        "source_format": "dronedream-ddpkg",
+        "source_type": "bundled_ddpkg"
+      }
+    }
+  ],
+  "schema_version": "dronedream.generated-map-resources.v1",
+  "source_index_sha256": "3731dc19f3466e103dafd0683353542030c80a524623219ae3b82625d8bd9aa8"
+}

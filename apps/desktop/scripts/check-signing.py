@@ -89,7 +89,7 @@ def inspect_readiness(product_repository: str, core_repository: str) -> dict:
     checks.append({
         "name": "SIGNPATH_API_TOKEN", "state": name_state(secrets, "SIGNPATH_API_TOKEN"),
     })
-    for repository in (product_repository, core_repository):
+    for repository in dict.fromkeys((product_repository, core_repository)):
         metadata = github_json(["api", f"repos/{repository}", "--jq", "{visibility}"])
         visibility = metadata.get("visibility") if isinstance(metadata, dict) else None
         checks.append({
@@ -117,7 +117,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", type=repository_name, default="ChiZhang-805/DroneDream")
     parser.add_argument("--core-repository", type=repository_name,
-                        default="ChiZhang-805/DroneDream-Agent-Core")
+                        default="ChiZhang-805/DroneDream")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     report = inspect_readiness(args.repository, args.core_repository)

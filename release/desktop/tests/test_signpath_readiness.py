@@ -95,8 +95,9 @@ def test_repository_input_is_validated(value: str) -> None:
 def test_public_core_reference_preserves_scope() -> None:
     root = SCRIPT.parents[3]
     reference = json.loads((root / "shared/contracts/core-source.json").read_text("utf-8"))
-    assert reference["repository"] == "ChiZhang-805/DroneDream-Agent-Core"
-    assert re.fullmatch("[0-9a-f]{40}", reference["commit"])
+    assert reference["repository"] == "ChiZhang-805/DroneDream"
+    assert reference["path"] == "core"
+    assert "commit" not in reference
     assert reference["license"] == "MIT"
     assert reference["includes_private_history"] is False
     assert reference["includes_production_user_data"] is False
