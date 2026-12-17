@@ -10,9 +10,9 @@ from urllib.parse import quote, urlencode
 
 from jsonschema import Draft202012Validator
 
-from dronedream_agent_core.capability_broker import BrokerHttpResponse
 from dronedream_agent_core.plugin_api import PluginDefinition, ToolEnvironment
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.capability_broker import BrokerHttpResponse
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,

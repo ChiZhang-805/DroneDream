@@ -80,7 +80,7 @@ def audit_records(rows: list[dict], root: Path, *, smoke: bool = False) -> dict:
     identities, group_splits, input_splits, checked_files = set(), {}, {}, {}
     episode_groups, unique_inputs = {}, set()
     map_groups = {}
-    from .layout_lineage import load_layout_families
+    from dronedream_agent_core.training.layout import load_layout_families
 
     assignments = {}
     lineage, _ = ({}, {}) if smoke else load_layout_families(root, assignments=assignments)

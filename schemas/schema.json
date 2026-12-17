@@ -1682,7 +1682,7 @@
           "type": "integer"
         },
         "image_count": {
-          "maximum": 8,
+          "maximum": 24,
           "minimum": 0,
           "title": "Image Count",
           "type": "integer"
@@ -3073,6 +3073,7 @@
           "type": "array"
         },
         "payload_action": {
+          "description": "Primary domain action, including camera observation; none means movement only.",
           "maxLength": 120,
           "minLength": 3,
           "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
@@ -10661,6 +10662,19 @@
         "contract_id": {
           "title": "Contract Id",
           "type": "string"
+        },
+        "return_node": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Return Node"
         },
         "schema_version": {
           "const": "dronedream.runtime-checkpoints.v1",

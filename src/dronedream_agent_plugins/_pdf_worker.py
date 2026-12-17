@@ -8,7 +8,7 @@ import sys
 from itertools import islice
 from pathlib import Path
 
-from dronedream_agent_core.plugin_files import read_plugin_file
+from dronedream_agent_core.plugins.files import read_plugin_file
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
 MAX_TEXT_CHARACTERS = 200_000

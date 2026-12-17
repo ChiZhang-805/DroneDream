@@ -247,8 +247,8 @@ def _validate_parameter_name(name: str) -> None:
 # 输出：
 #   text：成功退出后得到的 UTF-8 标准输出，错误输出不冒充有效消息。
 async def _capture_gazebo_topic(topic: str, timeout_seconds: float) -> str:
-    from dronedream_agent_core.plugin_contracts import PluginResourcePolicy
-    from dronedream_agent_core.process_capture import capture_process
+    from dronedream_agent_core.plugins.contracts import PluginResourcePolicy
+    from dronedream_agent_core.workers.process_capture import capture_process
 
     _validate_gazebo_topic(topic)
     timeout = _timeout_budget(timeout_seconds)
@@ -1483,7 +1483,7 @@ class MavsdkOffboardClient:
                     # The raw protocol retains LOCAL_NED/LOCAL_FRD identifiers
                     # and reset_counter. MAVSDK's legacy Odometry.MavFrame enum
                     # can turn wire value 1 (LOCAL_NED) into BODY_NED.
-                    from dronedream_agent_core.odometry_source import (
+                    from dronedream_agent_core.localization.odometry_source import (
                         canonical_odometry_fields,
                         decode_source_odometry,
                     )
@@ -1512,7 +1512,7 @@ class MavsdkOffboardClient:
                 async for sample in self._guarded_dynamics_stream(
                     "odometry", self._require_system().telemetry.odometry()
                 ):
-                    from dronedream_agent_core.localization_evidence import (
+                    from dronedream_agent_core.localization.evidence import (
                         normalize_native_pose_covariance,
                         normalize_native_twist_covariance,
                     )
@@ -1962,7 +1962,7 @@ class MavsdkOffboardClient:
     async def prepare_local_offboard_mode(
         self, *, command_attempts, evidence: dict, timeout_seconds: float = 12.,
     ) -> TelemetryHealth:
-        from dronedream_agent_core.offboard_prearm import prepare_local_offboard
+        from dronedream_agent_core.control.px4_checks import prepare_local_offboard
 
         timeout_seconds = _timeout_budget(timeout_seconds)
         system = self._require_system()
@@ -2367,7 +2367,7 @@ class MavsdkOffboardClient:
         timeout_seconds: float = 10.0,
         gazebo_node: Any | None = None,
     ) -> dict[str, GazeboModelPose]:
-        from dronedream_agent_core.pose_sampling import FreshGazeboPoseStream
+        from dronedream_agent_core.localization.sampling import FreshGazeboPoseStream
 
         timeout_seconds = _timeout_budget(timeout_seconds)
         _validate_gazebo_entity(world_name)
@@ -2650,7 +2650,7 @@ class MavsdkOffboardClient:
     # 输出：
     #   observer：本事件循环持有的状态与订阅，不从普通布尔缓存恢复确认。
     def _ensure_payload_observer(self, output_topic: str) -> dict[str, Any]:
-        from dronedream_agent_core.gazebo_subscriptions import GazeboSubscriptions
+        from dronedream_agent_core.simulation.subscriptions import GazeboSubscriptions
 
         _validate_gazebo_topic(output_topic)
         loop = asyncio.get_running_loop()
@@ -2736,7 +2736,7 @@ class MavsdkOffboardClient:
     # 输出：
     #   None：验证通过时建立唯一主题的初始已知状态，缺少回执则保持未知。
     async def _prime_payload_observer(self) -> None:
-        from dronedream_agent_core.plugin_files import read_plugin_file
+        from dronedream_agent_core.plugins.files import read_plugin_file
         from dronedream_plugin_sdk.protocol import decode_json
 
         path_text = os.environ.get("PX4_GAZEBO_PAYLOAD_PREFLIGHT_PATH", "")
@@ -2812,7 +2812,7 @@ class MavsdkOffboardClient:
     async def _refresh_payload_snapshot(
         self, observer: dict[str, Any], timeout_seconds: float = 2.5
     ) -> dict[str, Any]:
-        from dronedream_agent_core.payload_query import query_attachment_state
+        from dronedream_agent_core.payload.query import query_attachment_state
         snapshot = await asyncio.to_thread(query_attachment_state, "gz",
             service=observer["state_service"], env=dict(os.environ), timeout=timeout_seconds)
         if not observer["alive"]:
@@ -4224,8 +4224,8 @@ def _gazebo_wind_message_text(requested: dict[str, float]) -> str:
 def _run_gazebo_cli(
     command: list[str], timeout: float, cancel_event: threading.Event | None
 ) -> subprocess.CompletedProcess[str]:
-    from dronedream_agent_core.plugin_contracts import PluginResourcePolicy
-    from dronedream_agent_core.process_capture import capture_process
+    from dronedream_agent_core.plugins.contracts import PluginResourcePolicy
+    from dronedream_agent_core.workers.process_capture import capture_process
 
     captured = capture_process(
         command,
@@ -4463,7 +4463,7 @@ def compile_fixed_duty_schedule(
 # 输出：
 #   None：发布成功后目标包含完整快照，失败保留原目标。
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
-    from dronedream_agent_core.plugin_files import check_plain_plugin_path
+    from dronedream_agent_core.plugins.files import check_plain_plugin_path
     from dronedream_plugin_sdk.protocol import encode_json
 
     serialized = encode_json(payload, limit=MAX_INPUT_JSON_BYTES, node_limit=2_000_000) + "\n"
@@ -4730,7 +4730,7 @@ def _validated_gps_telemetry(value: Any, *, label: str) -> dict[str, int | str]:
 # 输出：
 #   payload：经过结构预算检查的标准 JSON 值。
 def _load_bounded_json(path: Path, *, label: str) -> Any:
-    from dronedream_agent_core.plugin_files import read_plugin_file
+    from dronedream_agent_core.plugins.files import read_plugin_file
     from dronedream_plugin_sdk.protocol import decode_json
 
     try:
@@ -4910,7 +4910,7 @@ def _read_external_abort_request(path: Path) -> tuple[str, bool]:
     normal PX4 landing cleanup path.
     """
 
-    from dronedream_agent_core.plugin_files import read_plugin_file
+    from dronedream_agent_core.plugins.files import read_plugin_file
     from dronedream_plugin_sdk.protocol import decode_json
 
     try:
@@ -5737,7 +5737,7 @@ async def connect_preflight_with_recovery(
     if not callable(readiness_reader):
         raise RuntimeError('PREFLIGHT_LOCAL_PREPARATION_UNSUPPORTED')
 
-    from dronedream_agent_core.preflight_recovery import (
+    from dronedream_agent_core.runtime.preflight_recovery import (
         TelemetryRateSetupPending,
         run_preflight_recovery,
     )

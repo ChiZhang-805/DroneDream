@@ -26,13 +26,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from uuid import uuid4
 
-from dronedream_agent_core.brake_evidence import ExecutorBrakeApplication
-from dronedream_agent_core.collision import validate_route_clearance
-from dronedream_agent_core.command_cleanup import (
-    FlightCommandAttempts,
-    cleanup_flight_commands,
-)
 from dronedream_agent_core.contracts import (
     GraphRoute,
     Px4CoordinateContract,
@@ -60,48 +55,56 @@ from dronedream_agent_core.contracts import (
     Vector3,
     VehicleAsset,
 )
-from dronedream_agent_core.control_authority import (
+from dronedream_agent_core.control.authority import (
     control_application_category,
     integrate_model_yaw,
     measured_hold_heading,
 )
-from dronedream_agent_core.control_cadence import ControlTickPacer
-from dronedream_agent_core.control_evidence import control_application_record
-from dronedream_agent_core.control_files import (
+from dronedream_agent_core.control.brake_evidence import ExecutorBrakeApplication
+from dronedream_agent_core.control.cadence import ControlTickPacer
+from dronedream_agent_core.control.evidence import control_application_record
+from dronedream_agent_core.control.files import (
     MAX_RUNTIME_REPLACEMENT_BYTES,
     publish_runtime_json,
     read_runtime_object,
     transfer_runtime_file,
 )
-from dronedream_agent_core.control_timing import (
+from dronedream_agent_core.control.timing import (
     LOCAL_CONTROL_MAXIMUM_AGE_SECONDS,
     LOCAL_TRANSPORT_BUDGET_MS,
     validate_model_dispatch_rate,
 )
-from dronedream_agent_core.control_uncertainty import finite_positive_number
-from dronedream_agent_core.executor_finalization import finalize_executor_resources
-from dronedream_agent_core.executor_snapshots import ACTIVE_SNAPSHOTS, ExecutorSnapshots
+from dronedream_agent_core.control.uncertainty import finite_positive_number
 from dronedream_agent_core.hashing import sha256_json
-from dronedream_agent_core.localization_evidence import native_localization_evidence
-from dronedream_agent_core.payload_qualification import decide_asset_checkpoint
-from dronedream_agent_core.perception_lifecycle import capture_control_completion_when_ready
-from dronedream_agent_core.plugin_contracts import PluginResourcePolicy
-from dronedream_agent_core.plugin_files import check_plain_plugin_path, read_plugin_file
-from dronedream_agent_core.process_capture import capture_process
-from dronedream_agent_core.recording import (
-    RuntimeMultimodalDatasetRecord,
-    rgb_capture_success_evidence,
+from dronedream_agent_core.localization.evidence import native_localization_evidence
+from dronedream_agent_core.maps.collision import ClearanceMap, validate_route_clearance
+from dronedream_agent_core.payload.qualification import decide_asset_checkpoint
+from dronedream_agent_core.perception.lifecycle import capture_control_completion_when_ready
+from dronedream_agent_core.plugins.contracts import PluginResourcePolicy
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
+from dronedream_agent_core.runtime.command_cleanup import (
+    FlightCommandAttempts,
+    cleanup_flight_commands,
 )
-from dronedream_agent_core.runtime_evidence import BoundedRuntimeEvidenceWriter
-from dronedream_agent_core.runtime_progress import next_track_point_index
-from dronedream_agent_core.runtime_replan import replacement_localization_budget_accepted
-from dronedream_agent_core.runtime_scheduling import (
+from dronedream_agent_core.runtime.evidence import BoundedRuntimeEvidenceWriter
+from dronedream_agent_core.runtime.progress import next_track_point_index
+from dronedream_agent_core.runtime.replan import replacement_localization_budget_accepted
+from dronedream_agent_core.runtime.scheduling import (
     InterpreterPauseMonitor,
     configure_sensor_thread_handoff,
     retained_interpreter_baseline,
+    sensor_worker_gc_budget,
 )
-from dronedream_agent_core.sensor_runtime import verify_magnetic_parameters
-from dronedream_agent_core.training.payload_checkpoint import decide_payload_teacher_checkpoint
+from dronedream_agent_core.sensors.recording import (
+    RuntimeMultimodalDatasetRecord,
+    rgb_capture_success_evidence,
+    rgb_observable,
+)
+from dronedream_agent_core.sensors.runtime import verify_magnetic_parameters
+from dronedream_agent_core.training.payload.checkpoint import decide_payload_teacher_checkpoint
+from dronedream_agent_core.workers.finalization import finalize_executor_resources
+from dronedream_agent_core.workers.process_capture import capture_process
+from dronedream_agent_core.workers.snapshots import ACTIVE_SNAPSHOTS, ExecutorSnapshots
 from dronedream_plugin_sdk.protocol import MAX_MESSAGE_BYTES, decode_json
 
 
@@ -168,6 +171,7 @@ _LOCAL_CONTROL_PHASES = {
     "STATIC_CORRIDOR_CONTROL_CONTINUITY",
     "MODEL_AUTHORITY_HOLD",
     "LOCAL_CLEARANCE_RECOVERY",
+    "RECOVERY_RETRY",
     "HOLDING",
     "LOCAL_SLOW",
     "LOCAL_REPLAN",
@@ -348,6 +352,16 @@ def _clear_local_control_phase(path: Path) -> None:
     _atomic_json(path, dict(saved_enclosing))
 
 
+class ObservationFramePending(RuntimeError):
+    """The latest source frame is temporarily unusable; never reuse an older frame."""
+
+
+class ActionReturnRequired(RuntimeError):
+    def __init__(self, receipt):
+        super().__init__(f"runtime domain action rejected: {receipt.step_id}")
+        self.receipt = receipt
+
+
 class UserDirectedLanding(RuntimeError):
     """A user interruption intentionally superseded the prepared mission."""
 
@@ -522,6 +536,7 @@ class SpawnRelativeOffboardClient:
                 ):
                     return
                 self._last_heading_tracking_timestamp_us = timestamp_us
+                self._measured_yaw = (observed_yaw_deg, time.monotonic() - sample_age_seconds)
             self._heading_tracking_commanded_deg.append(float(commanded_yaw_deg))
             self._heading_tracking_observed_deg.append(observed_yaw_deg)
             self._heading_tracking_sample_ages_seconds.append(sample_age_seconds)
@@ -2972,6 +2987,7 @@ async def _invoke_runtime_action_driver(
     control_maintained_externally: bool = False,
     run_dir: Path | None = None,
     observation_change_view: Callable[[float], Awaitable[dict[str, Any]]] | None = None,
+    observation_view_choices: Callable[..., Awaitable[bool]] | None = None,
 ) -> dict[str, Any]:
     if step.driver == "mavsdk-camera":
         if os.environ.get("DRONEDREAM_SIMULATION_ONBOARD_RGB_DATASET"):
@@ -2979,22 +2995,30 @@ async def _invoke_runtime_action_driver(
             async def capture():
                 started = time.monotonic()
                 step_digest = sha256_json(step)
+                refresh_count = 0
                 while True:
-                    simulation_capture = await asyncio.to_thread(
-                        _verified_simulation_onboard_rgb_capture,
-                        step.parameters,
-                        minimum_sample_monotonic_seconds=started,
-                    )
+                    try:
+                        simulation_capture = await asyncio.to_thread(
+                            _verified_simulation_onboard_rgb_capture,
+                            step.parameters,
+                            minimum_sample_monotonic_seconds=started,
+                        )
+                    except ObservationFramePending:
+                        # The outer action deadline and hold owner remain active.
+                        # Retry only a newly published source, never an older healthy row.
+                        refresh_count += 1
+                        simulation_capture = None
                     if simulation_capture is not None:
                         simulation_capture["action_step_sha256"] = step_digest
                         if "pose bound" in rgb_capture_success_evidence(
                             simulation_capture, step_sha256=step_digest
                         ):
+                            simulation_capture["capture_refresh_count"] = refresh_count
                             return simulation_capture
                     await asyncio.sleep(min(0.05, 1.0 / rate_hz))
 
             if "observation" in step.parameters and run_dir is not None:
-                from dronedream_agent_core.observation import observe_camera_action
+                from dronedream_agent_core.vision.review import observe_camera_action
 
                 return await observe_camera_action(
                     step=step,
@@ -3005,6 +3029,8 @@ async def _invoke_runtime_action_driver(
                     dataset_root=Path(os.environ["DRONEDREAM_SIMULATION_ONBOARD_RGB_DATASET"]),
                     semantic_sha256=os.environ.get("DRONEDREAM_OBSERVATION_MAP_SHA256", ""),
                     flight_id=os.environ.get("DRONEDREAM_OBSERVATION_FLIGHT_ID", ""),
+                    view_choices_provider=observation_view_choices,
+                    parallax=os.environ.get("DRONEDREAM_OBSERVATION_PARALLAX") == "1",
                 )
             return await capture()
         return await client.execute_camera_command(step.parameters)
@@ -3185,8 +3211,10 @@ def _verified_simulation_onboard_rgb_capture(
         ):
             raise ValueError("simulation onboard RGB clock or age budget is invalid")
         age_seconds = (observed_at - record.recorded_at_unix_ms) / 1_000.0
-        if not 0.0 <= age_seconds <= maximum_age_seconds:
-            raise RuntimeError("simulation onboard RGB evidence is stale")
+        if age_seconds < 0.0:
+            raise RuntimeError("simulation onboard RGB clock is in the future")
+        if age_seconds > maximum_age_seconds:
+            raise ObservationFramePending("simulation onboard RGB evidence is stale")
         pose = record.state.get("rgb_pose_binding")
         sensor_id = pose.get("sensor_id") if isinstance(pose, dict) else None
         rgb_statuses = [
@@ -3195,12 +3223,13 @@ def _verified_simulation_onboard_rgb_capture(
             if status.modality == "rgb-camera"
             and (sensor_id is None or status.sensor_id == sensor_id)
         ]
+        if len(rgb_statuses) != 1:
+            raise RuntimeError("simulation onboard RGB sensor identity is invalid")
         if (
-            len(rgb_statuses) != 1
-            or any(status.health != "healthy" for status in rgb_statuses)
+            any(not rgb_observable(status) for status in rgb_statuses)
             or not record.sensor_snapshot.ready_for_motion
         ):
-            raise RuntimeError("simulation onboard RGB sensor is not healthy")
+            raise ObservationFramePending("simulation onboard RGB sensor is not healthy")
         # 落盘是记录时间，不是曝光时间。保留 RGB 原采样年龄及快照中的传感器年龄，
         # 再加落盘后的墙钟耗时；迟到记录不能把旧图像刷新成新图像。
         rgb_age_at_record = (
@@ -3220,8 +3249,10 @@ def _verified_simulation_onboard_rgb_capture(
             rgb_age_at_record,
             snapshot_age_at_record + max(status.sample_age_seconds for status in rgb_statuses),
         )
-        if not math.isfinite(age_seconds) or age_seconds > maximum_age_seconds:
-            raise RuntimeError("simulation onboard RGB source is stale")
+        if not math.isfinite(age_seconds):
+            raise RuntimeError("simulation onboard RGB source timing is invalid")
+        if age_seconds > maximum_age_seconds:
+            raise ObservationFramePending("simulation onboard RGB source is stale")
         frame_path = (dataset_root / record.rgb_relative_path).resolve()
         if dataset_root.resolve() not in frame_path.parents or not frame_path.is_file():
             raise RuntimeError("simulation onboard RGB artifact path is invalid")
@@ -3373,14 +3404,60 @@ async def _await_runtime_action_while_holding(
     origin_yaw = float(setpoint.yaw_deg)
     commanded_yaw = origin_yaw
     requested_yaw = origin_yaw
+    requested_position = setpoint
+    observation_deadline = asyncio.get_running_loop().time() + step.timeout_seconds
     observation_heading_initialized = False
     last_heading_tick = asyncio.get_running_loop().time()
     observation_yaw_rate = min(10.0, float(getattr(client, "_maximum_yaw_rate_deg_s", 10.0)))
 
-    async def change_view(relative_yaw_deg: float) -> dict[str, Any]:
-        """Only request bounded yaw; the existing hold/safety owner sends every setpoint."""
+    def checked_clearance(report):
+        return (report is not None and report.accepted
+                and report.semantic_sha256 == os.environ.get("DRONEDREAM_OBSERVATION_MAP_SHA256"))
+
+    def view_position(rise_m: float, back_m: float, back_heading_ned_deg: float | None = None):
+        heading = math.radians(origin_yaw if back_heading_ned_deg is None else back_heading_ned_deg)
+        return replace(setpoint, down_m=setpoint.down_m - rise_m,
+                       north_m=setpoint.north_m - back_m * math.cos(heading),
+                       east_m=setpoint.east_m - back_m * math.sin(heading))
+
+    def translation_authorized(rise_m: float, back_m: float) -> bool:
+        mode = step.parameters["observation"].get("viewpoint_mode")
+        return (mode in {"vertical-yaw", "local-view"}
+                and math.isfinite(rise_m) and 0.0 <= rise_m <= 16.0
+                and math.isfinite(back_m) and 0.0 <= back_m <= 32.0
+                and (back_m == 0.0 or mode == "local-view"))
+
+    async def available_position(rise_m: float, *, back_m: float = 0.0,
+                                 back_heading_ned_deg: float | None = None) -> bool:
+        if (not can_turn or not translation_authorized(rise_m, back_m)
+                or back_heading_ned_deg is not None and (
+                    not math.isfinite(back_heading_ned_deg)
+                    or not -180 <= back_heading_ned_deg < 180)
+                or not observation_heading_initialized
+                or not callable(getattr(client, "observation_clearance", None))):
+            return False
+        target = view_position(rise_m, back_m, back_heading_ned_deg)
+        report = await client.observation_clearance(target)
+        return checked_clearance(report)
+
+    async def change_view(relative_yaw_deg: float, *, rise_m: float = 0.0,
+                          back_m: float = 0.0,
+                          back_heading_ned_deg: float | None = None) -> dict[str, Any]:
+        """Request a checked view; the existing hold/safety owner sends every setpoint."""
         nonlocal requested_yaw, origin_yaw, commanded_yaw, observation_heading_initialized
-        if not can_turn or not math.isfinite(relative_yaw_deg) or abs(relative_yaw_deg) > 60.0:
+        nonlocal requested_position
+        maximum_yaw = step.parameters["observation"].get("maximum_yaw_offset_deg", 60.0)
+        if (not can_turn or type(maximum_yaw) not in (int, float)
+                or maximum_yaw not in (60.0, 180.0)
+                or maximum_yaw == 180.0
+                and step.parameters["observation"].get("viewpoint_mode") != "local-view"
+                or not math.isfinite(relative_yaw_deg) or abs(relative_yaw_deg) > maximum_yaw):
+            raise ValueError("OBSERVATION_VIEWPOINT_NOT_AUTHORIZED")
+        if (not math.isfinite(rise_m) or not 0.0 <= rise_m <= 16.0
+                or not math.isfinite(back_m) or not 0.0 <= back_m <= 32.0
+                or back_heading_ned_deg is not None and (
+                    not math.isfinite(back_heading_ned_deg)
+                    or not -180 <= back_heading_ned_deg < 180)):
             raise ValueError("OBSERVATION_VIEWPOINT_NOT_AUTHORIZED")
         if not observation_heading_initialized:
             measured = await client.sample_heading_deg(0.5)
@@ -3388,9 +3465,39 @@ async def _await_runtime_action_while_holding(
                 raise ValueError("OBSERVATION_HEADING_UNAVAILABLE")
             origin_yaw = commanded_yaw = measured
             observation_heading_initialized = True
+        clearance = None
+        target = view_position(rise_m, back_m, back_heading_ned_deg)
+        distance = math.dist(
+            (target.north_m, target.east_m, target.down_m),
+            (requested_position.north_m, requested_position.east_m, requested_position.down_m))
+        moved = distance > 1e-9
+        if moved:
+            if (not translation_authorized(rise_m, back_m)
+                    or not callable(getattr(client, "observation_clearance", None))):
+                raise ValueError("OBSERVATION_VIEWPOINT_NOT_AUTHORIZED")
+            clearance = await client.observation_clearance(target)
+            if not checked_clearance(clearance):
+                raise ValueError("OBSERVATION_VIEWPOINT_CLEARANCE_REJECTED")
+            requested_position = target
         requested_yaw = origin_yaw + relative_yaw_deg
+        # Every observation (including a stationary rescan and restoration) is a
+        # new goal epoch. Position equality must not revive an earlier decision.
+        client._observation_goal_setpoint = target
+        client._observation_goal_id = "observation-" + uuid4().hex
+        client._observation_goal_heading = (requested_yaw + 180.0) % 360.0 - 180.0
+        client._observation_goal_deadline = observation_deadline
         client._observation_heading_active = True
-        deadline = asyncio.get_running_loop().time() + 12.0
+        # The integrator follows the unwrapped requested offset (including
+        # restoration). A permitted large turn must fit its own rate limit.
+        # Guarded refreshes can take longer than one control period. The
+        # maximum permitted yaw speed is not a guaranteed minimum speed.
+        # Renew the short watchdog only on *measured* angular progress,
+        # never on requested setpoints or by extending the action budget.
+        turn_seconds = abs(requested_yaw - commanded_yaw) / observation_yaw_rate
+        started = asyncio.get_running_loop().time()
+        deadline = min(observation_deadline, started + max(
+            turn_seconds + 8.0, max(45.0, distance / 0.5 + 8.0) if moved else 12.0))
+        best_error = None
         stable_since = None
         while asyncio.get_running_loop().time() < deadline:
             heading = await client.sample_heading_deg(0.5)
@@ -3404,23 +3511,39 @@ async def _await_runtime_action_while_holding(
             )
             values = (*position, heading, observed.north_m_s, observed.east_m_s, observed.down_m_s)
             position_error = math.dist(
-                position, (setpoint.north_m, setpoint.east_m, setpoint.down_m)
+                position, (target.north_m, target.east_m, target.down_m)
             )
             speed = math.sqrt(sum(v * v for v in values[-3:]))
-            stable = all(math.isfinite(v) for v in values) and (
-                abs((heading - requested_yaw + 180.0) % 360.0 - 180.0) <= 3.0
-                and position_error <= 0.3
-                and speed <= 0.2
-            )
+            yaw_error = abs((heading - requested_yaw + 180.0) % 360.0 - 180.0)
+            fresh = all(math.isfinite(v) for v in values)
+            tolerance = min(.3, distance*.22) if moved else .3
+            settled = fresh and position_error <= tolerance and speed <= 0.2
+            stable = settled and yaw_error <= 3.0
             now = asyncio.get_running_loop().time()
+            if now >= deadline:
+                break
+            if not moved and settled and turn_seconds > 0:
+                if best_error is None:
+                    best_error = yaw_error
+                elif yaw_error <= best_error - 2.0:
+                    best_error = yaw_error
+                    deadline = min(observation_deadline, max(deadline, now + 12.0))
             stable_since = (stable_since if stable_since is not None else now) if stable else None
             if stable_since is not None and now - stable_since >= 0.4:
                 return {
                     "requested_yaw_offset_deg": relative_yaw_deg,
+                    **({"requested_rise_m": rise_m} if rise_m else {}),
+                    **({"requested_back_m": back_m} if back_m else {}),
+                    **({"back_heading_ned_deg": back_heading_ned_deg}
+                       if back_heading_ned_deg is not None else {}),
+                    **({"clearance": clearance.model_dump(mode="json")} if clearance else {}),
                     "origin_heading_ned_deg": origin_yaw,
                     "target_heading_ned_deg": (requested_yaw + 180.0) % 360.0 - 180.0,
                     "measured_heading_ned_deg": heading,
                     "position_ned_m": list(position),
+                    **({"position_world_enu_m": client.observation_world_position(
+                        observed).model_dump(mode="json")}
+                       if callable(getattr(client, "observation_world_position", None)) else {}),
                     "position_error_m": position_error,
                     "speed_mps": speed,
                     "stable_duration_seconds": now - stable_since,
@@ -3471,6 +3594,7 @@ async def _await_runtime_action_while_holding(
             control_maintained_externally=True,
             run_dir=run_dir,
             observation_change_view=change_view if can_turn else None,
+            observation_view_choices=available_position if can_turn else None,
         )
     )
     pending_interruption: RuntimeInterruptDetected | None = None
@@ -3490,12 +3614,16 @@ async def _await_runtime_action_while_holding(
                 if interruption is not None:
                     raise interruption
             now = asyncio.get_running_loop().time()
-            max_yaw_step = observation_yaw_rate * min(0.1, now - last_heading_tick)
+            # Ease out near a requested exposure without exceeding the qualified yaw rate.
+            # Preserve full speed for large turns and the measured-settling gate.
+            remaining = abs(requested_yaw - commanded_yaw)
+            turn_rate = min(observation_yaw_rate, max(1.0, math.sqrt(36.0 * remaining)))
+            max_yaw_step = turn_rate * min(0.1, now - last_heading_tick)
             delta = max(-max_yaw_step, min(max_yaw_step, requested_yaw - commanded_yaw))
             commanded_yaw += delta
             last_heading_tick = now
             planned = (
-                replace(setpoint, yaw_deg=(commanded_yaw + 180.0) % 360.0 - 180.0)
+                replace(requested_position, yaw_deg=(commanded_yaw + 180.0) % 360.0 - 180.0)
                 if can_turn
                 else setpoint
             )
@@ -3518,8 +3646,16 @@ async def _await_runtime_action_while_holding(
             await asyncio.sleep(1.0 / rate_hz)
 
     previous_observation_heading = getattr(client, "_observation_heading_active", False)
+    previous_observation_goal = getattr(client, "_observation_goal_setpoint", None)
+    previous_observation_deadline = getattr(client, "_observation_goal_deadline", None)
+    previous_observation_id = getattr(client, "_observation_goal_id", None)
+    previous_observation_yaw = getattr(client, "_observation_goal_heading", None)
     if observation_active:
         client._observation_heading_active = False
+        client._observation_goal_setpoint = None
+        client._observation_goal_deadline = None
+        client._observation_goal_id = None
+        client._observation_goal_heading = None
     holding = asyncio.create_task(maintain_hold())
     try:
         # 原先串行 await refresh 会等待旧载荷状态恢复，导致已确认的挂载/托管
@@ -3548,6 +3684,10 @@ async def _await_runtime_action_while_holding(
         await asyncio.gather(holding, operation, return_exceptions=True)
         if observation_active:
             client._observation_heading_active = previous_observation_heading
+            client._observation_goal_setpoint = previous_observation_goal
+            client._observation_goal_deadline = previous_observation_deadline
+            client._observation_goal_id = previous_observation_id
+            client._observation_goal_heading = previous_observation_yaw
 
 
 # 功能：
@@ -3690,7 +3830,25 @@ async def _execute_runtime_action_step(
         issue_codes=issue_codes or ["RUNTIME_ACTION_EXECUTION_REJECTED"],
     )
     _atomic_json(receipt_path, receipt)
+    if step.driver == "mavsdk-camera" and step.fallback == "return":
+        raise ActionReturnRequired(receipt)
     raise RuntimeError(f"runtime domain action rejected: {step.step_id}")
+
+
+def _prepared_return_available(checkpoints, checkpoint, actions, failed_step_id, completed):
+    """Only resume an already approved direct return; never skip a business leg."""
+    remaining = [c for c in checkpoints.checkpoints
+                 if c.track_point_index > checkpoint.track_point_index]
+    return bool(
+        checkpoints.return_node is not None
+        and remaining and remaining[-1].target_node == checkpoints.return_node
+        and len({c.segment_id for c in remaining}) == 1
+        and actions is not None
+        and any(s.step_id == failed_step_id and s.driver == "mavsdk-camera"
+                and s.fallback == "return" and s.checkpoint_id == checkpoint.checkpoint_id
+                for s in actions.steps)
+        and all(s.step_id == failed_step_id or s.step_id in completed for s in actions.steps)
+    )
 
 
 # 功能：
@@ -3871,6 +4029,21 @@ def _setpoint_world_enu(
     )
 
 
+def _configure_observation(client, args, coordinate_contract):
+    """Use the selected safety owner for views, including the continuous actor.
+
+    This admits view requests, not direct yaw commands: model-required dispatch
+    still needs a fresh model decision and its ordinary safety lease.
+    """
+    client.observation_provider = getattr(args, "observation_provider", None)
+    client.observation_turn_authorized = bool(
+        args.local_safety_required and args.local_safety_command is not None
+        and (args.independent_route_control or args.require_model_control_authority)
+    )
+    client.observation_world_position = lambda observed: _setpoint_world_enu(
+        observed, coordinate_contract)
+
+
 # 功能：
 #   将实测位置换到当前目标所属参考系，使用本次控制实际绑定的定位偏移。
 # 输入：
@@ -3987,6 +4160,7 @@ def _record_model_control_application(
             if command.decision.action in {"continue", "slow"}
             else "independent-route-hold"
         )
+    args._cruise_receipt = None
     counts = dict(getattr(args, "_model_control_application_counts", {}))
     counts[category] = counts.get(category, 0) + 1
     args._model_control_application_counts = counts
@@ -4031,7 +4205,18 @@ def _record_model_control_application(
             and pending_yaw[1] is not None
         ):
             args._model_body_control_yaw_deg = float(yaw_deg)
+            if (category == "independent-route-motion" and velocity_ned_mps is not None
+                    and command.decision.control_source == "route-target"):
+                args._cruise_receipt = {
+                    "accepted_ms": accepted_at, "command_sha256": pending_yaw[0],
+                    "sequence": sum(counts.values()),
+                    "brakes": getattr(args, "_executor_brake_application_count", 0),
+                    "speed_mps": math.hypot(*velocity_ned_mps[:2]),
+                    "yaw_dps": pending_yaw[1]["clockwise_rate_dps"],
+                }
         _clear_dispatch_input_gap(args)
+        if getattr(args, "independent_route_control", False):
+            args._pace_input = command
     if accepted_in_window and command.model_navigation_authorized:
         args._model_authorized_control_applied_count = (
             getattr(args, "_model_authorized_control_applied_count", 0) + 1
@@ -4249,11 +4434,20 @@ def _setpoint_with_model_body_yaw(
     setpoint: Any,
     command: RuntimeLocalSafetyCommand,
     anchor_heading_deg: float | None = None,
+    observation_heading_active: bool = False,
 ) -> Any:
     decision = command.decision
     args._last_model_yaw_application = None, None
     simulation_teacher = bool(getattr(args, "simulation_teacher_control", False))
     independent_route = bool(getattr(args, "independent_route_control", False))
+    if independent_route and observation_heading_active and decision.action in {"continue", "slow"}:
+        # The observation owner already rate-limits a measured, bounded turn.
+        # Integrating the route controller's zero yaw rate here would overwrite
+        # that request with its old heading. Translation and command leases still
+        # pass through the same safety dispatcher below. Re-anchor route yaw on
+        # resumption instead of keeping its pre-observation integrator state.
+        args._model_body_control_yaw_deg = None
+        return setpoint
     safety_velocity_override = (
         getattr(decision, "control_source", None) == "deterministic-safety-override"
         and getattr(command, "navigation_control_authority", None) == "model-required"
@@ -4370,6 +4564,10 @@ def _navigation_goal_for_schedule(
 #   None：不返回业务数据。
 def _publish_local_safety_target(
     *,
+    inspection_xy=None,
+    cruise_receipt=None,
+    weak_view=None,
+    transport_ms: int = LOCAL_TRANSPORT_BUDGET_MS,
     path: Path | None,
     setpoint: Any,
     coordinate_contract: Px4CoordinateContract,
@@ -4382,11 +4580,21 @@ def _publish_local_safety_target(
     recovery_episode_id: str | None = None,
     tracking_segment_index: int | None = None,
     qualified_route_clearance_m: float | None = None,
+    navigation_goal_heading_ned_deg: float | None = None,
 ) -> None:
     if path is None:
         return
     if control_profile not in {"cruise", "precision"}:
         raise ValueError(f"unsupported navigation control profile: {control_profile}")
+    if navigation_goal_heading_ned_deg is not None and (
+        type(navigation_goal_heading_ned_deg) not in (int, float)
+        or not math.isfinite(navigation_goal_heading_ned_deg)
+        or not -180.0 <= navigation_goal_heading_ned_deg < 180.0
+        or not action_checkpoint_goal
+        or control_profile != "precision"
+        or not (navigation_goal_id or "").startswith("observation-")
+    ):
+        raise ValueError("OBSERVATION_GOAL_HEADING_INVALID")
     if (tracking_segment_index is None) != (qualified_route_clearance_m is None):
         raise ValueError("route localization context must be complete")
     if tracking_segment_index is not None:
@@ -4409,9 +4617,19 @@ def _publish_local_safety_target(
         path,
         {
             "schema_version": "dronedream.local-safety-target.v1",
+            "transport_ms": transport_ms,
+            **({"cruise_receipt": cruise_receipt} if cruise_receipt and not tracking_recovery_active
+               and navigation_goal_heading_ned_deg is None and not action_checkpoint_goal else {}),
+            **({"weak_view": weak_view} if weak_view and not tracking_recovery_active
+               and navigation_goal_heading_ned_deg is None else {}),
+            **({"inspection_xy": inspection_xy}
+               if inspection_xy and action_checkpoint_goal and not tracking_recovery_active
+               and navigation_goal_heading_ned_deg is None else {}),
             "target_position_m": target.model_dump(mode="json"),
             "navigation_goal_position_m": (effective_navigation_goal.model_dump(mode="json")),
             "navigation_goal_id": effective_navigation_goal_id,
+            **({"navigation_goal_heading_ned_deg": navigation_goal_heading_ned_deg}
+               if navigation_goal_heading_ned_deg is not None else {}),
             "control_profile": control_profile,
             "action_checkpoint_goal": action_checkpoint_goal,
             "tracking_recovery_active": tracking_recovery_active,
@@ -4579,6 +4797,9 @@ def _publish_px4_identity_telemetry(
         # Send the unmodified measured packet before durable filesystem I/O.
         # The independent producer is the sole writer after it starts.
         native_channel.send(payload)
+    identity_channel = getattr(args, "_identity_channel", None)
+    if publish_channel and identity_channel is not None:
+        identity_channel.send(payload)
     if durable_write:
         _atomic_json(
             args.run_dir / "runtime-state" / "px4-identity-telemetry.json",
@@ -5328,6 +5549,35 @@ def _clear_dispatch_input_gap(args: argparse.Namespace) -> None:
     args._dispatch_input_hold_setpoint = None
 
 
+def _observe_brake_clock(args, tick, utc_ms, duration_ms, speed):
+    """Only after a SITL clock step, require a stationary second of timely brakes."""
+    reserve, first, last, offset, count = args._sitl_clock_recovery
+    current = utc_ms - tick * 1000
+    if (
+        not 0 <= speed <= _MODEL_AUTHORITY_HOLD_LATCH_SPEED_MPS
+        or not 0 <= duration_ms <= reserve - _CONTROL_TRANSPORT_HEADROOM_MS
+    ):
+        args._sitl_clock_recovery = (reserve, None, None, None, 0)
+        return
+    if last is None or not 0 < tick - last <= .25 or abs(current - offset) > 5:
+        args._sitl_clock_recovery = (reserve, tick, tick, current, 1)
+        return
+    count += 1
+    if tick - first < 1.0 or count < 8:
+        args._sitl_clock_recovery = (reserve, first, tick, offset, count)
+        return
+    # Four full input leases have elapsed on both clocks. This command
+    # still ends in a brake. Future inputs retain the prior latency reserve.
+    args._sitl_clock_recovery = None
+    args._measured_transport_reserve_ms = reserve
+    _record_local_safety_executor_event(
+        args, status="simulation-clock-stable",
+        details={"brake_samples": count, "stable_seconds": tick - first,
+                 "next_reserved_ms": reserve, "deadline_extended": False,
+                 "schedule_advancement_authorized": False},
+    )
+
+
 # 功能：
 #   检查动态导航目标仍有效；静态目标不设此期限，坏时间戳或到期目标不能授权继续运动。
 # 输入：
@@ -5367,7 +5617,7 @@ async def _hold_during_control_input_gap(
     base: ModuleType,
     client: Any,
     setpoint: Any,
-    command: RuntimeLocalSafetyCommand,
+    command: RuntimeLocalSafetyCommand | None,
     coordinate_contract: Px4CoordinateContract,
     phase_path: Path,
     reason: str,
@@ -5378,6 +5628,9 @@ async def _hold_during_control_input_gap(
     """Replace unavailable authority with a measured brake, never route progress."""
 
     now = asyncio.get_running_loop().time()
+    args._pace_input = None
+    if getattr(args, "_route_pace", None) is not None:
+        args._route_pace.reset()
     gap_started = getattr(args, "_dispatch_input_gap_started_at", None)
     if gap_started is None:
         gap_started = args._dispatch_input_gap_started_at = now
@@ -5422,14 +5675,23 @@ async def _hold_during_control_input_gap(
         args._dispatch_input_hold_setpoint = (
             hold if speed <= _MODEL_AUTHORITY_HOLD_LATCH_SPEED_MPS else None
         )
-    await _send_executor_brake(args=args, base=base, client=client, setpoint=hold, reason=reason)
+    recovering = getattr(args, "_sitl_clock_recovery", None) is not None
+    if recovering:
+        tick, utc = asyncio.get_running_loop().time(), int(time.time() * 1000)
+    accepted = await _send_executor_brake(
+        args=args, base=base, client=client, setpoint=hold, reason=reason
+    )
+    if recovering:
+        end = asyncio.get_running_loop().time()
+        duration = max((end - tick) * 1000, accepted - utc) if accepted >= utc else math.inf
+        _observe_brake_clock(args, end, accepted, duration, speed)
     args._last_model_control_authorized = False
     _record_local_safety_executor_event(
         args,
         status=status,
         details={
-            "command_sequence": command.observation_sequence,
-            "command_valid_until_unix_ms": command.valid_until_unix_ms,
+            "command_sequence": command.observation_sequence if command else None,
+            "command_valid_until_unix_ms": command.valid_until_unix_ms if command else None,
             "accepted_at_unix_ms": accepted_at_unix_ms,
             "expired_motion_sent": expired_motion_sent,
             "schedule_advancement_authorized": False,
@@ -5545,6 +5807,18 @@ async def _dispatch_motion_or_brake(
         min(251, math.ceil(measured_elapsed_ms) + _CONTROL_TRANSPORT_HEADROOM_MS),
     )
     args._measured_transport_reserve_ms = next_reserve
+    # A suspended WSL guest can jump several seconds on UTC while the
+    # monotonic send takes milliseconds. Preserve the late receipt and
+    # the 251 ms lockout until simulation brakes verify both clocks.
+    if (
+        next_reserve == 251 and reserve < 251
+        and wall_elapsed_ms - elapsed_ms >= 500
+        and math.ceil(elapsed_ms) + _CONTROL_TRANSPORT_HEADROOM_MS <= reserve
+        and getattr(args, "independent_route_control", False)
+        and getattr(args, "gazebo_vehicle_model_name", None)
+        and getattr(client, "_fusion_inputs_path", None) is not None
+    ):
+        args._sitl_clock_recovery = (reserve, None, None, None, 0)
     if next_reserve > reserve or (
         accepted_at is not None and accepted_at > command.valid_until_unix_ms
     ):
@@ -5745,6 +6019,7 @@ def _record_local_safety_executor_event(
 # 输入：原执行上下文、实际NED设定值（米）和缺失原因；输出：实际接受UNIX毫秒。
 # 该回执不绑定过期模型、不伪造新鲜传感器，也不自动成为合格训练动作或成功飞行。
 async def _send_executor_brake(*, args, base, client, setpoint, reason):
+    args._cruise_receipt = None
     accepted = await _send_position_with_velocity(
         base=base, client=client, setpoint=setpoint, velocity_ned_mps=(0.0, 0.0, 0.0)
     )
@@ -6099,6 +6374,7 @@ def _static_corridor_bridge_clearance(
     observed: Any,
     target_world: Vector3,
     coordinate_contract: Px4CoordinateContract,
+    require_traversability: bool = False,
 ) -> Any | None:
     """Validate the actual recovery segment before granting bridge motion."""
 
@@ -6139,10 +6415,41 @@ def _static_corridor_bridge_clearance(
             vehicle_diameter_m=vehicle.body_radius_m * 2.0,
             vehicle_height_m=vehicle.body_height_m,
             sample_interval_m=0.05,
+            prepared=getattr(args, "_clearance_map", None),
+            **({"require_traversability": True} if require_traversability else {}),
         )
     except (AttributeError, OSError, TypeError, ValueError):
         return None
     return report if report.accepted else None
+
+
+def _simulation_bridge_target(args: argparse.Namespace, base: ModuleType, observed: Any,
+                              target: Any) -> Any:
+    """Limit both position lead and its derived feed-forward on a camera gap."""
+    if not (getattr(args, "independent_route_control", False)
+            and getattr(args, "gazebo_vehicle_model_name", None)):
+        return target
+    # A velocity cap alone leaves PX4's position loop aiming at the far end
+    # of the corridor after a long hold. Keep this single refresh inside the
+    # already checked segment. Never change the waypoint or its arrival gate.
+    current = _control_vector3(
+        (observed.north_m, observed.east_m, observed.down_m), "bridge position"
+    )
+    delta = _control_vector3(
+        (target.north_m - current[0], target.east_m - current[1], target.down_m - current[2]),
+        "bridge displacement",
+    )
+    distance = math.hypot(*delta)
+    lead_m = 0.5
+    if distance <= lead_m:
+        return target
+    scale = lead_m / distance
+    return base.Setpoint(
+        north_m=current[0] + delta[0] * scale,
+        east_m=current[1] + delta[1] * scale,
+        down_m=current[2] + delta[2] * scale,
+        yaw_deg=target.yaw_deg,
+    )
 
 
 # 功能：
@@ -6321,8 +6628,20 @@ async def _apply_local_safety(
 ) -> Any:
     """Pause schedule advancement while a short-lived repair command is active."""
 
+    navigation_goal_heading_ned_deg = None
     if not getattr(client, "_observation_heading_active", False):
         planned_setpoint = _simulated_route_reference(args, planned_setpoint)
+    else:
+        observation_goal = getattr(client, "_observation_goal_setpoint", None)
+        if observation_goal is not None:
+            # A position request alone cannot steer the independent velocity policy:
+            # publish the same checked goal through its normal safety input as well.
+            navigation_goal_position_m = _setpoint_world_enu(observation_goal, coordinate_contract)
+            navigation_goal_id = client._observation_goal_id
+            navigation_goal_heading_ned_deg = client._observation_goal_heading
+            navigation_goal_deadline_monotonic = client._observation_goal_deadline
+            control_profile, action_checkpoint_goal = "precision", True
+            tracking_recovery_active = True
     args._last_route_feedforward_suppressed_for_lead = False
     args._last_route_feedforward_lead_m = 0.0
     args._last_applied_velocity_feedforward_ned_mps = planned_velocity_ned_mps
@@ -6335,20 +6654,32 @@ async def _apply_local_safety(
         navigation_goal_deadline_monotonic,
         asyncio.get_running_loop().time(),
     )
-    _publish_local_safety_target(
-        path=args.local_safety_target,
-        setpoint=planned_setpoint,
-        coordinate_contract=coordinate_contract,
-        navigation_goal_position_m=navigation_goal_position_m,
-        navigation_goal_id=navigation_goal_id,
-        control_profile=control_profile,
-        action_checkpoint_goal=action_checkpoint_goal,
-        tracking_recovery_active=tracking_recovery_active,
-        decision_trigger=decision_trigger,
-        recovery_episode_id=recovery_episode_id,
-        tracking_segment_index=tracking_segment_index,
-        qualified_route_clearance_m=qualified_route_clearance_m,
-    )
+
+    def publish_target():
+        _publish_local_safety_target(
+            path=args.local_safety_target,
+            cruise_receipt=getattr(args, "_cruise_receipt", None),
+            weak_view=(client.weak_view(time.monotonic())
+                       if getattr(args, "independent_route_control", False)
+                       and callable(getattr(client, "weak_view", None)) else None),
+            inspection_xy=getattr(args, "_inspection_points", {}).get(navigation_goal_id),
+            transport_ms=getattr(args, "_measured_transport_reserve_ms",
+                                 LOCAL_TRANSPORT_BUDGET_MS),
+            setpoint=planned_setpoint,
+            coordinate_contract=coordinate_contract,
+            navigation_goal_position_m=navigation_goal_position_m,
+            navigation_goal_id=navigation_goal_id,
+            control_profile=control_profile,
+            action_checkpoint_goal=action_checkpoint_goal,
+            tracking_recovery_active=tracking_recovery_active,
+            decision_trigger=decision_trigger,
+            recovery_episode_id=recovery_episode_id,
+            tracking_segment_index=tracking_segment_index,
+            qualified_route_clearance_m=qualified_route_clearance_m,
+            navigation_goal_heading_ned_deg=navigation_goal_heading_ned_deg,
+        )
+
+    publish_target()
     if args.local_safety_command is None:
         await _send_position_with_velocity(
             base=base,
@@ -6373,12 +6704,32 @@ async def _apply_local_safety(
     repair_hold_setpoint: Any | None = None
     context_mismatch_started_at: float | None = None
     command_unavailable_started_at: float | None = None
+    clock_deadline = None
     while True:
         # 局部等待/重规划不能吞掉用户停止或上层故障请求。
         if getattr(args, "abort_file", None) is not None:
             base._raise_if_external_abort_requested(args.abort_file)
         await _begin_local_control_tick(args)
         _require_live_navigation_goal(navigation_goal_deadline_monotonic, loop.time())
+        if getattr(args, "_sitl_clock_recovery", None) is not None:
+            # A locked producer can publish only holds. These do not sample the
+            # brake clock. Run the measured brake here before reading any pair,
+            # including a fresh hold or an empty channel. Never advance a leg.
+            if clock_deadline is None:
+                clock_deadline = min(repair_absolute_deadline, loop.time() + 8.)
+                args._last_fresh_local_safety_command = None
+                args._last_fresh_local_safety_monotonic = None
+            if loop.time() >= clock_deadline:
+                raise UserDirectedLanding("SITL_CLOCK_RECOVERY_TIMEOUT")
+            await _hold_during_control_input_gap(
+                args=args, base=base, client=client, setpoint=planned_setpoint, command=None,
+                coordinate_contract=coordinate_contract, phase_path=phase_path,
+                reason="clock-recovery", status="clock-recovery-braked", expired_motion_sent=False,
+            )
+            if args._sitl_clock_recovery is None:
+                publish_target()
+            continue
+        clock_deadline = None
         observed = await _refresh_px4_identity_telemetry(
             args=args,
             client=client,
@@ -6389,6 +6740,26 @@ async def _apply_local_safety(
         # same fresh sample instead of awaiting the next PX4 telemetry frame a
         # second time in one nominal control period.
         args._last_px4_control_observation = observed
+        if (getattr(client, "_observation_heading_active", False)
+                and getattr(client, "_observation_goal_id", None) != navigation_goal_id):
+            # A view request can arrive while this refresh waits for telemetry.
+            # End the old wait with a measured brake; the next shared refresh
+            # publishes the new epoch instead of continuing the old motion.
+            if observed is None or not all(math.isfinite(getattr(observed, name, math.nan))
+                                          for name in ("north_m", "east_m", "down_m")):
+                raise UserDirectedLanding("OBSERVATION_HANDOVER_REQUIRES_FRESH_TELEMETRY")
+            heading = await _hold_heading_or_brake(
+                args, client, observed, planned_setpoint.yaw_deg,
+                bool(getattr(args, "require_model_control_authority", False)),
+            )
+            if heading is None:
+                return planned_setpoint  # Heading helper already dispatched a zero-rate brake.
+            hold = base.Setpoint(north_m=observed.north_m, east_m=observed.east_m,
+                                 down_m=observed.down_m, yaw_deg=heading)
+            await _send_executor_brake(args=args, base=base, client=client,
+                                       setpoint=hold, reason="goal-amended")
+            args._last_model_control_authorized = False
+            return hold
         effective_planned_velocity_ned_mps = planned_velocity_ned_mps
         if observed is not None:
             (
@@ -6551,6 +6922,9 @@ async def _apply_local_safety(
                     world=corrected_world,
                     yaw_deg=float(planned_setpoint.yaw_deg),
                     coordinate_contract=coordinate_contract,
+                )
+                continuity_setpoint = _simulation_bridge_target(
+                    args, base, observed, continuity_setpoint
                 )
                 seed_velocity = continuity_seed.decision.selected_velocity_mps
                 seed_speed_mps = math.sqrt(
@@ -6953,8 +7327,20 @@ async def _apply_local_safety(
             # independently observed healthy frame.  Holds caused by an
             # obstacle, localization uncertainty, or model denial never seed
             # the bridge window.
-            args._last_fresh_local_safety_monotonic = loop.time()
+            from dronedream_agent_core.control.timing import source_tick
+
+            args._bridge_source = source_tick(
+                command, getattr(args, "_bridge_source", None),
+                now=loop.time(), utc_ms=int(time.time() * 1000),
+            )
+            args._last_fresh_local_safety_monotonic = args._bridge_source[1]
             args._last_fresh_local_safety_command = command.model_copy(deep=True)
+        elif (command.decision.action != "hold" or not perception_issue_codes
+              or (not perception_issue_codes.issubset(_STATIC_CORRIDOR_PERCEPTION_BRIDGE_ISSUES)
+                  and perception_issue_codes != _STATIC_CORRIDOR_TIMING_BRIDGE_ISSUES)):
+            # A hazard or explicit stop revokes any preceding clear segment.
+            args._last_fresh_local_safety_monotonic = None
+            args._last_fresh_local_safety_command = None
         if _stationary_route_setpoint_is_complete(
             command=command,
             observed=observed,
@@ -7027,6 +7413,7 @@ async def _apply_local_safety(
                 yaw_deg=float(planned_setpoint.yaw_deg),
                 coordinate_contract=coordinate_contract,
             )
+            bridge_setpoint = _simulation_bridge_target(args, base, observed, bridge_setpoint)
             bridge_velocity_ned_mps = _recovery_position_velocity_feedforward(
                 observed=observed,
                 target_setpoint=bridge_setpoint,
@@ -7178,6 +7565,7 @@ async def _apply_local_safety(
                 setpoint=planned_setpoint,
                 command=command,
                 anchor_heading_deg=initial_heading,
+                observation_heading_active=getattr(client, "_observation_heading_active", False),
             )
             selected = command.decision.selected_velocity_mps
             velocity_ned = selected.y, selected.x, -selected.z
@@ -7601,20 +7989,7 @@ async def _apply_local_safety(
                 },
             )
             return safe_setpoint
-        _publish_local_safety_target(
-            path=args.local_safety_target,
-            setpoint=planned_setpoint,
-            coordinate_contract=coordinate_contract,
-            navigation_goal_position_m=navigation_goal_position_m,
-            navigation_goal_id=navigation_goal_id,
-            control_profile=control_profile,
-            action_checkpoint_goal=action_checkpoint_goal,
-            tracking_recovery_active=tracking_recovery_active,
-            decision_trigger=decision_trigger,
-            recovery_episode_id=recovery_episode_id,
-            tracking_segment_index=tracking_segment_index,
-            qualified_route_clearance_m=qualified_route_clearance_m,
-        )
+        publish_target()
 
 
 # 功能：
@@ -7767,6 +8142,7 @@ async def _tracking_gate_tick(
         local_recovery_control_active = recovery_active
     args._last_tracking_local_recovery_control_required = False
     args._last_px4_control_observation = None
+    args._last_tracking_goal_distance_m = None
     # Grouped look-ahead targets keep ordinary flight smooth, but a true
     # cross-track recovery must converge on the *current* route reference.
     # Reusing the grouped future target here asks the radial recovery
@@ -7959,7 +8335,7 @@ async def _tracking_gate_tick(
         # a lower-rate telemetry tick.
         sample_now = True
     if not sample_now:
-        return True, None
+        return _reference_due(args, tracking_ready=True), None
 
     observed = getattr(args, "_last_px4_control_observation", None)
     args._last_px4_control_observation = None
@@ -8055,19 +8431,17 @@ async def _tracking_gate_tick(
     model_controller_target_reached: bool | None = None
     model_reference_catch_up_authorized: bool | None = None
     position_error_m = controller_position_error_m
+    navigation_goal_payload = context.get("navigation_goal_position_m") if context else None
+    navigation_goal_id = str(context.get("navigation_goal_id")) if context else None
+    if isinstance(navigation_goal_payload, dict) and navigation_goal_id:
+        navigation_goal = Vector3.model_validate(navigation_goal_payload)
+        args._last_tracking_goal_distance_m = math.dist(
+            tuple(observed_world_collision_center[axis] for axis in "xyz"),
+            (navigation_goal.x, navigation_goal.y, navigation_goal.z),
+        )
     if model_control_required:
-        navigation_goal_payload = context.get("navigation_goal_position_m") if context else None
-        navigation_goal_id = str(context.get("navigation_goal_id")) if context else None
         if isinstance(navigation_goal_payload, dict) and navigation_goal_id:
-            navigation_goal = Vector3.model_validate(navigation_goal_payload)
-            model_goal_distance_m = math.dist(
-                (
-                    observed_world_collision_center["x"],
-                    observed_world_collision_center["y"],
-                    observed_world_collision_center["z"],
-                ),
-                (navigation_goal.x, navigation_goal.y, navigation_goal.z),
-            )
+            model_goal_distance_m = args._last_tracking_goal_distance_m
             planned_world = _setpoint_world_enu(planned_setpoint, coordinate_contract)
             planned_goal_distance_m = math.dist(
                 (planned_world.x, planned_world.y, planned_world.z),
@@ -8228,11 +8602,15 @@ async def _tracking_gate_tick(
     if model_control_required and not model_progress_hold:
         local_recovery_control_required = not may_advance
     args._last_tracking_local_recovery_control_required = local_recovery_control_required
+    release = may_advance if model_control_required else _reference_due(
+        args, tracking_ready=may_advance, lag_m=route_along_track_lag_m,
+        limit_m=route_along_track_lag_limit_m, speed=speed_mps,
+    )
     if model_control_required and may_advance:
         args._model_authorized_schedule_advance_count = (
             getattr(args, "_model_authorized_schedule_advance_count", 0) + 1
         )
-    elif not model_control_required and may_advance:
+    elif not model_control_required and release:
         args._route_fallback_schedule_advance_count = (
             getattr(args, "_route_fallback_schedule_advance_count", 0) + 1
         )
@@ -8257,6 +8635,7 @@ async def _tracking_gate_tick(
         "route_schedule_position_error_m": route_schedule_position_error_m,
         "route_tangent_available": bool(route_tracking_errors["tangent_available"]),
         "route_cross_track_error_m": route_cross_track_error_m,
+        "pace_forecast": getattr(getattr(args, "_route_pace", None), "forecast", None),
         "route_along_track_lag_m": route_along_track_lag_m,
         "route_along_track_lead_m": route_along_track_lead_m,
         "route_feedforward_suppressed_for_lead": bool(
@@ -8334,7 +8713,8 @@ async def _tracking_gate_tick(
         "model_call_id": getattr(args, "_last_model_call_id", None),
         "model_selected_candidate_id": getattr(args, "_last_model_selected_candidate_id", None),
         "model_path_sha256": getattr(args, "_last_model_path_sha256", None),
-        "schedule_advancement_authorized": may_advance,
+        "schedule_advancement_authorized": release,
+        "waiting_for_simulation_time": may_advance and not release,
     }
     if context:
         evidence.update(context)
@@ -8349,7 +8729,9 @@ async def _tracking_gate_tick(
         if context:
             phase.update(context)
         _atomic_json(phase_path, phase)
-    return may_advance, None if model_progress_hold else position_error_m
+    if may_advance and not release:
+        return False, None
+    return release, None if model_progress_hold else position_error_m
 
 
 # 功能：
@@ -9216,6 +9598,7 @@ async def _follow_runtime_target(
                     args.semantic,
                     vehicle_diameter_m=vehicle.body_radius_m * 2.0,
                     vehicle_height_m=vehicle.body_height_m,
+                    prepared=getattr(args, "_clearance_map", None),
                 )
                 if not clearance.accepted:
                     observations.append(
@@ -9313,6 +9696,56 @@ async def _follow_runtime_target(
 #   timing：运行证据字典。
 # 输出：
 #   handoff_setpoint：近地、保持原水平位置的最终 Offboard 设定值。
+def _reference_due(args, *, tracking_ready: bool, lag_m=0.0, limit_m=0.0, speed=0.0) -> bool:
+    """Pace simulated references without sleeping or suppressing the next safety tick."""
+    if not getattr(args, "qualification_clock", False):
+        if not (getattr(args, "independent_route_control", False)
+                and getattr(args, "gazebo_vehicle_model_name", None)):
+            return tracking_ready
+        # Give a lagging SITL vehicle time to close the gap before the hard
+        # limit. Recheck position on each tick. Never hold a stalled reference
+        # indefinitely or mask the existing tracking-recovery watchdog.
+        waiting = getattr(args, "_lag_wait_ticks", 0)
+        command = getattr(args, "_pace_input", None)
+        if command is not None and limit_m > 0:
+            if not hasattr(args, "_route_pace"):
+                from dronedream_agent_core.control.route import RoutePace
+                args._route_pace = RoutePace()
+            # Learn through slow-downs too, but never stack a delay on the hard limiter.
+            if not args._route_pace.advance(
+                command, now_ms=int(time.time() * 1000), lag=lag_m / limit_m, speed=speed,
+                can_defer=tracking_ready and not waiting and lag_m <= limit_m * 0.45,
+            ):
+                args._reference_holds = getattr(args, "_reference_holds", 0) + 1
+                return False
+        if tracking_ready and limit_m > 0.0 and lag_m > limit_m * 0.45:
+            ticks = min(4, math.ceil((lag_m / limit_m - 0.45) * 10.0))
+            if waiting < ticks:
+                args._lag_wait_ticks = waiting + 1
+                args._reference_holds = getattr(args, "_reference_holds", 0) + 1
+                return False
+        args._lag_wait_ticks = 0
+        return tracking_ready
+    clock = getattr(args, "_reference_clock", None)
+    if clock is None:
+        clock = _qualification_clock(args.run_dir / "live-telemetry.json")
+        args._reference_clock = clock
+    now = clock()
+    if not tracking_ready:
+        # A recovery must rejoin the current point without repaying any time debt.
+        args._reference_due_s = None
+        return False
+    due = getattr(args, "_reference_due_s", None)
+    if due is not None and now + 1e-9 < due:
+        args._reference_holds = getattr(args, "_reference_holds", 0) + 1
+        return False
+    period = 1.0 / args.setpoint_rate_hz
+    # Retain sub-tick rounding, but never release a burst after a hold or checkpoint.
+    anchor = now if due is None or now - due >= period else due
+    args._reference_due_s = anchor + period
+    return True
+
+
 def _qualification_clock(path: Path) -> Callable[[], float]:
     """Use the Gazebo pose timestamp for this isolated simulation run."""
     previous = -1
@@ -9347,6 +9780,52 @@ def _qualification_clock(path: Path) -> Callable[[], float]:
     return read
 
 
+def _launch_view_on_return(args, client, landing, launch, heading):
+    """Only a co-located independent SITL return may seek the observed launch sector."""
+    if not (
+        getattr(args, "independent_route_control", False)
+        and getattr(args, "gazebo_vehicle_model_name", None)
+        and args.heading_policy == "route-tangent-relative"
+        and heading is not None
+        and math.isfinite(heading) and math.isfinite(landing.yaw_deg)
+        and math.isfinite(args.maximum_yaw_rate_deg_s) and args.maximum_yaw_rate_deg_s > 0
+        and not getattr(client, "_fusion_degraded_to_native_localization", False)
+        and math.hypot(landing.north_m - launch.north_m, landing.east_m - launch.east_m) <= 0.25
+    ):
+        return None
+    # Cap the actual turn, not just eligibility. A heading a few degrees
+    # outside the envelope used to disable recovery entirely. A partial
+    # turn must remove at least half the error and stay in the same
+    # hemisphere. The original readback gap and altitude gates still apply.
+    error = (heading - landing.yaw_deg + 180.0) % 360.0 - 180.0
+    limit = 45.0
+    if abs(error) > 2 * limit:
+        return None
+    turn = max(-limit, min(limit, error))
+    target = (landing.yaw_deg + turn + 180.0) % 360.0 - 180.0
+    return target, min(10.0, args.maximum_yaw_rate_deg_s)
+
+
+def _continue_launch_view(start, first, launch, measured, now, reached_at, last_readback):
+    """Retry only a confirmed partial SITL turn with a persistent map readback gap."""
+    if (launch is None or measured is None or reached_at is None
+            or not all(math.isfinite(v) for v in (
+                start, first, launch, *measured, now, reached_at, last_readback
+            ))):
+        return False
+    observed, at = measured
+    initial = (first - start + 180.) % 360. - 180.
+    remaining = (launch - first + 180.) % 360. - 180.
+    return (
+        abs(abs(initial) - 45.) < 1e-6
+        and 3. < abs(remaining) <= 45.
+        and initial * remaining > 0.
+        and reached_at <= at <= now and now - at <= 0.3
+        and abs((observed - first + 180.) % 360. - 180.) <= 3.
+        and now - max(reached_at, last_readback) >= 0.8
+    )
+
+
 async def _controlled_offboard_landing_handoff(
     *,
     base: ModuleType,
@@ -9356,6 +9835,8 @@ async def _controlled_offboard_landing_handoff(
     timeout_seconds: float,
     timing: dict[str, Any],
     simulation_clock: Callable[[], float] | None = None,
+    launch_view: tuple[float, float] | None = None,
+    launch_heading: float | None = None,
 ) -> Any:
     if not finite_positive_number(rate_hz) or not finite_positive_number(timeout_seconds):
         raise ValueError("controlled landing timing must be finite and positive")
@@ -9376,6 +9857,7 @@ async def _controlled_offboard_landing_handoff(
     stable_started: float | None = None
     latest_observation: Any | None = None
     maximum_horizontal_error_m = 0.0
+    horizontal_error_m = math.inf
     samples: list[dict[str, float]] = []
     target_down = start_down
     evidence = {
@@ -9386,6 +9868,11 @@ async def _controlled_offboard_landing_handoff(
         "samples": samples,
     }
     timing["controlled_offboard_landing"] = evidence
+    yaw = float(landing_setpoint.yaw_deg)
+    yaw_tick = started
+    restoring = False
+    first_reached_at = None
+    continuing = False
 
     while True:
         wall_tick = time.monotonic()
@@ -9399,11 +9886,48 @@ async def _controlled_offboard_landing_handoff(
             -_CONTROLLED_LANDING_HANDOFF_HEIGHT_M,
             start_down + _CONTROLLED_LANDING_DESCENT_RATE_MPS * elapsed,
         )
+        # A forward depth camera can face a single plane on return. Only
+        # after a real readback gap, settle toward the measured launch view.
+        # Never delay descent, turn near the ground, or change the XY target.
+        if launch_view is not None and latest_observation is not None and target_down < -1.5:
+            last = getattr(client, "last_map_readback_at", None)
+            if (horizontal_error_m <= 0.25 and latest_observation.down_m < -1.5
+                    and not getattr(client, "_fusion_degraded_to_native_localization", False)
+                    and last is not None):
+                target_yaw, rate = launch_view
+                if not restoring and wall_tick - last >= 0.6:
+                    restoring = True
+                    evidence["launch_view_recovery"] = {
+                        "readback_gap_s": wall_tick - last,
+                        "from_deg": yaw,
+                        "target_deg": target_yaw,
+                        "rate_limit_dps": rate,
+                    }
+                if restoring:
+                    if not continuing and abs((yaw - target_yaw + 180.) % 360. - 180.) < 1e-6:
+                        if first_reached_at is None:
+                            first_reached_at = wall_tick
+                        if _continue_launch_view(
+                            landing_setpoint.yaw_deg, target_yaw, launch_heading,
+                            getattr(client, "_measured_yaw", None), wall_tick,
+                            first_reached_at, last,
+                        ):
+                            continuing = True
+                            evidence["launch_view_recovery"].update(
+                                second_target_deg=launch_heading,
+                                second_readback_gap_s=wall_tick - last,
+                            )
+                    if continuing:
+                        target_yaw = launch_heading
+                    step = rate * min(0.1, max(0.0, now - yaw_tick))
+                    error = (target_yaw - yaw + 180.0) % 360.0 - 180.0
+                    yaw = (yaw + max(-step, min(step, error)) + 180.0) % 360.0 - 180.0
+        yaw_tick = now
         handoff_setpoint = base.Setpoint(
             north_m=float(landing_setpoint.north_m),
             east_m=float(landing_setpoint.east_m),
             down_m=target_down,
-            yaw_deg=float(landing_setpoint.yaw_deg),
+            yaw_deg=yaw,
         )
         await client.set_position_ned(handoff_setpoint)
 
@@ -9416,6 +9940,8 @@ async def _controlled_offboard_landing_handoff(
                 if simulation_clock is None:
                     raise
                 # Under slow simulation, wait for a fresh sample before counting stability.
+                latest_observation = None
+                horizontal_error_m = math.inf
                 stable_started = None
                 continue
             horizontal_error_m = math.hypot(
@@ -9433,6 +9959,7 @@ async def _controlled_offboard_landing_handoff(
             sample = {
                 "elapsed_seconds": clock() - started,
                 "target_down_m": target_down,
+                "target_yaw_deg": yaw,
                 "observed_down_m": float(latest_observation.down_m),
                 "horizontal_error_m": horizontal_error_m,
                 "vertical_error_m": vertical_error_m,
@@ -9548,6 +10075,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--local-safety-observation", type=Path)
     parser.add_argument("--local-safety-channel", type=Path)
     parser.add_argument("--native-state-channel", type=Path)
+    parser.add_argument("--identity-channel", type=Path)
     parser.add_argument("--perception-health-channel", type=Path)
     parser.add_argument("--runtime-phase-channel", type=Path, action="append", default=[])
     parser.add_argument("--local-safety-target", type=Path)
@@ -9558,7 +10086,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--qualification-clock",
         action="store_true",
-        help="Use this Gazebo run's physics clock for the qualification descent",
+        help="Use this Gazebo run's physics clock for qualification tracking and descent",
     )
     parser.add_argument("--hybrid-route-sha256")
     parser.add_argument("--simulation-teacher-control", action="store_true")
@@ -9933,6 +10461,8 @@ async def _fly_runtime_replacement(
             for step in runtime_action_contract.steps
             if step.trigger == "checkpoint" and step.checkpoint_id is not None
         }
+        from dronedream_agent_core.control.route import inspection_points
+        args._inspection_points = inspection_points(runtime_action_contract, checkpoint_contract)
         action_checkpoint_point_indices = {
             item.track_point_index
             for item in checkpoint_contract.checkpoints
@@ -10317,7 +10847,7 @@ async def _fly_runtime_replacement(
                     if may_advance:
                         measured_goal_distance_m = getattr(
                             args,
-                            "_last_tracking_model_goal_distance_m",
+                            "_last_tracking_goal_distance_m",
                             None,
                         )
                         if measured_goal_distance_m is not None:
@@ -10752,6 +11282,13 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
         if args.vehicle_metadata is not None
         else None
     )
+    vehicle = args._runtime_vehicle_asset
+    if vehicle is not None and args.semantic is not None:
+        args._clearance_map = ClearanceMap(
+            Path(args.semantic),
+            vehicle_diameter_m=vehicle.body_radius_m * 2.0,
+            vehicle_height_m=vehicle.body_height_m,
+        )
     coordinate_contract = frozen_track.coordinate_contract
     active_track_sha256 = sha256_json(frozen_track)
     args._tracking_segment_policies = _load_tracking_segment_policies(
@@ -10806,6 +11343,8 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
         if runtime_action_contract is not None
         else set()
     )
+    from dronedream_agent_core.control.route import inspection_points
+    args._inspection_points = inspection_points(runtime_action_contract, checkpoint_contract)
     action_checkpoint_point_indices = {
         item.track_point_index
         for item in checkpoint_contract.checkpoints
@@ -10945,7 +11484,7 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
     ) -> tuple[float, float, float]:
         return _observed_route_frame_position_ned(args=args, observed=observed)
 
-    from dronedream_agent_core.telemetry_publisher import NativeTelemetryPublisher
+    from dronedream_agent_core.workers.telemetry_publisher import NativeTelemetryPublisher
 
     # 功能：独立发布原生传感器缓存到快速通道，启动定位不等待定位已就绪。
     # 输入：observed、dynamics：保留真实源时刻的状态快照，准备阶段尚未取得运动权限。
@@ -11049,6 +11588,12 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
         )
         planned_yaw_values = [setpoint.yaw_deg for setpoint in plan.schedule]
         planned_first_setpoint = plan.schedule[0]
+        readback_at = getattr(client, "last_map_readback_at", None)
+        launch_heading = (
+            measured_heading_deg
+            if readback_at is not None and 0 <= time.monotonic() - readback_at <= 0.5
+            else None
+        )
         source_setpoint_count = len(plan.schedule)
         measured_body_heading_ned_deg: float | None = None
         if args.heading_policy == "measured-hold" or args.independent_route_control:
@@ -11148,13 +11693,22 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
             gazebo_vehicle_model_name=args.gazebo_vehicle_model_name,
             heading_evidence_path=(args.run_dir / "runtime-state" / "px4-heading-tracking.json"),
         )
-        client.observation_provider = getattr(args, "observation_provider", None)
-        client.observation_turn_authorized = bool(
-            args.independent_route_control
-            and args.local_safety_required
-            and args.local_safety_command is not None
-            and not args.require_model_control_authority
-        )
+        _configure_observation(client, args, coordinate_contract)
+
+        async def observation_clearance(target: Any) -> Any | None:
+            # Observation does not expand the altitude band of the confirmed mission.
+            if not (min(p.z for p in frozen_track.points) <= -float(target.down_m)
+                    <= max(p.z for p in frozen_track.points)):
+                return None
+            observed = await client.sample_position_velocity_ned(0.5)
+            return await asyncio.to_thread(
+                _static_corridor_bridge_clearance, args=args, observed=observed,
+                target_world=_setpoint_world_enu(target, coordinate_contract),
+                coordinate_contract=coordinate_contract,
+                require_traversability=True,
+            )
+
+        client.observation_clearance = observation_clearance
         # Drain the raw-frame producer before replacing it with the existing
         # spawn-relative client. Never let two frame owners write concurrently.
         bootstrap_publication = await native_publisher.close()
@@ -11218,7 +11772,7 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
             or args.simulation_teacher_control
             or getattr(args, "independent_route_control", False)
         ):
-            from dronedream_agent_core.native_preflight import (
+            from dronedream_agent_core.simulation.native_preflight import (
                 wait_for_initialized_native_perception,
                 wait_for_native_perception,
             )
@@ -11257,7 +11811,10 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                 _apply_native_preflight_tracking_budget(args, timing["native_perception_preflight"])
             )
         if "native_perception_preflight" in timing:
-            from dronedream_agent_core.native_preflight import assert_native_preflight_current
+            from dronedream_agent_core.simulation.native_preflight import (
+                assert_native_preflight_current,
+                fresh_handoff,
+            )
 
             assert_native_preflight_current(
                 timing["native_perception_preflight"], now_unix_ms=int(time.time() * 1000)
@@ -11278,28 +11835,33 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
         timing["takeoff_start_t"] = time.monotonic() - started
         if "native_perception_preflight" in timing:
             # 解锁回执也可能有延迟：运动前重新取得独立感知窗口，而不是延长旧回执。
-            timing["native_perception_before_offboard"] = await base._await_with_setpoint_keepalive(
-                client,
-                wait_for_native_perception(
-                    args.run_dir / "depth-perception-health.json",
-                    minimum_route_clearance_m=_native_route_preflight_clearance(args),
-                    receiver=getattr(args, "_perception_health_receiver", None),
-                    evidence=timing.setdefault("native_perception_offboard_diagnostics", {}),
-                    # 连续链路已在解锁前证明；解锁回执期间保持原位后，
-                    # 这里只重新取得一份当前真实帧用于 Offboard 交接。
-                    stable_window_ms=0,
-                    require_source_timestamps=not args.independent_route_control,
-                    require_realtime_features=(
-                        not args.independent_route_control
-                        and (
-                            args.require_model_control_authority or args.simulation_teacher_control
-                        )
+            async def acquire_handoff(remaining):
+                return await base._await_with_setpoint_keepalive(
+                    client,
+                    wait_for_native_perception(
+                        args.run_dir / "depth-perception-health.json",
+                        timeout_seconds=remaining,
+                        minimum_route_clearance_m=_native_route_preflight_clearance(args),
+                        receiver=getattr(args, "_perception_health_receiver", None),
+                        evidence=timing.setdefault("native_perception_offboard_diagnostics", {}),
+                        # 连续链路已在解锁前证明；解锁回执期间保持原位后，
+                        # 这里只重新取得一份当前真实帧用于 Offboard 交接。
+                        stable_window_ms=0,
+                        require_source_timestamps=not args.independent_route_control,
+                        require_realtime_features=(
+                            not args.independent_route_control
+                            and (
+                                args.require_model_control_authority
+                                or args.simulation_teacher_control
+                            )
+                        ),
                     ),
-                ),
-                hold_setpoint=initial_hold,
-                rate_hz=min(args.setpoint_rate_hz, 10.0),
-                abort_check=abort_check,
-            )
+                    hold_setpoint=initial_hold,
+                    rate_hz=min(args.setpoint_rate_hz, 10.0),
+                    abort_check=abort_check,
+                )
+
+            timing["native_perception_before_offboard"] = await fresh_handoff(acquire_handoff)
             timing["native_perception_before_offboard"]["applied_tracking_limits"] = (
                 _apply_native_preflight_tracking_budget(
                     args, timing["native_perception_before_offboard"]
@@ -11613,7 +12175,7 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                 if may_advance:
                     measured_goal_distance_m = getattr(
                         args,
-                        "_last_tracking_model_goal_distance_m",
+                        "_last_tracking_goal_distance_m",
                         None,
                     )
                     if measured_goal_distance_m is not None:
@@ -11990,6 +12552,28 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                                 target_frame_position_resolver=(live_settle_target_frame_position),
                             )
                             break
+                        except ActionReturnRequired as failure:
+                            if not _prepared_return_available(
+                                    checkpoint_contract, checkpoint, runtime_action_contract,
+                                    failure.receipt.step_id, completed_action_step_ids):
+                                raise
+                            clearance_fn = getattr(client, "observation_clearance", None)
+                            clearance = (
+                                await clearance_fn(setpoint) if callable(clearance_fn) else None)
+                            if (clearance is None or not clearance.accepted
+                                    or clearance.semantic_sha256 != os.environ.get(
+                                        "DRONEDREAM_OBSERVATION_MAP_SHA256")):
+                                raise
+                            timing["runtime_action_return"] = {
+                                "step_id": failure.receipt.step_id,
+                                "receipt_sha256": sha256_json(failure.receipt),
+                                "return_node": checkpoint_contract.return_node,
+                                "rejoin_clearance": clearance.model_dump(mode="json"),
+                                "action_confirmed": False,
+                            }
+                            base._log(
+                                args.log, "observation unconfirmed; following prepared return")
+                            break
                         except RuntimeInterruptDetected as interruption:
                             _atomic_json(
                                 phase_path,
@@ -12034,7 +12618,9 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                     motion_deadline += loop.time() - action_started
                 _atomic_json(phase_path, {"phase": "TRACK", "checkpoint_id": None})
             # _tracking_gate_tick already completed this control period.
-        _assert_all_runtime_actions_completed(runtime_action_contract, completed_action_step_ids)
+        if "runtime_action_return" not in timing:
+            _assert_all_runtime_actions_completed(
+                runtime_action_contract, completed_action_step_ids)
         timing["track_end_t"] = time.monotonic() - started
         setpoint = _simulated_route_reference(args, setpoint)
         timing["perception_control_completion"] = await capture_control_completion_when_ready(
@@ -12050,6 +12636,10 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
             base=base,
             client=client,
             landing_setpoint=setpoint,
+            launch_view=_launch_view_on_return(
+                args, client, setpoint, planned_first_setpoint, launch_heading
+            ),
+            launch_heading=launch_heading,
             simulation_clock=(
                 _qualification_clock(args.run_dir / "live-telemetry.json")
                 if getattr(args, "qualification_clock", False)
@@ -12074,9 +12664,13 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
         timing["cleanup"]["land"] = "confirmed_on_ground"
         timing["cleanup"]["landing_observation"] = observation
         timing["land_confirmed_t"] = time.monotonic() - started
+        timing["flight_execution_status"] = "complete"
+        base._log(args.log, "landing confirmed ON_GROUND by PX4 telemetry")
+        # Return/landing is a separate result. Never promote a rejected observation
+        # to task success merely because its safe return completed.
+        _assert_all_runtime_actions_completed(runtime_action_contract, completed_action_step_ids)
         timing["status"] = "complete"
         _atomic_json(phase_path, {"phase": "COMPLETE", "checkpoint_id": None})
-        base._log(args.log, "landing confirmed ON_GROUND by PX4 telemetry")
     except RuntimeTrackReplacement as replacement:
         try:
             active_track_sha256 = await _fly_runtime_replacement(
@@ -12165,6 +12759,10 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
             ),
             evidence=timing["cleanup"],
         )
+        if hasattr(args, "_route_pace"):
+            timing["route_pace"] = args._route_pace.summary()
+        if getattr(args, "_reference_holds", 0):
+            timing["simulation_reference_holds"] = args._reference_holds
         timing["model_control_authority"] = {
             "executor_brake_applied_count": int(
                 getattr(args, "_executor_brake_application_count", 0)
@@ -12227,7 +12825,7 @@ async def _run_with_live_snapshots(args: argparse.Namespace, base: ModuleType) -
     broadcaster = None
     try:
         if args.runtime_phase_channel:
-            from dronedream_agent_core.phase_channel import RuntimePhaseBroadcaster
+            from dronedream_agent_core.runtime.phase_channel import RuntimePhaseBroadcaster
 
             broadcaster = RuntimePhaseBroadcaster(
                 args.runtime_phase_channel,
@@ -12276,6 +12874,10 @@ def main() -> int:
         # 通道构造后立即登记，后续构造、运行或另一通道关闭失败均不能跳过已有资源。
         with contextlib.ExitStack() as resources:
             resources.enter_context(retained_interpreter_baseline())
+            if args.independent_route_control and args.gazebo_vehicle_model_name:
+                # Keep collection enabled. Use the same bounded young-generation
+                # policy as the independent sensor worker during camera processing.
+                resources.enter_context(sensor_worker_gc_budget())
             pause_monitor = InterpreterPauseMonitor()
             resources.callback(
                 lambda: _atomic_json(
@@ -12284,19 +12886,24 @@ def main() -> int:
                 )
             )
             if args.native_state_channel is not None:
-                from dronedream_agent_core.state_channel import NativeStatePublisher
+                from dronedream_agent_core.runtime.state_channel import NativeStatePublisher
 
                 args._native_state_channel = NativeStatePublisher(args.native_state_channel)
                 resources.callback(args._native_state_channel.close)
+            if getattr(args, "identity_channel", None) is not None:
+                from dronedream_agent_core.runtime.state_channel import NativeStatePublisher
+
+                args._identity_channel = NativeStatePublisher(args.identity_channel)
+                resources.callback(args._identity_channel.close)
             if args.local_safety_channel is not None:
-                from dronedream_agent_core.safety_channel import LocalSafetyReceiver
+                from dronedream_agent_core.routes.safety_channel import LocalSafetyReceiver
 
                 if args.local_safety_command is None or args.local_safety_observation is None:
                     raise ValueError("live safety channel requires durable evidence paths")
                 args._local_safety_receiver = LocalSafetyReceiver(args.local_safety_channel)
                 resources.callback(args._local_safety_receiver.close)
             if getattr(args, "perception_health_channel", None) is not None:
-                from dronedream_agent_core.health_channel import PerceptionHealthReceiver
+                from dronedream_agent_core.workers.health_channel import PerceptionHealthReceiver
 
                 args._perception_health_receiver = PerceptionHealthReceiver(
                     args.perception_health_channel

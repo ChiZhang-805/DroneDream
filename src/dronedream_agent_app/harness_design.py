@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from dronedream_agent_app.plugins.manager import PluginManager
 from dronedream_agent_core.model_harness.design import (
     HarnessCanvasLayout,
     HarnessCompositionItem,
@@ -30,11 +31,10 @@ from dronedream_agent_core.model_harness.design import (
     validate_and_compile_harness,
 )
 from dronedream_agent_core.model_harness.graph import HarnessNodeSpec, HarnessTopology
-from dronedream_agent_core.plugin_files import check_plain_plugin_path, read_plugin_file
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
 from dronedream_agent_plugins.workflow_topologies import official_topology_templates
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
-from .plugin_manager import PluginManager
 from .storage import AppStore
 
 _CONTROL_SCHEMA = "dronedream.harness-control.v1"

@@ -5,17 +5,17 @@ import itertools
 import json
 from pathlib import Path
 
+from dronedream_agent_core.control.expert_routing import NAVIGATION_EXPERT_ROLES
+from dronedream_agent_core.learning.policy import LocalPolicyObservation, parse_training_samples
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
 from dronedream_plugin_sdk.protocol import decode_json
 
-from ..expert_routing import NAVIGATION_EXPERT_ROLES
-from ..plugin_files import check_plain_plugin_path, read_plugin_file
-from ..policy_training import LocalPolicyObservation, parse_training_samples
-from .causal_replay import MAX_REPLAY_FILE_BYTES, MAX_REPLAY_TOTAL_BYTES
+from .causal.replay import MAX_REPLAY_FILE_BYTES, MAX_REPLAY_TOTAL_BYTES
 from .demonstrations import DemonstrationCorpus, validate_demonstration_splits
 from .evidence_files import decode_evidence_rows
 from .evidence_publication import publish_evidence_bytes, write_evidence_object
 from .mission_groups import MissionGroupManifest, merge_mission_group_manifests
-from .visual_lineage import verify_visual_split
+from .vision.lineage import verify_visual_split
 
 SPLITS = ("training", "validation", "test")
 
@@ -147,7 +147,7 @@ def compose_visual_shards(contents, receipts, feature_count):
 #   report：全部文件摘要、真实窗口及缺口；不授予模型训练结果或飞行资格。
 def assemble_control_shards(inventory_path: Path, output: Path, *, feature_count: int):
     # 传输完整性检查不需要训练框架；仅真实重建学习窗口时加载 Torch 相关实现。
-    from .causal_policy import causal_examples
+    from .causal.policy import causal_examples
     from .control_coverage import control_window_coverage
 
     output = output.absolute()

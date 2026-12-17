@@ -19,6 +19,22 @@ from itertools import chain, islice, product
 
 import numpy as np
 
+from dronedream_agent_core.maps.occupancy_collision import bounded_occupied_cell_boxes
+from dronedream_agent_core.maps.ray_sampling import (
+    MAX_BATCH_POINTS,
+    MAX_BATCH_RAYS,
+    MetricRaySample,
+    sample_metric_rays,
+)
+from dronedream_agent_core.maps.traversability import TraversableAirspace
+from dronedream_agent_core.perception.evidence import FrozenVector3
+from dronedream_agent_core.routes.sectors import (
+    pack_navigation_sector_block,
+    reduce_navigation_sector_blocks,
+    select_navigation_keys,
+)
+from dronedream_agent_core.sensors.native_scan import NATIVE_SCAN_AVAILABLE, prepare_native_scan
+
 from .contracts import (
     DynamicObstacleObservation,
     MetricVoxelMapSnapshot,
@@ -26,21 +42,6 @@ from .contracts import (
     Vector3,
 )
 from .hashing import sha256_json
-from .native_scan import NATIVE_SCAN_AVAILABLE, prepare_native_scan
-from .navigation_sectors import (
-    pack_navigation_sector_block,
-    reduce_navigation_sector_blocks,
-    select_navigation_keys,
-)
-from .occupancy_collision import bounded_occupied_cell_boxes
-from .perception_evidence import FrozenVector3
-from .ray_sampling import (
-    MAX_BATCH_POINTS,
-    MAX_BATCH_RAYS,
-    MetricRaySample,
-    sample_metric_rays,
-)
-from .traversability import TraversableAirspace
 
 VoxelKey = tuple[int, int, int]
 Point = tuple[float, float, float]
@@ -377,6 +378,9 @@ class MetricVoxelMap:
         # nearby evidence instead of every voxel accumulated over a long
         # mission.  The safety-rate map itself remains complete.
         self._evidence_keys_by_chunk: dict[VoxelKey, set[VoxelKey]] = {}
+        # A conservative lower bound per chunk. Missing entries (including a
+        # new navigation clone) require a scan. Ordinary updates only raise time.
+        self._oldest_by_chunk: dict[VoxelKey, float] = {}
         # 仅缓存桶内坐标与分类；证据增删、分类变化、静态覆盖时失效。
         # 查询位置、方向、距离和时间有效性从不缓存，不能借复用延长观测寿命。
         self._navigation_blocks: dict = {}
@@ -522,6 +526,8 @@ class MetricVoxelMap:
                 self._non_static_evidence_count += 1
             chunk = self._chunk_for_key(key)
             self._evidence_keys_by_chunk.setdefault(chunk, set()).add(key)
+            if observed_at < self._oldest_by_chunk.get(chunk, -math.inf):
+                self._oldest_by_chunk[chunk] = observed_at
             self._navigation_blocks.pop(chunk, None)
         elif evidence.owner is not self._evidence_owner:
             # A navigation snapshot shares this value. Detach only the first
@@ -897,7 +903,12 @@ class MetricVoxelMap:
         radius_m: float,
         now_monotonic_seconds: float,
         maximum_age_seconds: float,
+        partition: int = 0,
+        partitions: int = 1,
     ) -> int:
+        if (type(partition) is not int or type(partitions) is not int
+                or not 0 <= partition < partitions <= 256):
+            raise ValueError("invalid live evidence partition")
         radius_m = _number(radius_m, "live evidence retention radius")
         maximum_age_seconds = _number(maximum_age_seconds, "live evidence maximum age")
         now_monotonic_seconds = _number(
@@ -919,7 +930,11 @@ class MetricVoxelMap:
         minimum_chunk = self._chunk_for_key(tuple(value - voxel_extent for value in center_key))
         maximum_chunk = self._chunk_for_key(tuple(value + voxel_extent for value in center_key))
         removed = 0
+        # Bucket membership depends only on integer spatial coordinates.
+        # Inserts and removals cannot shift another bucket past the cursor.
         for chunk, chunk_keys in list(self._evidence_keys_by_chunk.items()):
+            if partitions > 1 and hash(chunk) % partitions != partition:
+                continue
             inside_local_cube = all(
                 minimum_chunk[axis] <= chunk[axis] <= maximum_chunk[axis] for axis in range(3)
             )
@@ -935,13 +950,22 @@ class MetricVoxelMap:
                     *(max(abs(low[i] - center[i]), abs(high[i] - center[i])) for i in range(3))
                 )
                 wholly_inside = farthest < retained_radius - max(1e-9, retained_radius * 1e-12)
+                # Never skip geometry on the moving boundary. A complete
+                # interior chunk only needs a rescan once its oldest possible
+                # observation can expire. Equality is still a live sample.
+                if wholly_inside and self._oldest_by_chunk.get(chunk, -math.inf) >= cutoff:
+                    continue
+                oldest = math.inf
                 local_removable: list[VoxelKey] = []
                 fresh_boundary_keys: list[VoxelKey] = []
                 for key in chunk_keys:
-                    evidence = self._evidence[key]
-                    if evidence.latest_monotonic_seconds < cutoff:
+                    stamp = self._evidence[key].latest_monotonic_seconds
+                    if stamp < cutoff:
                         local_removable.append(key)
-                    elif not wholly_inside:
+                        continue
+                    if stamp < oldest:
+                        oldest = stamp
+                    if not wholly_inside:
                         fresh_boundary_keys.append(key)
                 if fresh_boundary_keys:
                     centers = np.asarray(fresh_boundary_keys, dtype=np.float64) + 0.5
@@ -963,6 +987,8 @@ class MetricVoxelMap:
                         for index in np.flatnonzero(distances_squared > maximum_distance_squared)
                     )
                 removable = tuple(local_removable)
+                if oldest != math.inf:
+                    self._oldest_by_chunk[chunk] = oldest
             for key in removable:
                 self._evidence.pop(key, None)
                 if (
@@ -977,6 +1003,7 @@ class MetricVoxelMap:
                 self._navigation_blocks.pop(chunk, None)
             if not chunk_keys:
                 self._evidence_keys_by_chunk.pop(chunk, None)
+                self._oldest_by_chunk.pop(chunk, None)
             removed += len(removable)
         self.pruned_live_evidence_count += removed
         return removed

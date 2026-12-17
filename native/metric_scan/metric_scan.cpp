@@ -320,7 +320,149 @@ static PyObject* project_depth(PyObject*, PyObject* args) {
     return Py_BuildValue("Nl", samples, valid_count);
 }
 
+// Bounded, read-only first-hit query for the optical map. The index is built
+// once in Python. Work directly on immutable packed doubles via memcpy, without
+// assuming alignment or retaining references to mutable Python arrays.
+namespace optical {
+using Vec = std::array<double, 3>;
+static double dot(Vec a, Vec b) {
+    return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+}
+static Vec cross(Vec a, Vec b) {
+    return {a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]};
+}
+struct Block {
+    const char* data;
+    size_t count;
+    size_t stride;
+    Block(PyObject* value, size_t width, size_t limit) : stride(width*sizeof(double)) {
+        if (!PyBytes_CheckExact(value)) throw std::invalid_argument("MESH_BLOCK_TYPE");
+        size_t bytes = PyBytes_GET_SIZE(value);
+        if (!bytes || bytes % stride || bytes / stride > limit)
+            throw std::invalid_argument("MESH_BLOCK_SIZE");
+        count = bytes / stride;
+        data = PyBytes_AS_STRING(value);
+    }
+    template<size_t N> std::array<double, N> read(size_t index) const {
+        if (index >= count || stride != N*sizeof(double))
+            throw std::invalid_argument("MESH_INDEX_INVALID");
+        std::array<double, N> values;
+        std::memcpy(values.data(), data + stride*index, stride);
+        return values;
+    }
+};
+static size_t offset(double value, size_t limit) {
+    if (!(value >= 0 && value < limit) || std::floor(value) != value)
+        throw std::invalid_argument("MESH_OFFSET_INVALID");
+    return static_cast<size_t>(value);
+}
+static PyObject* trace(PyObject*, PyObject* args) {
+    PyObject *a, *b, *c, *d;
+    double margin;
+    int both, maxTriangles, maxBounds;
+    if (!PyArg_ParseTuple(args, "OOOOdiii", &a,&b,&c,&d,&margin,&both,&maxTriangles,&maxBounds))
+        return nullptr;
+    try {
+        Block nodes(a,10,255), order(b,1,8192), mesh(c,12,8192), rays(d,7,128);
+        if (mesh.count != order.count || maxTriangles < 0 || maxBounds < 0 ||
+            maxTriangles > 8388608 || maxBounds > 2097152 || !std::isfinite(margin) || margin < 0)
+            throw std::invalid_argument("MESH_QUERY_INVALID");
+        double output[128][4] = {};
+        int triangles=0, bounds=0;
+        const double inf=std::numeric_limits<double>::infinity();
+        for (size_t r=0; r<rays.count; ++r) {
+            auto f=rays.read<7>(r);
+            Vec o={f[0],f[1],f[2]}, dir={f[3],f[4],f[5]};
+            for (int j=0;j<6;++j)
+                if (!std::isfinite(f[j])) throw std::invalid_argument("MESH_RAY_INVALID");
+            if (!(f[6] > 0)) throw std::invalid_argument("MESH_RANGE_INVALID");
+            double distance=inf, physical=inf;
+            size_t best=0, nearest=0;
+            Vec normal={};
+            bool crease=false;
+            for (int pass=0;pass<2;++pass) {
+                if (pass && !std::isfinite(distance)) break;
+                size_t stack[32]={}, top=1;
+                while (top) {
+                    if (++bounds > maxBounds)
+                        throw std::invalid_argument("MAP_ALIGNMENT_LOCAL_MESH_QUERY_BUDGET_EXCEEDED");
+                    size_t current=stack[--top];
+                    auto n=nodes.read<10>(current);
+                    double front=-inf, back=inf;
+                    bool outside=false;
+                    for (int j=0;j<3;++j) {
+                        if (dir[j]==0) {
+                            outside |= o[j]<n[j] || o[j]>n[j+3];
+                            continue;
+                        }
+                        double low=(n[j]-o[j])/dir[j], high=(n[j+3]-o[j])/dir[j];
+                        front=std::max(front,std::min(low,high));
+                        back=std::min(back,std::max(low,high));
+                    }
+                    if (outside || back<std::max(0.,front) || back<=1e-9 || front>f[6]) continue;
+                    if (pass ? (front>distance+margin || back<distance-margin)
+                             : (front>std::max(distance,physical))) continue;
+                    if (n[6]>=0) {
+                        auto left=offset(n[6],nodes.count), right=offset(n[7],nodes.count);
+                        if (left<=current || right<=left || top>30)
+                            throw std::invalid_argument("MESH_TREE_INVALID");
+                        stack[top++]=right;
+                        stack[top++]=left;
+                        continue;
+                    }
+                    size_t first=offset(n[8],order.count), count=offset(n[9],65);
+                    triangles+=static_cast<int>(count);
+                    if (triangles>maxTriangles)
+                        throw std::invalid_argument("MAP_ALIGNMENT_LOCAL_MESH_QUERY_BUDGET_EXCEEDED");
+                    for (size_t i=first;i<first+count;++i) {
+                        size_t id=offset(order.read<1>(i)[0],mesh.count);
+                        auto t=mesh.read<12>(id);
+                        Vec e1={t[3],t[4],t[5]}, e2={t[6],t[7],t[8]};
+                        Vec h=cross(dir,e2);
+                        double det=dot(e1,h);
+                        if (std::abs(det)<=1e-12) continue;
+                        Vec s={o[0]-t[0],o[1]-t[1],o[2]-t[2]};
+                        double u=dot(s,h)/det;
+                        if (u < -1e-10) continue;
+                        Vec q=cross(s,e1);
+                        double v=dot(dir,q)/det;
+                        if (v < -1e-10 || u+v>1+1e-10) continue;
+                        double depth=dot(e2,q)/det;
+                        if (!(depth>1e-9)) continue;
+                        Vec face={t[9],t[10],t[11]};
+                        bool visible=both || det>1e-12;
+                        if (pass) {
+                            if (visible && std::abs(depth-distance)<margin &&
+                                std::abs(dot(face,normal))<0.9396926207859084) crease=true;
+                        } else if (depth<=f[6]) {
+                            if (depth<physical || (depth==physical && id<nearest)) {
+                                nearest=id; physical=depth;
+                            }
+                            if (visible && (depth<distance || (depth==distance && id<best))) {
+                                best=id; distance=depth; normal=face;
+                            }
+                        }
+                    }
+                }
+            }
+            output[r][0]=distance;
+            output[r][1]=static_cast<double>(best);
+            output[r][2]=std::isfinite(physical) ? static_cast<double>(nearest) : -1;
+            output[r][3]=crease ? 1 : 0;
+        }
+        return Py_BuildValue("(y#ii)",reinterpret_cast<const char*>(output),
+                             static_cast<Py_ssize_t>(rays.count*sizeof(output[0])),triangles,bounds);
+    } catch (const std::invalid_argument& error) {
+        PyErr_SetString(PyExc_ValueError, error.what());
+        return nullptr;
+    } catch (const std::bad_alloc&) {
+        return PyErr_NoMemory();
+    }
+}
+} // namespace optical
+
 static PyMethodDef methods[] = {
+    {"trace_mesh", optical::trace, METH_VARARGS, "Bounded optical mesh traversal."},
     {"integrate", integrate, METH_VARARGS, "Exact bounded scan reduction."},
     {"project_depth", project_depth, METH_VARARGS, "All-pixel nearest-radial depth reduction."},
     {nullptr, nullptr, 0, nullptr}};

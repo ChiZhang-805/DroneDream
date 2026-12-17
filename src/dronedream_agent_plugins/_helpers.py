@@ -7,7 +7,7 @@ from typing import Any
 from dronedream_agent_core.contracts import GraphRoute, RouteClearanceReport
 from dronedream_agent_core.hashing import sha256_json
 from dronedream_agent_core.plugin_api import PluginDefinition
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,

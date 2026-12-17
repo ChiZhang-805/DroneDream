@@ -3,9 +3,35 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
-from .collision import assess_tracking_corridor_budget, minimum_vehicle_clearances
+from dronedream_agent_core.control.motion_envelope import (
+    RUNTIME_PREDICTION_HORIZON_SECONDS,
+    prediction_query_radius_m,
+)
+from dronedream_agent_core.control.timing import (
+    LOCAL_DISPATCH_RESERVE_MS,
+    LOCAL_RANGE_OBSERVATION_MAXIMUM_AGE_SECONDS,
+    LOCAL_SENSOR_OBSERVATION_MAXIMUM_AGE_SECONDS,
+    LOCAL_TRANSPORT_BUDGET_MS,
+    dispatch_window,
+)
+from dronedream_agent_core.control.uncertainty import localization_uncertainty_margin_m
+from dronedream_agent_core.control.vertical_navigation import VerticalMotionGuard
+from dronedream_agent_core.control.yaw_envelope import YawCommandEnvelope
+from dronedream_agent_core.maps.collision import (
+    assess_tracking_corridor_budget,
+    minimum_vehicle_clearances,
+)
+from dronedream_agent_core.maps.traversability import TraversableAirspace
+from dronedream_agent_core.perception.encoders import body_to_world_enu
+from dronedream_agent_core.routes.dynamic_safety import (
+    predictive_braking_decision,
+    predictive_safety_decision,
+)
+from dronedream_agent_core.vision.validity import observation_validity, publication_deadline
+
 from .contracts import (
     BodyFrameControlIntent,
     ControlObservationBudget,
@@ -16,20 +42,7 @@ from .contracts import (
     Vector3,
     VehicleAsset,
 )
-from .control_timing import (
-    LOCAL_DISPATCH_RESERVE_MS,
-    LOCAL_RANGE_OBSERVATION_MAXIMUM_AGE_SECONDS,
-    LOCAL_SENSOR_OBSERVATION_MAXIMUM_AGE_SECONDS,
-)
-from .control_uncertainty import localization_uncertainty_margin_m
-from .dynamic_safety import predictive_braking_decision, predictive_safety_decision
-from .feature_encoders import body_to_world_enu
 from .hashing import sha256_json
-from .motion_envelope import RUNTIME_PREDICTION_HORIZON_SECONDS, prediction_query_radius_m
-from .observation_validity import observation_validity, publication_deadline
-from .traversability import TraversableAirspace
-from .vertical_navigation import VerticalMotionGuard
-from .yaw_envelope import YawCommandEnvelope
 
 
 # 功能：
@@ -61,7 +74,10 @@ def prepare_safety_publication(
         publication_deadline(
             evaluated_deadline_unix_ms=checked.valid_until_unix_ms,
             published_at_unix_ms=published_at_unix_ms,
-            reserve_ms=LOCAL_DISPATCH_RESERVE_MS,
+            reserve_ms=max(LOCAL_DISPATCH_RESERVE_MS,
+                           checked.observation_budget.downstream_reserve_ms)
+            if checked.observation_budget and checked.decision.action in ("continue", "slow")
+            else LOCAL_DISPATCH_RESERVE_MS,
         )
         is None
     ):
@@ -201,7 +217,10 @@ def evaluate_runtime_local_safety(
     current_localization_covariance_m2: float | None = None,
     relative_perception_uncertainty_margin_m: float | None = None,
     operating_airspace: TraversableAirspace | None = None,
+    transport_ms: int = LOCAL_TRANSPORT_BUDGET_MS,
+    live_clock_ms: Callable[[], int] | None = None,
 ) -> RuntimeLocalSafetyCommand:
+    publication_ms = dispatch_window(transport_ms)
     if not _finite_scalar(command_horizon_seconds) or not 0.05 <= command_horizon_seconds <= 1.0:
         raise ValueError("command horizon must be in [0.05, 1.0] seconds")
     if not _finite_scalar(prediction_step_seconds) or not 0.05 <= prediction_step_seconds <= 0.25:
@@ -290,7 +309,7 @@ def evaluate_runtime_local_safety(
         )
         requested_yaw_rate_dps = requested_control_intent.yaw_rate_dps
         if yaw_envelope is not None:
-            from .yaw_envelope import shape_model_yaw
+            from dronedream_agent_core.control.yaw_envelope import shape_model_yaw
 
             requested_yaw_rate_dps = shape_model_yaw(
                 requested_control_intent, yaw_envelope, now_unix_ms=generated_at_unix_ms
@@ -519,7 +538,7 @@ def evaluate_runtime_local_safety(
             obstacle_speed_bound_mps=obstacle_speed,
             acceleration_bound_mps2=vehicle.max_acceleration_mps2,
             uncertainty_margin_m=uncertainty_margin_m,
-            downstream_reserve_ms=LOCAL_DISPATCH_RESERVE_MS,
+            downstream_reserve_ms=publication_ms,
             maximum_observation_age_seconds=observation_age_limit,
             angular_speed_bound_rad_s=abs(math.radians(yaw)),
         )
@@ -563,7 +582,7 @@ def evaluate_runtime_local_safety(
         inherited_deadline,
     )
     common_budget_exhausted = (
-        source_ms >= 0 and generated_at_unix_ms + LOCAL_DISPATCH_RESERVE_MS >= common_deadline_ms
+        source_ms >= 0 and generated_at_unix_ms + publication_ms >= common_deadline_ms
     )
     if (
         common_budget_exhausted
@@ -588,6 +607,10 @@ def evaluate_runtime_local_safety(
         if generated_at_unix_ms >= common_deadline_ms
         else "processing-or-response-budget-exhausted"
     )
+
+    def search_expired():
+        return (live_clock_ms is not None
+                and live_clock_ms() + publication_ms >= common_deadline_ms)
 
     # The map's permitted ground volumes remain mandatory even when live depth
     # sees empty space above a roof or the local model proposes a shortcut.
@@ -621,6 +644,7 @@ def evaluate_runtime_local_safety(
             static_primitives,
             motion_check=check_motion,
             candidate_check=candidate_current,
+            **({"search_expired": search_expired} if live_clock_ms is not None else {}),
             preferred_speed_mps=preferred_planner_speed_mps,
         )
     if operating_airspace is not None:
@@ -645,7 +669,7 @@ def evaluate_runtime_local_safety(
                 0.0, decision.minimum_predicted_clearance_m - required_clearance_m
             ),
             uncertainty_margin_m=uncertainty_margin_m,
-            downstream_reserve_ms=LOCAL_DISPATCH_RESERVE_MS,
+            downstream_reserve_ms=publication_ms,
         )
     elif (
         decision.action == "hold"
@@ -662,7 +686,7 @@ def evaluate_runtime_local_safety(
             reason=validity.reason,
             clearance_margin_m=clearance_margin_m,
             uncertainty_margin_m=uncertainty_margin_m,
-            downstream_reserve_ms=LOCAL_DISPATCH_RESERVE_MS,
+            downstream_reserve_ms=publication_ms,
         )
         budget_issues = [
             "OBSERVATION_CONTROL_BUDGET_EXHAUSTED",
@@ -727,7 +751,7 @@ def evaluate_runtime_local_safety(
                 reason=validity.reason,
                 clearance_margin_m=clearance_margin_m,
                 uncertainty_margin_m=uncertainty_margin_m,
-                downstream_reserve_ms=LOCAL_DISPATCH_RESERVE_MS,
+                downstream_reserve_ms=publication_ms,
             )
         if validity.disposition == "control-eligible":
             adaptive_deadline_ms = validity.control_deadline_unix_ms

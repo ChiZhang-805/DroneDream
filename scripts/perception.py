@@ -23,9 +23,6 @@ from typing import Any
 from uuid import uuid4
 
 from dronedream_agent_core.assets import _load_object as _read_semantic_snapshot
-from dronedream_agent_core.camera_profile import CameraProfileReadback
-from dronedream_agent_core.collision import planning_collision_primitives
-from dronedream_agent_core.collision import primitive_bounds as _primitive_bounds
 from dronedream_agent_core.contracts import (
     ControlledVehicleIdentityEvidence,
     GraphRoute,
@@ -38,17 +35,52 @@ from dronedream_agent_core.contracts import (
     Vector3,
     VehicleAsset,
 )
-from dronedream_agent_core.control_authority import remaining_control_validity_ms
-from dronedream_agent_core.control_files import read_runtime_object
-from dronedream_agent_core.control_timing import (
+from dronedream_agent_core.control.authority import remaining_control_validity_ms
+from dronedream_agent_core.control.files import read_runtime_object
+from dronedream_agent_core.control.hybrid import BoundedHybridArbiter, require_hybrid_provider
+from dronedream_agent_core.control.timing import (
     LOCAL_DISPATCH_RESERVE_MS,
     LOCAL_RANGE_OBSERVATION_MAXIMUM_AGE_SECONDS,
+    LOCAL_TRANSPORT_BUDGET_MS,
+    dispatch_window,
     resolve_control_timing,
 )
-from dronedream_agent_core.control_uncertainty import LOCALIZATION_SIGMA_MULTIPLIER
-from dronedream_agent_core.depth_binding import DepthSensorBinding
-from dronedream_agent_core.depth_tracker import DepthMotionTracker
-from dronedream_agent_core.feature_encoders import (
+from dronedream_agent_core.control.uncertainty import LOCALIZATION_SIGMA_MULTIPLIER
+from dronedream_agent_core.control.vertical_navigation import (
+    CeilingTransition,
+    VerticalMotionGuard,
+    load_flight_dynamics_envelope,
+)
+from dronedream_agent_core.gazebo_adapter import (
+    _gazebo_image_model_payload,
+    _gazebo_image_png,
+    _gazebo_semantic_label_png,
+    _resolve_controlled_vehicle_pose,
+)
+from dronedream_agent_core.hashing import sha256_json
+from dronedream_agent_core.learning.recorder import (
+    LearningObservationRecorder,
+    learning_recovery_task_context,
+)
+from dronedream_agent_core.learning.teacher_contract import SIMULATION_TEACHER_CONTRACT_SHA256
+from dronedream_agent_core.learning.vision import load_local_vision_label_map
+from dronedream_agent_core.localization.map_alignment import MapSurfaceIndex
+from dronedream_agent_core.localization.observations import GeometryObservationCapture
+from dronedream_agent_core.maps.collision import planning_collision_primitives
+from dronedream_agent_core.maps.collision import primitive_bounds as _primitive_bounds
+from dronedream_agent_core.maps.geometry_index import StaticGeometryIndex
+from dronedream_agent_core.maps.occupancy_collision import fully_contained_box_mask
+from dronedream_agent_core.maps.planner import KnownMapMetricPlanner, MetricPlannerPolicy
+from dronedream_agent_core.maps.preferred_airspace import PreferredAirspace
+from dronedream_agent_core.maps.terrain_optics import compile_gazebo_surfaces
+from dronedream_agent_core.maps.traversability import TraversableAirspace
+from dronedream_agent_core.model_harness.model_port import (
+    FailoverStructuredModelPort,
+    StructuredModelPort,
+)
+from dronedream_agent_core.payload.collection import payload_collection_mode
+from dronedream_agent_core.perception.diagnostics import PerceptionSourceDiagnostics
+from dronedream_agent_core.perception.encoders import (
     body_control_intent_for_pilot_control,
     body_to_world_enu,
     encode_dynamic_targets,
@@ -57,80 +89,31 @@ from dronedream_agent_core.feature_encoders import (
     pilot_control_limits_for_profile,
     refresh_flight_state_features,
 )
-from dronedream_agent_core.frame_clock import (
-    SensorFrameTime,
-    SensorImageIngress,
-    require_model_frame_time,
-)
-from dronedream_agent_core.gazebo_adapter import (
-    _gazebo_image_model_payload,
-    _gazebo_image_png,
-    _gazebo_semantic_label_png,
-    _resolve_controlled_vehicle_pose,
-)
-from dronedream_agent_core.gazebo_subscriptions import GazeboSubscriptions
-from dronedream_agent_core.geometry_index import StaticGeometryIndex
-from dronedream_agent_core.hashing import sha256_json
-from dronedream_agent_core.health_channel import PerceptionHealthPublisher
-from dronedream_agent_core.hybrid_control import BoundedHybridArbiter, require_hybrid_provider
-from dronedream_agent_core.image_cache import ModelImageCache, require_model_image_runtime
-from dronedream_agent_core.image_worker import LatestModelImageWorker, PreparedCameraSample
-from dronedream_agent_core.learning_recorder import (
-    LearningObservationRecorder,
-    learning_recovery_task_context,
-)
-from dronedream_agent_core.localization_observations import GeometryObservationCapture
-from dronedream_agent_core.map_alignment import MapSurfaceIndex
-from dronedream_agent_core.map_planner import KnownMapMetricPlanner, MetricPlannerPolicy
-from dronedream_agent_core.model_harness.model_port import (
-    FailoverStructuredModelPort,
-    StructuredModelPort,
-)
-from dronedream_agent_core.native_pose import NativeMapPose, native_map_pose
-from dronedream_agent_core.native_scan import backend as metric_scan_backend
-from dronedream_agent_core.navigation_context import build_navigation_context
-from dronedream_agent_core.navigation_snapshot import NavigationSnapshotRequest
-from dronedream_agent_core.occupancy_collision import fully_contained_box_mask
-from dronedream_agent_core.payload_collection import payload_collection_mode
-from dronedream_agent_core.perception_diagnostics import PerceptionSourceDiagnostics
-from dronedream_agent_core.perception_runtime import (
+from dronedream_agent_core.perception.runtime import (
     EventDrivenIndoorNavigationCoordinator,
     RuntimePerceptionFusion,
 )
-from dronedream_agent_core.phase_channel import RuntimePhaseReceiver
-from dronedream_agent_core.phase_observer import RuntimePhaseObserver
-from dronedream_agent_core.pipeline_timing import (
-    PhaseTimings,
-    PhaseTimingSummary,
-    sensor_processing_timing,
-)
-from dronedream_agent_core.plugin_files import check_plain_plugin_path, read_plugin_file
-from dronedream_agent_core.plugin_values import plugin_json_text
-from dronedream_agent_core.policy_packages import (
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
+from dronedream_agent_core.plugins.values import plugin_json_text
+from dronedream_agent_core.policy.packages import (
     LocalPolicyQualificationReceipt,
     LocalPolicySimulationAdmissionReceipt,
     load_local_policy_package,
     select_local_policy,
     select_local_policy_for_simulation,
 )
-from dronedream_agent_core.policy_port import LocalPolicyPort
-from dronedream_agent_core.policy_worker import ProcessLocalPolicyPort
-from dronedream_agent_core.preferred_airspace import PreferredAirspace
-from dronedream_agent_core.receipt_reader import RuntimeReceiptReader
-from dronedream_agent_core.recording import (
-    RuntimeMultimodalDatasetRecorder,
-    bind_rgb_capture_pose,
-)
-from dronedream_agent_core.rgb_binding import ForwardRgbBinding
-from dronedream_agent_core.runtime_evidence import BoundedRuntimeEvidenceWriter
-from dronedream_agent_core.runtime_phase import runtime_phase_context as _runtime_phase_context
-from dronedream_agent_core.runtime_reader import PinnedRuntimeObjectReader
-from dronedream_agent_core.runtime_safety import (
-    evaluate_runtime_local_safety,
-    prepare_safety_publication,
-    runtime_safety_query_radius_m,
-)
-from dronedream_agent_core.runtime_scheduling import (
+from dronedream_agent_core.policy.port import LocalPolicyPort
+from dronedream_agent_core.policy.worker import ProcessLocalPolicyPort
+from dronedream_agent_core.routes.context import build_navigation_context
+from dronedream_agent_core.routes.safety_channel import LocalSafetyPublisher
+from dronedream_agent_core.routes.snapshot import NavigationSnapshotRequest, ScanRequest
+from dronedream_agent_core.runtime.evidence import BoundedRuntimeEvidenceWriter
+from dronedream_agent_core.runtime.phase import runtime_phase_context as _runtime_phase_context
+from dronedream_agent_core.runtime.phase_channel import RuntimePhaseReceiver
+from dronedream_agent_core.runtime.phase_observer import RuntimePhaseObserver
+from dronedream_agent_core.runtime.reader import PinnedRuntimeObjectReader
+from dronedream_agent_core.runtime.receipts import RuntimeReceiptReader
+from dronedream_agent_core.runtime.scheduling import (
     InterpreterPauseMonitor,
     ReadyControlScheduler,
     SensorArrivalScheduler,
@@ -143,29 +126,48 @@ from dronedream_agent_core.runtime_scheduling import (
     sensor_worker_gc_budget,
     teacher_state_handoff_ready,
 )
-from dronedream_agent_core.safety_channel import LocalSafetyPublisher
-from dronedream_agent_core.sensor_bridge import MetricRangeSensorBridge
-from dronedream_agent_core.sensor_contracts import (
+from dronedream_agent_core.runtime.state_stream import NativeStateSampler
+from dronedream_agent_core.runtime_safety import (
+    evaluate_runtime_local_safety,
+    prepare_safety_publication,
+    runtime_safety_query_radius_m,
+)
+from dronedream_agent_core.sensors.bridge import MetricRangeSensorBridge
+from dronedream_agent_core.sensors.camera_profile import CameraProfileReadback
+from dronedream_agent_core.sensors.contracts import (
     RuntimeMultimodalSensorSnapshot,
     RuntimeSensorRegistry,
     forward_camera_motion_alignment,
     forward_rgb_can_inform_control,
 )
-from dronedream_agent_core.simulation_teacher import (
+from dronedream_agent_core.sensors.depth_binding import DepthSensorBinding
+from dronedream_agent_core.sensors.depth_tracker import DepthMotionTracker
+from dronedream_agent_core.sensors.frame_clock import (
+    SensorFrameTime,
+    SensorImageIngress,
+    require_model_frame_time,
+)
+from dronedream_agent_core.sensors.native_scan import backend as metric_scan_backend
+from dronedream_agent_core.sensors.recording import (
+    RuntimeMultimodalDatasetRecorder,
+    bind_rgb_capture_pose,
+)
+from dronedream_agent_core.sensors.rgb_binding import ForwardRgbBinding
+from dronedream_agent_core.simulation.native_pose import NativeMapPose, native_map_pose
+from dronedream_agent_core.simulation.subscriptions import GazeboSubscriptions
+from dronedream_agent_core.simulation.teacher import (
     teacher_heading_rate,
     teacher_input_deadline,
     teacher_observation_target,
 )
-from dronedream_agent_core.state_stream import NativeStateSampler
-from dronedream_agent_core.teacher_contract import SIMULATION_TEACHER_CONTRACT_SHA256
-from dronedream_agent_core.terrain_optics import compile_gazebo_surfaces
-from dronedream_agent_core.traversability import TraversableAirspace
-from dronedream_agent_core.vertical_navigation import (
-    CeilingTransition,
-    VerticalMotionGuard,
-    load_flight_dynamics_envelope,
+from dronedream_agent_core.vision.image_cache import ModelImageCache, require_model_image_runtime
+from dronedream_agent_core.vision.image_worker import LatestModelImageWorker, PreparedCameraSample
+from dronedream_agent_core.workers.health_channel import PerceptionHealthPublisher
+from dronedream_agent_core.workers.timing import (
+    PhaseTimings,
+    PhaseTimingSummary,
+    sensor_processing_timing,
 )
-from dronedream_agent_core.vision_training import load_local_vision_label_map
 from dronedream_agent_core.world_model import MetricVoxelMap
 from dronedream_plugin_sdk.protocol import copy_json, decode_json, encode_json
 
@@ -222,13 +224,23 @@ def _expired_model_control_observation(
 #   position、velocity：同一原生状态样本中的当前位置与速度。
 # 输出：
 #   bound：用于本周期安全求解的重新验证观测。
-def _bind_current_control_state(observation, *, position, velocity, observed_at_unix_ms=None):
+def _bind_current_control_state(observation, *, position, velocity, observed_at_unix_ms=None,
+                                current_covariance_m2=None):
+    # The bound state cannot claim better precision than either its aligned
+    # depth pose or the newer native estimate. Keep the raw pair for the
+    # independent relative-motion budget, without clipping that margin.
+    covariance = observation.localization_covariance_m2
+    if current_covariance_m2 is not None:
+        if _localization_route_budget_context(current_covariance_m2, covariance) is None:
+            raise ValueError("INVALID_CURRENT_LOCALIZATION_COVARIANCE")
+        covariance = max(covariance, current_covariance_m2)
     bound = RuntimeLocalSafetyObservation.model_validate(
         {
             **observation.model_dump(mode="python"),
             "current_position_m": position,
             "current_velocity_mps": velocity,
             "state_observed_at_unix_ms": observed_at_unix_ms,
+            "localization_covariance_m2": covariance,
         }
     )
     return bound
@@ -242,7 +254,8 @@ def _bind_current_control_state(observation, *, position, velocity, observed_at_
 # 输出：
 #   unavailable：不能再安全分派此指令时为真。
 def _model_control_dispatch_unavailable(
-    *, published_at_unix_ms: int, authority_deadline_unix_ms: int
+    *, published_at_unix_ms: int, authority_deadline_unix_ms: int,
+    publication_window_ms: int = LOCAL_DISPATCH_RESERVE_MS,
 ) -> bool:
     if any(
         type(value) is not int or not 0 <= value <= 10**15
@@ -251,7 +264,7 @@ def _model_control_dispatch_unavailable(
         raise ValueError("MODEL_CONTROL_DISPATCH_CLOCK_INVALID")
     # A positive lifetime alone is not enough: the executor reserves one
     # control period plus its transport budget, for replanning as well as axes.
-    unavailable = authority_deadline_unix_ms - published_at_unix_ms < LOCAL_DISPATCH_RESERVE_MS
+    unavailable = authority_deadline_unix_ms - published_at_unix_ms < publication_window_ms
     return unavailable
 
 
@@ -298,14 +311,14 @@ def _directive_source_snapshot(directive, call_id, now_unix_ms):
 # 输出：
 #   pair：RGB 与可选语义邻帧；没有合格新帧时为空。
 def _nearest_synchronized_sensor_pair(
-    rgb_items: tuple[tuple[Any, float], ...],
+    rgb_items: tuple[tuple[Any, float] | tuple[Any, float, SensorFrameTime], ...],
     semantic_items: tuple[tuple[Any, float], ...],
     *,
     now_monotonic_seconds: float,
     newest_rgb_after_monotonic_seconds: float,
     maximum_rgb_age_seconds: float = 0.5,
     maximum_offset_seconds: float = 0.1,
-) -> tuple[tuple[Any, float], tuple[Any, float] | None] | None:
+) -> tuple[tuple[Any, float] | tuple[Any, float, SensorFrameTime], tuple[Any, float] | None] | None:
     eligible_rgb = [
         item
         for item in rgb_items
@@ -2554,6 +2567,47 @@ class EstimatorWorldOffsetObserver:
 #   无；命令行参数由内部入口读取。
 # 输出：
 #   exit_code：正常运行与证据排空的退出状态。
+def _live_view(frame, observation, command, *, healthy, looking=None, optical=None):
+    """A bounded, read-only ENU rendering sample. No images or guessed object classes."""
+    def point(v):
+        return [round(v.x, 3), round(v.y, 3), round(v.z, 3)]
+
+    hits = []
+    tracks = []
+    motion = []
+    if healthy and frame is not None:
+        rays = frame.range_rays
+        stride = max(1, math.ceil(len(rays) / 96))
+        hits = [point(ray.endpoint_m) for ray in rays[::stride] if ray.hit and ray.confidence > 0]
+        for t in frame.dynamic_obstacles[:12]:
+            if t.age_seconds >= .3 or t.confidence < .5:
+                continue
+            origin = point(t.position_m)
+            tracks.append(origin)
+            motion.append({"origin": origin, "velocity": point(t.velocity_mps),
+                           "until": frame.observed_at_unix_ms + int((.3-t.age_seconds)*1000)})
+    decision = command.decision if command else None
+    return {
+        "stamp": observation.state_observed_at_unix_ms,
+        "source": observation.source,
+        "depth_stamp": frame.observed_at_unix_ms if frame is not None else None,
+        "healthy": bool(healthy and frame is not None and observation.stream_healthy),
+        "hits": hits,
+        "tracks": tracks,
+        "motion": motion,
+        "looking": looking,
+        **({"optical": optical} if optical is not None else {}),
+        "velocity": point(observation.current_velocity_mps),
+        "action": decision.action if decision else None,
+        "until": min(
+            command.valid_until_unix_ms, command.observation_budget.control_deadline_unix_ms
+        ) if (command and command.observation_budget
+              and command.observation_budget.disposition == "control-eligible") else 0,
+        "prediction": [point(v) for v in decision.predicted_path_m[:24]]
+        if decision and decision.action in {"continue", "slow"} else [],
+    }
+
+
 def main() -> int:
     # Native callbacks must be released even if initialization or processing
     # raises before the normal evidence-drain path.
@@ -2639,6 +2693,14 @@ def _read_control_target(path: Path, *, now_unix_ms: int, reader=None, receiver=
         raise ValueError("LOCAL_SAFETY_TARGET_ID_INVALID")
     if target.get("control_profile") not in ("cruise", "precision"):
         raise ValueError("LOCAL_SAFETY_TARGET_PROFILE_INVALID")
+    heading = target.get("navigation_goal_heading_ned_deg")
+    if heading is not None and (
+        not _finite_number(heading) or not -180.0 <= heading < 180.0
+        or not goal_id.startswith("observation-")
+        or target["control_profile"] != "precision"
+        or not target["action_checkpoint_goal"]
+    ):
+        raise ValueError("OBSERVATION_GOAL_HEADING_INVALID")
     segment_index = target.get("tracking_segment_index")
     route_clearance = target.get("qualified_route_clearance_m")
     if (segment_index is None) != (route_clearance is None):
@@ -2848,7 +2910,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
         numbers = value if isinstance(value, (tuple, list)) else (value,)
         if any(type(number) is float and not _finite_number(number) for number in numbers):
             parser.error(f"--{name.replace('_', '-')} must contain only finite numbers")
-    from dronedream_agent_core.route_control import validate_route_control_mode
+    from dronedream_agent_core.control.route import validate_route_control_mode
 
     validate_route_control_mode(
         enabled=args.independent_route_control,
@@ -2878,7 +2940,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
     )
     trial_permit = None
     if args.local_policy_trial is not None:
-        from dronedream_agent_core.simulation_trial import validate_trial_configuration
+        from dronedream_agent_core.simulation.trial import validate_trial_configuration
 
         trial_permit = validate_trial_configuration(
             args.local_policy_trial,
@@ -2932,7 +2994,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
         },
         strict=True,
     )
-    from dronedream_agent_core.sensor_frames import (
+    from dronedream_agent_core.sensors.frames import (
         load_simulation_frame_contract,
         simulation_depth_mount,
         simulation_rgb_mount,
@@ -3129,6 +3191,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
         {
             "contract": metric_scan_backend.CONTRACT,
             "depth_contract": getattr(metric_scan_backend, "DEPTH_CONTRACT", None),
+            "native_mesh": callable(getattr(metric_scan_backend, "trace_mesh", None)),
             "sha256": hashlib.sha256(Path(metric_scan_backend.__file__).read_bytes()).hexdigest(),
         }
         if metric_scan_backend is not None
@@ -3225,7 +3288,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
         model_port_cleanup = contextlib.ExitStack()
         cleanup.callback(model_port_cleanup.close)
         if args.local_navigation_provider == "simulation-training":
-            from dronedream_agent_core.training.policy_port import SimulationTrainingPolicyPort
+            from dronedream_agent_core.training.policy.port import SimulationTrainingPolicyPort
 
             model_port = SimulationTrainingPolicyPort(args.simulation_training_channel)
             local_navigation_output_mode = "normalized-body-velocity"
@@ -3245,7 +3308,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             ]
             active_map_sha256 = active_semantic_sha256
             if trial_permit is not None:
-                from dronedream_agent_core.simulation_trial import select_simulation_trial
+                from dronedream_agent_core.simulation.trial import select_simulation_trial
 
                 selection = select_simulation_trial(
                     trial_permit,
@@ -3552,10 +3615,10 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
         cleanup.callback(geometry_capture.close)
     localization_publisher = None
     if args.localization_source_channel is not None:
-        from dronedream_agent_core.localization_channel import (
+        from dronedream_agent_core.localization.channel import (
             LOCALIZATION_SOURCE_CONTRACT,
         )
-        from dronedream_agent_core.packet_channel import LatestPacketPublisher
+        from dronedream_agent_core.workers.packet_channel import LatestPacketPublisher
 
         expected_channel = args.command.parent / "runtime-state" / "localization-source.json"
         if (
@@ -3601,7 +3664,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
     latest_pose: tuple[Any, float] | None = None
     latest_image: tuple[Any, float, int] | None = None
     depth_history: deque[tuple[Any, float, int]] = deque(maxlen=16)
-    latest_rgb: tuple[Any, float] | None = None
+    latest_rgb: tuple[Any, float, SensorFrameTime] | None = None
     latest_rgb_received_at_unix_ms: int | None = None
     image_cache = ModelImageCache()
     prepared_image_size = model_navigation_visual_size or (
@@ -3631,7 +3694,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
     last_model_image_time = -1.0
     learning_image_cache = ModelImageCache()
     latest_semantic_label: tuple[Any, float] | None = None
-    rgb_history: deque[tuple[Any, float]] = deque(maxlen=12)
+    rgb_history: deque[tuple[Any, float, SensorFrameTime]] = deque(maxlen=12)
     semantic_label_history: deque[tuple[Any, float]] = deque(maxlen=12)
     rgb_binding = ForwardRgbBinding(sensor_registry, vehicle_id=vehicle.asset_id, mount=mount)
     last_dataset_rgb_received_at = -1.0
@@ -3700,7 +3763,9 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             shape_accepted = camera_profile_readback is None or camera_profile_readback.observe(
                 "rgb", message.width, message.height
             )
-            latest_rgb = copied, frame_time.sample_monotonic_seconds
+            # Keep the source clock with these exact pixels. A busy safety tick
+            # can outlive the ingress lookup cache, even with a short RGB queue.
+            latest_rgb = copied, frame_time.sample_monotonic_seconds, frame_time
             latest_rgb_received_at_unix_ms = frame_time.source_unix_ns // 1_000_000
             rgb_history.append(latest_rgb)
             if image_worker is not None and shape_accepted:
@@ -3757,7 +3822,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
     localization_producer = None
     close_localization_producer = None
     if localization_publisher is not None:
-        from dronedream_agent_core.localization_producer import LiveLocalizationProducer
+        from dronedream_agent_core.localization.producer import LiveLocalizationProducer
 
         localization_producer = LiveLocalizationProducer(
             snapshot=localization_snapshot,
@@ -3787,11 +3852,33 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
     next_model_cycle = 0.0
     model_cycle_started = False
     last_model_target_sha256: str | None = None
+    scan_request: ScanRequest | None = None
     last_dynamic_signature: str | None = None
     dynamic_recovery_episode: dict[str, object] | None = None
     last_decision_compute_seconds: float | None = None
     precision_latched_goal_id: str | None = None
-    last_live_evidence_prune_at = -math.inf
+    from dronedream_agent_core.control.route import CruisePolicy, DepthPreview, ViewSearch
+    from dronedream_agent_core.localization.flow import LocalFlow
+    flow = LocalFlow(observer_frames, mount, rgb_mount) if args.independent_route_control else None
+    if args.independent_route_control:
+        # A depth scan creates thousands of short-lived vectors. Avoid
+        # promoting live intermediate objects repeatedly within a single
+        # scan. Keep cyclic collection enabled and restore on worker exit.
+        import gc
+        thresholds = gc.get_threshold()
+        if 0 < thresholds[0] < 24000:
+            cleanup.callback(gc.set_threshold, *thresholds)
+            gc.set_threshold(24000, *thresholds[1:])
+    preview = DepthPreview()
+    cruise = CruisePolicy()
+    view_search = ViewSearch()
+    preview_goal = None
+    # Spread map maintenance over the retention period. Sensor validity and
+    # collision queries keep their own deadlines on every control tick.
+    prune_parts = 24 if args.independent_route_control else 1
+    prune_period = args.live_evidence_prune_period_seconds / prune_parts
+    prune_part = 0
+    next_prune = None
     latest_realtime_feature_snapshot = None
     # Metric geometry and tracked obstacles are required for every control
     # cycle. The fixed-width neural feature snapshot is not: producing it on
@@ -4172,7 +4259,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     frame_time=(
                         prepared_rgb_sample.image.frame_time
                         if prepared_rgb_sample is not None
-                        else image_ingress.lookup("rgb", rgb_item[1])
+                        else rgb_item[2]
                     ),
                     now_monotonic=now,
                     prepared_measurement=(
@@ -4226,6 +4313,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                 mount=mount,
             )
             cycle_timing.mark("native_state_and_rgb_registration")
+            flow_sample = direction = None
             if stale_tick:
                 frame = latest_fused_frame
                 if frame is None:
@@ -4278,6 +4366,9 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     source_coverage=projection.source_coverage,
                 )
                 cycle_timing.mark("depth_projection")
+                if flow is not None and input_clock is not None:
+                    flow_sample = flow.update(rgb_items, image, input_clock, scan)
+                    cycle_timing.mark("visual_motion")
                 # 定位由独立所有者发布；本线程仍完整执行避障，不借定位通道跳过检查。
                 frame = bridge.assemble(scan)
                 cycle_timing.mark("depth_bridge_assembly")
@@ -4331,14 +4422,22 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                         observed_at_unix_ms=frame.observed_at_unix_ms,
                         encoded_at_unix_ms=now_unix_ms,
                     )
-                if now - last_live_evidence_prune_at >= args.live_evidence_prune_period_seconds:
+                if next_prune is None or now >= next_prune:
                     world.prune_live_evidence(
                         center_m=position,
                         radius_m=args.live_evidence_retention_radius_m,
                         now_monotonic_seconds=now,
                         maximum_age_seconds=args.live_evidence_maximum_age_seconds,
+                        partition=prune_part, partitions=prune_parts,
                     )
-                    last_live_evidence_prune_at = now
+                    prune_part = (prune_part + 1) % prune_parts
+                    # At most one slice per frame. Do not pay off missed work
+                    # in a single frame when depth resumes after an interruption.
+                    if next_prune is None or prune_parts == 1:
+                        next_prune = now + prune_period
+                    else:
+                        next_prune = max(now, next_prune + prune_period)
+                    cycle_timing.mark("map_retention")
                 last_depth_processing_failed = False
                 if first_accepted_frame_monotonic is None:
                     first_accepted_frame_monotonic = image_received_at
@@ -4526,6 +4625,8 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             except FileNotFoundError:
                 cycle_outcome = "awaiting-target"
                 continue
+            transport_ms = target_payload.get("transport_ms", LOCAL_TRANSPORT_BUDGET_MS)
+            publication_ms = dispatch_window(transport_ms)
             cycle_timing.mark("target_read")
             route_target = Vector3.model_validate(target_payload["target_position_m"], strict=True)
             navigation_goal = Vector3.model_validate(
@@ -4567,6 +4668,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             ) = pilot_control_limits_for_profile(
                 profile=control_profile,
                 route_speed_limit_mps=args.max_speed,
+                observation=target_payload.get("navigation_goal_heading_ned_deg") is not None,
             )
             tracking_recovery_active = target_payload["tracking_recovery_active"]
             progress_recovery_requested = (
@@ -4593,6 +4695,11 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                 ),
                 "control_session_id": control_session_id,
                 "navigation_goal_id": navigation_goal_id,
+                **({"observation_goal": {
+                    "heading_ned_deg": target_payload["navigation_goal_heading_ned_deg"],
+                    "heading_convention": "north-zero-clockwise-degrees",
+                    "purpose": "settle-and-reobserve; not evidence of target recognition",
+                }} if target_payload.get("navigation_goal_heading_ned_deg") is not None else {}),
                 "control_profile": control_profile,
                 "local_navigation_output_mode": model_snapshot_output_mode,
                 "normalized_pilot_control_limits": {
@@ -4667,12 +4774,6 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             )
             # 投影之后原生状态可能已经更新；无论深度是否过期，都用同一份
             # 当前位姿绑定安全求解和垂直约束。几何时钟、覆盖及健康结论不刷新。
-            observation = _bind_current_control_state(
-                observation,
-                position=position,
-                velocity=velocity,
-                observed_at_unix_ms=native_sample.observed_at_unix_ms,
-            )
             qualified_route_clearance_m = target_payload.get("qualified_route_clearance_m")
             current_localization_covariance_m2 = None
             relative_perception_uncertainty_margin_m = None
@@ -4693,6 +4794,13 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     # native localization estimate.  Keep the producer alive
                     # but revoke translation until a fresh estimate arrives.
                     observation = observation.model_copy(update={"stream_healthy": False})
+            observation = _bind_current_control_state(
+                observation,
+                position=position,
+                velocity=velocity,
+                observed_at_unix_ms=native_sample.observed_at_unix_ms,
+                current_covariance_m2=current_localization_covariance_m2,
+            )
             if not identity_ok or not health.stream_healthy:
                 observation = observation.model_copy(update={"stream_healthy": False})
             realtime_control_features_ready = bool(
@@ -4701,7 +4809,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             )
             independent_stream_healthy = observation.stream_healthy
             if args.independent_route_control:
-                from dronedream_agent_core.route_control import route_observation_eligible
+                from dronedream_agent_core.control.route import route_observation_eligible
 
                 observation = observation.model_copy(
                     update={
@@ -4745,7 +4853,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     now_unix_ms=now_unix_ms,
                     authority_deadline_unix_ms=model_directive.valid_until_unix_ms,
                     requested_validity_ms=600,
-                    minimum_publication_window_ms=LOCAL_DISPATCH_RESERVE_MS,
+                    minimum_publication_window_ms=publication_ms,
                 )
                 if model_directive is not None and model_directive.model_navigation_authorized
                 else None
@@ -4949,10 +5057,51 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             # 当前段完整覆盖与无动态障碍同时通过时，降级受规划器速度及 5 m/s 上限约束。
             # 真机、外部来源、过期真值、狭走廊或未覆盖段都不能进入该路径。
             qualified_static_route_fallback = False
+            preferred_speed = active_planner_speed_mps
+            aim_rate = search_rate = policy = None
+            searching = False
             if args.independent_route_control:
-                from dronedream_agent_core.route_control import (
+                if preview_goal != navigation_goal_id:
+                    preview.reset()
+                    preview_goal = navigation_goal_id
+                from dronedream_agent_core.control.route import (
+                    approach_speed,
+                    inspection_rate,
                     qualified_simulation_route_fallback_eligible,
                 )
+
+                if (identity_ok and health.stream_healthy and not last_depth_processing_failed
+                        and not tracking_recovery_active and not observation.dynamic_obstacles):
+                    preferred_speed = approach_speed(
+                        observation, fusion.frozen_frame, goal_distance=observed_goal_distance_m,
+                        speed=active_planner_speed_mps,
+                        acceleration=control_vehicle.max_acceleration_mps2,
+                        clearance=args.required_clearance + max(
+                            control_vehicle.body_radius_m, control_vehicle.body_height_m / 2
+                        ),
+                        now_ms=now_unix_ms, preview=preview, transport_ms=transport_ms,
+                    )
+                    # Never displace a recovery, a model heading or a close inspection.
+                    searching = (observation.source == "onboard" and observation.stream_healthy
+                                 and 0 <= observation.stream_age_seconds < .35
+                                 and target_payload.get("navigation_goal_heading_ned_deg") is None
+                                 and observed_goal_distance_m > 3.)
+                    angle = view_search.from_hint(
+                        target_payload.get("weak_view") if searching else None,
+                        navigation_goal_id, position, navigation_goal, time.monotonic(),
+                    )
+                    if angle is not None:
+                        course = teacher_heading_rate(
+                            orientation=orientation, position=position, goal=navigation_goal,
+                            maximum_rate_dps=45.,
+                        )
+                        if abs(course) < 24.:
+                            cap = min(8., active_yaw_rate_limit_dps)
+                            search_rate = max(-cap, min(cap, course + angle))
+                            preferred_speed = min(preferred_speed, 1.0)
+                else:
+                    view_search.reset()
+                    preview.reset()
 
                 qualified_static_route_fallback = (
                     qualified_simulation_route_fallback_eligible(
@@ -4990,8 +5139,33 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                 or stale_hold_elapsed_seconds <= 30.0
                 or qualified_static_route_fallback
             ):
+                if (args.independent_route_control and identity_ok and health.stream_healthy
+                        and action_checkpoint_goal and not tracking_recovery_active
+                        and not last_depth_processing_failed and not observation.dynamic_obstacles):
+                    aim_rate = inspection_rate(
+                        target_payload.get("inspection_xy"), rgb_mount, orientation, position,
+                        distance=observed_goal_distance_m, speed=observed_speed_mps,
+                        limit=active_yaw_rate_limit_dps,
+                    )
+                if (searching and search_rate is None and aim_rate is None
+                        and not qualified_static_route_fallback and not motion_guard.issues
+                        and not action_checkpoint_goal):
+                    nominal = teacher_heading_rate(
+                        orientation=orientation, position=position, goal=navigation_goal,
+                        maximum_rate_dps=min(45., active_yaw_rate_limit_dps),
+                    )
+                    policy = cruise.step(
+                        native_sample, target_payload.get("cruise_receipt"), flow_sample,
+                        now_ms=time.time_ns()//1_000_000, goal=navigation_goal_id,
+                        rate=nominal, limit=preferred_speed,
+                    )
+                    if policy is not None:
+                        preferred_speed = policy["requested_mps"]
+                else:
+                    cruise.reset()
                 decision_started_at = time.monotonic()
                 evaluated = evaluate_runtime_local_safety(
+                    transport_ms=transport_ms,
                     observation=observation,
                     vehicle=control_vehicle,
                     motion_guard=motion_guard,
@@ -5008,10 +5182,12 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     # full School Map below real time.  Any lease gap causes a
                     # fixed-position hold and then a bounded landing.
                     validity_milliseconds=600,
+                    live_clock_ms=(lambda: time.time_ns() // 1_000_000)
+                    if args.independent_route_control else None,
                     maximum_speed_mps=(
                         min(active_planner_speed_mps, 5.0)
                         if qualified_static_route_fallback
-                        else active_planner_speed_mps
+                        else preferred_speed
                     ),
                     tracking_recovery_active=tracking_recovery_active,
                     navigation_goal_id=navigation_goal_id,
@@ -5059,7 +5235,9 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     ),
                     requested_control_intent=requested_control_intent,
                     route_yaw_rate_dps=(
-                        teacher_heading_rate(
+                        policy["requested_yaw_dps"] if policy is not None else
+                        aim_rate if aim_rate is not None else
+                        search_rate if search_rate is not None else teacher_heading_rate(
                             orientation=orientation,
                             position=position,
                             goal=teacher_observation_target(
@@ -5105,6 +5283,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                 if requested_control_intent is not None and _model_control_dispatch_unavailable(
                     published_at_unix_ms=published_at_unix_ms,
                     authority_deadline_unix_ms=requested_control_intent.valid_until_unix_ms,
+                    publication_window_ms=publication_ms,
                 ):
                     # A model/body request that loses its dispatch budget while
                     # evaluation is running must produce a braking hold, not a
@@ -5189,6 +5368,26 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                 if command is not None:
                     _atomic_json(args.command, command.model_dump(mode="json"))
             cycle_timing.mark("safety_evaluation_and_publication")
+            # Submit only after the control transport. Never wait for the viewer.
+            if args.independent_route_control and identity_ok:
+                if (not stale_tick and flow is not None and flow.pending
+                        and not last_depth_processing_failed
+                        and health.stream_healthy and fusion.frozen_frame is not None
+                        and input_clock is not None
+                        and abs(flow.pending[1][0]-input_clock.simulation_ns) <= 10_000_000
+                        and 0 <= time.time_ns()-input_clock.source_unix_ns < 300_000_000):
+                    direction = flow.direction()
+                    cycle_timing.mark("visual_direction")
+                runtime_snapshot_writer.submit_json(
+                    args.command.with_name("live-perception.json"),
+                    _live_view(
+                        fusion.frozen_frame, observation, command,
+                        healthy=health.stream_healthy and not last_depth_processing_failed,
+                        optical=("motion" if flow_sample else "direction" if direction else None),
+                        looking=("subject" if aim_rate is not None else
+                                 "geometry" if search_rate is not None else None),
+                    ),
+                )
             # 恢复身份属于实际观测，不依赖导航模型是否启用；教师采集也使用同一事件时间线。
             dynamic_signature = sha256_json(
                 [
@@ -5249,6 +5448,16 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                             },
                         )
                         submitted_snapshot = model_navigation.pop_submitted_snapshot()
+                        if receipt.hold_reason == "MODEL_REQUESTED_NEW_SCAN":
+                            scan_goal = (
+                                _submitted_snapshot_goal_id(submitted_snapshot,
+                                                            fallback_goal_id=navigation_goal_id)
+                                if submitted_snapshot is not None else navigation_goal_id
+                            )
+                            scan_request = ScanRequest(
+                                scan_goal, health.latest_sequence, time.monotonic(),
+                                control_uses_rgb,
+                            )
                         if submitted_snapshot is not None:
                             runtime_evidence_writer.submit(
                                 model_navigation_snapshot_evidence,
@@ -5273,6 +5482,8 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                         }
                     )
                     phase_context = phase_observer.latest()
+                    if scan_request is not None and scan_request.goal_id != navigation_goal_id:
+                        scan_request = None
                     # Projection/fusion can occupy most of a sensor period. Check
                     # the invocation timer here, not with the old loop-entry clock.
                     model_now_monotonic = time.monotonic()
@@ -5303,6 +5514,14 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     if (
                         trigger is not None
                         and input_work_allowed
+                        and (scan_request is None or scan_request.ready(
+                            goal_id=navigation_goal_id, health=health,
+                            depth_monotonic=min(
+                                (ray.observed_at_monotonic_seconds for ray in frame.range_rays),
+                                default=None,
+                            ),
+                            rgb_monotonic=rgb_item[1] if rgb_item is not None else None,
+                        ))
                         and (
                             not model_navigation.request_pending
                             or getattr(model_navigation.port, "supports_observation_history", False)
@@ -5395,7 +5614,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                                         received_at_unix_ms=rgb_received_at_unix_ms,
                                         size=image_size,
                                         decoder=_gazebo_image_model_payload,
-                                        frame_time=image_ingress.lookup("rgb", rgb_item[1]),
+                                        frame_time=rgb_item[2],
                                     )
                                 image_payload = prepared.multimodal(model_navigation_frame_dir)
                                 frame_path = Path(image_payload["path"])
@@ -5494,6 +5713,8 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                                 ),
                                 observation_only=not visual_ready,
                             )
+                            if immediate is None and visual_ready:
+                                scan_request = None
                             model_timing.mark("schedule_and_freeze")
                             runtime_evidence_writer.submit(
                                 args.command.with_name("model-navigation-timing.jsonl"),
@@ -5632,7 +5853,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                                         frame_time=(
                                             prepared_rgb_sample.image.frame_time
                                             if prepared_rgb_sample is not None
-                                            else image_ingress.lookup("rgb", rgb_item[1])
+                                            else rgb_item[2]
                                         ),
                                         prepared_sample=prepared_rgb_sample,
                                         size=tuple(args.learning_image_size),
@@ -5664,7 +5885,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                         # refreshed wall clock and the earlier tick's monotonic time.
                         dataset_now = time.monotonic()
                         dataset_unix_ms = time.time_ns() // 1_000_000
-                        dataset_rgb_time = image_ingress.lookup("rgb", dataset_rgb_item[1])
+                        dataset_rgb_time = dataset_rgb_item[2]
                         sensor_snapshot = fusion.multimodal_sensor_snapshot(
                             now_monotonic_seconds=dataset_now
                         )
@@ -5750,6 +5971,19 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                             "sensor_arrival_wake": (
                                 sensor_arrival_due and not prioritize_ready_control
                             ),
+                            **({"relocalization_yaw_dps": search_rate}
+                               if search_rate is not None else {}),
+                            **({"inspection_yaw_dps": aim_rate}
+                               if args.independent_route_control and aim_rate is not None else {}),
+                            **({"cruise_policy": policy} if policy is not None else {}),
+                            **({"visual_direction": direction} if direction is not None else {}),
+                            **({"visual_motion": flow_sample} if flow_sample is not None else {}),
+                            **({"depth_preview": {
+                                "updates": preview.count,
+                                "travel_m": preview.travel,
+                                "speed_limit_mps": active_planner_speed_mps,
+                                "preferred_speed_mps": preferred_speed,
+                            }} if args.independent_route_control else {}),
                             "route_target_m": route_target.model_dump(mode="json"),
                             "navigation_goal_id": navigation_goal_id,
                             "effective_controller_target_m": target.model_dump(mode="json"),
@@ -5792,6 +6026,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     "action_checkpoint_goal": action_checkpoint_goal,
                     "observed_goal_distance_m": observed_goal_distance_m,
                     "observed_speed_mps": observed_speed_mps,
+                    "preferred_route_speed_mps": preferred_speed,
                     "effective_controller_target_m": target.model_dump(mode="json"),
                     "local_navigation_model_enabled": model_navigation is not None,
                     "local_navigation_controller_step_m": (active_controller_step_m),

@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 
-from dronedream_agent_core.plugin_contracts import PluginResourcePolicy
-from dronedream_agent_core.process_capture import capture_process
+from dronedream_agent_core.plugins.contracts import PluginResourcePolicy
+from dronedream_agent_core.workers.process_capture import capture_process
 
 
 # 功能：

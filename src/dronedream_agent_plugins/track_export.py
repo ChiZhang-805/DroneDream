@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from dronedream_agent_core.contracts import Px4Track, RuntimeTrackRequest
+from dronedream_agent_core.control.px4_track import runtime_route_to_px4_track
 from dronedream_agent_core.plugin_api import PluginDefinition, ToolEnvironment
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,
     PluginRuntime,
 )
-from dronedream_agent_core.px4_track import runtime_route_to_px4_track
 from dronedream_agent_core.tools import ToolPlugin
 
 

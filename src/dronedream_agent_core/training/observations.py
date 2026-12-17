@@ -4,16 +4,19 @@ import io
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from dronedream_agent_core.control.expert_routing import requested_navigation_expert
+from dronedream_agent_core.learning.feature_contract import CURRENT_POLICY_FEATURE_CONTRACT_SHA256
+from dronedream_agent_core.learning.policy import LocalPolicyObservation
+from dronedream_agent_core.perception.encoders import (
+    RealtimeFeatureSnapshot,
+    parse_realtime_control_input,
+)
+from dronedream_agent_core.plugins.files import read_plugin_file
+from dronedream_agent_core.policy.port import compile_local_policy_features
+from dronedream_agent_core.simulation.teacher import teacher_input_deadline
 from dronedream_plugin_sdk.protocol import copy_json, decode_json
 
-from ..expert_routing import requested_navigation_expert
-from ..feature_contract import CURRENT_POLICY_FEATURE_CONTRACT_SHA256
-from ..feature_encoders import RealtimeFeatureSnapshot, parse_realtime_control_input
 from ..hashing import sha256_json
-from ..plugin_files import read_plugin_file
-from ..policy_port import compile_local_policy_features
-from ..policy_training import LocalPolicyObservation
-from ..simulation_teacher import teacher_input_deadline
 
 
 class TrainingObservationError(ValueError):

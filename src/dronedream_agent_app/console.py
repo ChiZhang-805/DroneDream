@@ -19,15 +19,15 @@ from typing import TextIO
 
 from pydantic import ValidationError
 
-from dronedream_plugin_sdk.protocol import decode_json
-
-from .console_client import (
+from dronedream_agent_app.terminal.client import (
     ConsoleClarificationRequired,
     ConsoleError,
     ConsoleSession,
     ProductConsoleClient,
 )
-from .console_ui import BLUE, MUTED, TerminalUI
+from dronedream_agent_app.terminal.ui import BLUE, MUTED, TerminalUI
+from dronedream_plugin_sdk.protocol import decode_json
+
 from .models import ThreadCreate
 
 MAX_SESSION_BYTES = 64 * 1024

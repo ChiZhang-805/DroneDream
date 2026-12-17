@@ -10,13 +10,14 @@ import threading
 import time
 from itertools import islice
 
-from ..contracts import RuntimeLocalSafetyObservation, Vector3
-from ..dynamic_obstacles import (
+from dronedream_agent_core.routes.dynamic_obstacles import (
     dynamic_observation,
     dynamic_positions,
     simulation_velocity,
     witness_age,
 )
+
+from ..contracts import RuntimeLocalSafetyObservation, Vector3
 from .geometry_inputs import finite_metric, metric_vector
 
 # Keep a <=50 Hz label-only witness, independent of the policy request rate.

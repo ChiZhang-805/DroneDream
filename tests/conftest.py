@@ -18,7 +18,7 @@ import pytest
 #   instances：当前用例创建的会话池列表。
 @pytest.fixture(autouse=True)
 def owned_plugin_pools(monkeypatch):
-    from dronedream_agent_core.plugin_process import McpSessionPool
+    from dronedream_agent_core.plugins.process import McpSessionPool
 
     original_init = McpSessionPool.__init__
     original_close = McpSessionPool.close
@@ -147,7 +147,7 @@ def isolated_wsl_host_paths(monkeypatch):
 #   repository：包含真实当前源码、独立提交和无凭证来源地址的测试仓库。
 @pytest.fixture
 def isolated_source_repository(tmp_path):
-    from scripts.write_runtime import RUNTIME_SOURCES
+    from scripts.ros.write_runtime import RUNTIME_SOURCES
 
     original = Path(__file__).resolve().parents[1]
     repository = tmp_path / "source-fixture"

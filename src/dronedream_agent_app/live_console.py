@@ -22,10 +22,11 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
+from dronedream_agent_app.terminal.client import ConsoleSession, ProductConsoleClient
+from dronedream_agent_app.terminal.ui import GREEN, TerminalUI
+
 from .console import _doctor
 from .console import main as console_main
-from .console_client import ConsoleSession, ProductConsoleClient
-from .console_ui import GREEN, TerminalUI
 
 SUPABASE_URL = "https://yggabfynndpzymlqvnim.supabase.co"
 PUBLISHABLE_KEY = "sb_publishable_wtY-RPU-YQasRjHIK30Zmw_U1bTMYqW"

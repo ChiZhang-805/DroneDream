@@ -8,6 +8,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from dronedream_agent_core.plugins.files import (
+    check_plain_plugin_path,
+    hash_plugin_file,
+    read_plugin_file,
+)
 from dronedream_plugin_sdk.protocol import decode_json
 
 from .asset_packages import normalized_member_path
@@ -17,7 +22,6 @@ from .pair_qualification import (
     AssetPairQualificationPlan,
     verify_prepared_asset_inputs,
 )
-from .plugin_files import check_plain_plugin_path, hash_plugin_file, read_plugin_file
 
 
 class AssetQualificationCliError(ValueError):

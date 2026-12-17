@@ -1,12 +1,12 @@
 # Architecture and authority boundaries
 
 The forward implementation plan, runtime/training architecture and whole-product
-completion gates are maintained in [autonomy-plan.md](autonomy-plan.md).
+completion gates are maintained in [autonomy-plan.md](flight/plan.md).
 This document retains detailed authority boundaries and historical context; it
 does not independently qualify the current model package.
 
 For the current continuous-control candidate, verified limitations and the next
-implementation batch, read [control-history.md](control-history.md).
+implementation batch, read [control-history.md](control/history.md).
 Historical flight results in this document apply to their original packages and
 asset bindings. They do not establish qualification for the current direct-control
 weights, whose latest closed-loop trial failed.

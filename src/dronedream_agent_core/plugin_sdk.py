@@ -26,15 +26,14 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 
-from dronedream_agent_app.plugin_manager import PluginManager
+from dronedream_agent_app.plugins.manager import PluginManager
 from dronedream_agent_app.storage import AppStore
+from dronedream_agent_core.plugins.contracts import PluginManifest
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
+from dronedream_agent_core.plugins.panels import validate_panel_document
+from dronedream_agent_core.plugins.trust import unsigned_manifest_sha256
+from dronedream_agent_core.resources.storage import publish_asset_file
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
-
-from .asset_storage import publish_asset_file
-from .plugin_contracts import PluginManifest
-from .plugin_files import check_plain_plugin_path, read_plugin_file
-from .plugin_panels import validate_panel_document
-from .plugin_trust import unsigned_manifest_sha256
 
 _IGNORED_PARTS = frozenset({".git", ".venv", "build", "dist", "__pycache__", ".pytest_cache"})
 _MAX_FILE_BYTES = 256 * 1024 * 1024

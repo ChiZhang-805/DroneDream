@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from dronedream_agent_app.asset_resolver import (
+from dronedream_agent_app.assets.resolver import (
     assert_development_map_binding,
     resolve_development_mission_input,
     resolve_versioned_map,
@@ -34,12 +34,13 @@ from dronedream_agent_core.model_harness.boundary import (
     HarnessRuntimeEnvelope,
     compile_execution_authority,
 )
-from dronedream_agent_core.plugin_files import read_plugin_file
-from dronedream_agent_core.ros_provenance import (
+from dronedream_agent_core.plugins.files import read_plugin_file
+from dronedream_agent_core.runtime.actions import needs_camera
+from dronedream_agent_core.runtime.interrupt import submit_runtime_message
+from dronedream_agent_core.runtime.windows import windows_drive_path_to_wsl
+from dronedream_agent_core.simulation.ros_provenance import (
     verify_ros_workspace_provenance,
 )
-from dronedream_agent_core.runtime_interrupt import submit_runtime_message
-from dronedream_agent_core.windows_paths import windows_drive_path_to_wsl
 
 # The child executor owns the motion deadline (at most six hours), semantic
 # no-progress watchdog, recovery windows, and landing timeout.  This outer
@@ -93,7 +94,7 @@ def _acceptance_source_root(resource_root: Path) -> Path:
 # 输入：
 #   resource_root：本次验收使用的资源根。
 # 输出：
-#   staged_executor：与当前脚本目录源码逐字节一致的暂存执行器。
+#   staged_executor：与当前源码的 LF 文本一致的暂存执行器。
 def _acceptance_checkpoint_executor(resource_root: Path) -> Path:
     source_executor = Path(__file__).resolve().parent / "checkpoints.py"
     staged_candidates = (
@@ -109,8 +110,8 @@ def _acceptance_checkpoint_executor(resource_root: Path) -> Path:
     if staged_executor is None:
         raise FileNotFoundError("STAGED_ACCEPTANCE_EXECUTOR_MISSING")
     if (
-        hashlib.sha256(source_executor.read_bytes()).digest()
-        != hashlib.sha256(staged_executor.read_bytes()).digest()
+        hashlib.sha256(source_executor.read_bytes().replace(b"\r\n", b"\n")).digest()
+        != hashlib.sha256(staged_executor.read_bytes().replace(b"\r\n", b"\n")).digest()
     ):
         raise RuntimeError("CURRENT_ACCEPTANCE_EXECUTOR_MISMATCH")
     return staged_executor.resolve()
@@ -1199,6 +1200,9 @@ def run(
         node_limit=2_000_000,
     )
     prepared = json.loads(prepared_raw)
+    record_multimodal_dataset = record_multimodal_dataset or needs_camera(
+        prepared_mission.runtime_actions
+    )
     if prepared_mission.schema_version != "dronedream.prepared-mission.v4":
         raise RuntimeError("PREPARED_MISSION_SCHEMA_OBSOLETE")
     contract_id = prepared_mission.contract.contract_id
@@ -1483,6 +1487,11 @@ def run(
         _secret_lines(selected_provider, selected_model, provider_secrets[selected_provider])
         for selected_provider, selected_model in provider_models.items()
     )
+    budget_path = os.environ.get("DRONEDREAM_API_BUDGET")
+    if budget_path:
+        secret_exports += (
+            "export DRONEDREAM_API_BUDGET=" + shlex.quote(_wsl_path(Path(budget_path))) + "\n"
+        )
     run_wsl = shlex.quote(_wsl_path(run_root))
     native_preflight_marker_wsl = shlex.quote(
         _wsl_path(simulation_root / "native-runtime-preflight-ready.json")

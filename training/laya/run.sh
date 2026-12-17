@@ -14,7 +14,7 @@ RESUME_ARGS=()
 if [ -n "${RESUME_CHECKPOINT:-}" ]; then
   RESUME_ARGS=(--resume "$RESUME_CHECKPOINT")
 fi
-"$PYTHON" "$TASK_ROOT/scripts/train_laya.py" --corpus "$CORPUS" \
+"$PYTHON" "$TASK_ROOT/scripts/decisions/train_laya.py" --corpus "$CORPUS" \
   --model "$BASE_MODEL" --output "$OUTPUT" --device cuda \
   --micro-batch "${MICRO_BATCH:-1}" --effective-batch "${EFFECTIVE_BATCH:-32}" --epochs 8 \
   "${RESUME_ARGS[@]}"

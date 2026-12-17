@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from dronedream_agent_core.plugin_api import PluginDefinition, ToolEnvironment
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,

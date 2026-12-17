@@ -12,15 +12,15 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from dronedream_plugin_sdk.protocol import MAX_JSON_DEPTH, MAX_JSON_NODES
-
-from .hashing import canonical_json, sha256_json
-from .plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginActivationMode,
     PluginFailureMode,
     PluginHookReceipt,
     PluginSwapPolicy,
 )
+from dronedream_plugin_sdk.protocol import MAX_JSON_DEPTH, MAX_JSON_NODES
+
+from .hashing import canonical_json, sha256_json
 
 
 class ExtensionExecutionError(RuntimeError):

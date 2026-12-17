@@ -9,11 +9,11 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
 from dronedream_plugin_sdk.protocol import copy_json, decode_json, encode_json
 
 from .contracts import EvidenceRecord
 from .hashing import sha256_json
-from .plugin_files import check_plain_plugin_path, read_plugin_file
 
 ZERO_HASH = "0" * 64
 MAX_RECORD_BYTES = 16 * 1024 * 1024

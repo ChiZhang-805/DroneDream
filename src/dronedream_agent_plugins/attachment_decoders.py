@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from dronedream_agent_core.plugin_api import PluginDefinition
-from dronedream_agent_core.plugin_files import check_plain_plugin_path, read_plugin_file
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
 from dronedream_plugin_sdk.protocol import copy_json, decode_json, encode_json
 
 from ._attachment_process import preview_process

@@ -4,7 +4,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
-from dronedream_agent_core.fusion_experiment import MapFusionExperimentMixin
+from dronedream_agent_core.simulation.fusion import MapFusionExperimentMixin
 
 _spec = importlib.util.spec_from_file_location(
     "map_fusion_native_executor", Path(__file__).with_name("offboard.py")

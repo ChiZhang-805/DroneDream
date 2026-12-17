@@ -7,7 +7,7 @@ files and required notices when bundled. A package name alone is not a complete
 license inventory: the release inventory must cover the exact resolved versions,
 transitive dependencies, and native libraries in the final binary.
 
-School Map and My Drone have a separate [first-party MIT asset grant](docs/asset-license.md).
+School Map and My Drone have a separate [first-party MIT asset grant](docs/assets/license.md).
 School Map's Helsinki CC BY 4.0 and OpenStreetMap ODbL 1.0 sources retain their
 own licenses and attribution requirements; the grant covers first-party contributions.
 My Drone references the upstream PX4 `x500_depth` model without relicensing it.
@@ -24,12 +24,12 @@ PyTorch, torchvision, and their dependencies. PyInstaller's licensing exception
 must be retained when distributing a frozen application.
 
 Do not present this list as approval of an uninspected binary or model archive.
-The public product's `runtime/THIRD_PARTY_NOTICES.md` covers its pinned PX4,
+The public product's `runtime/installer/THIRD_PARTY_NOTICES.md` covers its pinned PX4,
 Gazebo, ROS, and supporting Runtime components, not all possible user imports.
 
 ## Model weights and data
 
-`vision_training.py` can explicitly request torchvision's
+`learning/vision.py` can explicitly request torchvision's
 `MobileNet_V3_Large_Weights.IMAGENET1K_V2`. The code's license does not by itself
 grant rights to that dataset or every derivative checkpoint. Pretrained download
 remains opt-in; no third-party pretrained weights are included in the source-only

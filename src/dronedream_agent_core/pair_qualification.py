@@ -24,9 +24,42 @@ from xml.etree import ElementTree
 
 from pydantic import Field, field_validator, model_validator
 
+from dronedream_agent_core.control.px4_track import route_to_px4_track
+from dronedream_agent_core.maps.collision import (
+    PREFERRED_TRANSIT_CLEARANCE_M,
+    build_tracking_corridor_budget,
+    validate_route_clearance,
+)
+from dronedream_agent_core.maps.planner import KnownMapMetricPlanner, MetricPlannerPolicy
+from dronedream_agent_core.plugins.contracts import PluginHookReceipt, PluginSnapshot
+from dronedream_agent_core.plugins.files import (
+    check_plain_plugin_path,
+    hash_plugin_file,
+    read_plugin_file,
+)
+from dronedream_agent_core.resources.storage import (
+    copy_indexed_asset_stream,
+    extract_verified_asset,
+    read_stored_manifest,
+    reuse_asset,
+    verify_stored_asset,
+)
+from dronedream_agent_core.resources.xml import parse_xml
+from dronedream_agent_core.runtime.bindings import (
+    load_map_runtime_bindings,
+    resolve_grounded_vehicle_model_root,
+    resolve_vehicle_collision_center_offset,
+)
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
 from .asset_packages import (
+    MAX_ASSET_IR_BYTES,
+    MAX_COMPRESSION_RATIO,
+    MAX_MANIFEST_BYTES,
+    MAX_MEMBER_UNCOMPRESSED_BYTES,
+    MAX_PACKAGE_MEMBERS,
+    MAX_PACKAGE_UNCOMPRESSED_BYTES,
+    MAX_XML_INSPECTION_BYTES,
     AssetFile,
     AssetIR,
     DDPkgManifest,
@@ -38,17 +71,6 @@ from .asset_packages import (
     open_verified_ddpkg,
     package_content_sha256,
 )
-from .asset_storage import (
-    copy_indexed_asset_stream,
-    extract_verified_asset,
-    read_stored_manifest,
-    verify_stored_asset,
-)
-from .collision import (
-    PREFERRED_TRANSIT_CLEARANCE_M,
-    build_tracking_corridor_budget,
-    validate_route_clearance,
-)
 from .contracts import (
     GraphRoute,
     MapAsset,
@@ -59,17 +81,7 @@ from .contracts import (
     VehicleAsset,
 )
 from .hashing import sha256_json
-from .map_planner import KnownMapMetricPlanner, MetricPlannerPolicy
 from .navigation import shortest_route
-from .plugin_contracts import PluginHookReceipt, PluginSnapshot
-from .plugin_files import check_plain_plugin_path, hash_plugin_file, read_plugin_file
-from .px4_track import route_to_px4_track
-from .runtime_bindings import (
-    load_map_runtime_bindings,
-    resolve_grounded_vehicle_model_root,
-    resolve_vehicle_collision_center_offset,
-)
-from .xml_values import parse_xml
 
 _MAX_CONTRACT_BYTES = 16 * 1024 * 1024
 _MAX_XML_BYTES = 64 * 1024 * 1024
@@ -508,11 +520,13 @@ def _copy_verified_member(bundle: zipfile.ZipFile, entry: AssetFile, target: Bin
 #   inspected：调用方先前检查得到的包元数据。
 # 输出：
 #   None：不返回业务数据。
-def _extract_verified(archive: Path, destination: Path, inspected: InspectedDDPkg) -> None:
+def _extract_verified(
+    archive: Path, destination: Path, inspected: InspectedDDPkg, profile: Path | None
+) -> None:
     check_plain_plugin_path(destination)
     destination.mkdir(parents=True, exist_ok=False)
     try:
-        extract_verified_asset(archive, destination, inspected)
+        extract_verified_asset(archive, destination, inspected, frozen=True, profile=profile)
     except ValueError as error:
         raise AssetPairQualificationError("ASSET_QUALIFICATION_EXTRACTION_INVALID") from error
 
@@ -1099,6 +1113,7 @@ def prepare_asset_pair_qualification(
     map_archive: Path,
     vehicle_archive: Path,
     work_root: Path,
+    profile_root: Path | None = None,
     minimum_translation_m: float = 1.0,
     maximum_translation_m: float = 30.0,
     recorded_route_path: Path | None = None,
@@ -1131,8 +1146,10 @@ def prepare_asset_pair_qualification(
 
     map_root = work_root / "map"
     vehicle_root = work_root / "vehicle"
-    _extract_verified(map_archive, map_root, map_inspected)
-    _extract_verified(vehicle_archive, vehicle_root, vehicle_inspected)
+    _extract_verified(map_archive, map_root, map_inspected, profile_root)
+    _extract_verified(vehicle_archive, vehicle_root, vehicle_inspected, profile_root)
+    reuse_asset(map_root, map_inspected.manifest, profile_root)
+    reuse_asset(vehicle_root, vehicle_inspected.manifest, profile_root)
 
     world_path = _gazebo_target(map_inspected)
     vehicle_sdf_path = _gazebo_target(vehicle_inspected)
@@ -1519,3 +1536,74 @@ def bind_qualification_receipt(
             with suppress(OSError):
                 temporary.unlink()
         raise
+
+
+def asset_qualification_policy() -> dict[str, object]:
+    """Describe current admission gates for clients, not grant qualification.
+
+    Limits come from the enforcing modules to avoid a second drifting policy.
+    Each call returns detached data; advertising a maturity level never promotes
+    an asset without the separately verified pair-specific runtime evidence.
+    """
+    return {
+        "schema_version": "dronedream.asset-qualification-policy.v1",
+        "package_format": "ddpkg",
+        "maturity_levels": [
+            {
+                "id": "visual_only",
+                "runtime_evidence_required": False,
+                "mission_binding_allowed": False,
+            },
+            {
+                "id": "physics_ready",
+                "runtime_evidence_required": False,
+                "mission_binding_allowed": False,
+            },
+            {
+                "id": "simulation_ready",
+                "runtime_evidence_required": True,
+                "mission_binding_allowed": False,
+            },
+            {
+                "id": "flight_ready",
+                "runtime_evidence_required": True,
+                "mission_binding_allowed": False,
+            },
+            {
+                "id": "qualified",
+                "runtime_evidence_required": True,
+                "mission_binding_allowed": True,
+            },
+        ],
+        "admission_limits": {
+            "maximum_members": MAX_PACKAGE_MEMBERS,
+            "maximum_package_uncompressed_bytes": MAX_PACKAGE_UNCOMPRESSED_BYTES,
+            "maximum_member_uncompressed_bytes": MAX_MEMBER_UNCOMPRESSED_BYTES,
+            "maximum_compression_ratio": MAX_COMPRESSION_RATIO,
+            "maximum_manifest_bytes": MAX_MANIFEST_BYTES,
+            "maximum_asset_ir_bytes": MAX_ASSET_IR_BYTES,
+            "maximum_xml_inspection_bytes": MAX_XML_INSPECTION_BYTES,
+        },
+        "remote_sources": {
+            "allowed": ["public_https_file", "public_https_git"],
+            "credentialed_sources_require_connector": True,
+            "private_network_requires_connector": True,
+            "source_hash_supported": True,
+        },
+        "qualification_pair": {
+            "simulator": "gazebo-harmonic",
+            "autopilot": "px4",
+            "middleware": "ros2",
+            "minimum_translation_m": 1.0,
+            "maximum_translation_m": 30.0,
+            "required_runtime_gates": list(REQUIRED_RUNTIME_GATES),
+        },
+        "promotion": {
+            "exact_map_hash_required": True,
+            "exact_vehicle_hash_required": True,
+            "environment_versions_required": True,
+            "evidence_hash_required": True,
+            "unknown_engineering_values_may_be_inferred": False,
+            "stale_qualification_is_rejected": True,
+        },
+    }

@@ -9,6 +9,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+from dronedream_agent_core.control.files import publish_runtime_json as _atomic_json
+from dronedream_agent_core.plugins.files import read_plugin_file
+from dronedream_agent_core.runtime.plugins import (
+    all_required_gates_passed,
+    append_hook_receipts,
+    augment_runtime_prompt,
+    require_plugin_acceptance,
+    runtime_extension_registry,
+    validate_runtime_model_output,
+)
+from dronedream_agent_core.runtime.revision import load_active_replacement
 from dronedream_plugin_sdk.protocol import MAX_MESSAGE_BYTES, decode_json
 
 from .contracts import (
@@ -20,21 +31,10 @@ from .contracts import (
     RuntimeCheckpointRequest,
     RuntimeReplacementTrack,
 )
-from .control_files import publish_runtime_json as _atomic_json
 from .extensions import ExtensionExecutionError
 from .hashing import sha256_json
 from .model_harness.model_port import ProviderName, StructuredModelPort
-from .plugin_files import read_plugin_file
 from .prompts import EXECUTION_MONITOR
-from .runtime_plugins import (
-    all_required_gates_passed,
-    append_hook_receipts,
-    augment_runtime_prompt,
-    require_plugin_acceptance,
-    runtime_extension_registry,
-    validate_runtime_model_output,
-)
-from .runtime_revision import load_active_replacement
 
 MODEL_ATTEMPTS = 3
 
@@ -65,6 +65,8 @@ def checkpoint_contract_for(prepared: PreparedMission) -> RuntimeCheckpointContr
     )
     if contract.contract_id != prepared.contract.contract_id:
         raise ValueError("RUNTIME_CHECKPOINT_CONTRACT_MISMATCH")
+    if contract.return_node is not None and contract.return_node != prepared.contract.return_node:
+        raise ValueError("RUNTIME_CHECKPOINT_RETURN_MISMATCH")
     if len({item.checkpoint_id for item in contract.checkpoints}) != len(contract.checkpoints):
         raise ValueError("RUNTIME_CHECKPOINT_ID_DUPLICATED")
     return contract

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dronedream_agent_core.plugin_api import PluginDefinition
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,

@@ -9,10 +9,13 @@ from pathlib import Path
 from typing import Any, TypeVar
 from uuid import uuid4
 
+from dronedream_agent_core.control.px4_track import route_to_px4_track
+from dronedream_agent_core.maps.collision import validate_route_clearance
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
+from dronedream_agent_core.runtime.interrupt import submit_runtime_message
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
 from .assets import load_map_catalog
-from .collision import validate_route_clearance
 from .context import ContextStore
 from .contracts import (
     GraphRoute,
@@ -39,10 +42,7 @@ from .model_harness.model_port import StructuredModelPort
 from .navigation import shortest_route
 from .orchestrator import MissionOrchestrator, PreparationConfig, _intent_map_catalog_view
 from .plugin_api import ToolEnvironment, build_discovered_tool_registry
-from .plugin_files import check_plain_plugin_path, read_plugin_file
 from .prompts import INTENT_CRITIC, INTENT_PARSER
-from .px4_track import route_to_px4_track
-from .runtime_interrupt import submit_runtime_message
 
 MAX_CLI_ARTIFACT_BYTES = 16 * 1024 * 1024
 CliArtifact = TypeVar("CliArtifact", bound=StrictModel)
@@ -629,7 +629,7 @@ def _reverify_prepared_run(args: argparse.Namespace) -> int:
         context.close()
     print(
         f"MISSION_REVERIFIED status={result.status} contract={result.contract_id} "
-        f"output={args.run_dir / 'workflow-result.json'}"
+        f"reviews={args.run_dir / 'reviews'} chain_head={result.workflow_evidence_chain_head}"
     )
     exit_code = 0 if result.status == "verified" else 2
     return exit_code

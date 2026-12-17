@@ -5,12 +5,16 @@ import hashlib
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 
+from dronedream_agent_core.learning.feature_contract import CURRENT_POLICY_FEATURE_CONTRACT_SHA256
+from dronedream_agent_core.learning.policy import LocalPolicyObservation
+from dronedream_agent_core.plugins.files import (
+    check_plain_plugin_path,
+    hash_plugin_file,
+    read_plugin_file,
+)
+from dronedream_agent_core.policy.packages import load_local_policy_package
 from dronedream_plugin_sdk.protocol import decode_json
 
-from ..feature_contract import CURRENT_POLICY_FEATURE_CONTRACT_SHA256
-from ..plugin_files import check_plain_plugin_path, hash_plugin_file, read_plugin_file
-from ..policy_packages import load_local_policy_package
-from ..policy_training import LocalPolicyObservation
 from .evidence_publication import publish_evidence_bytes
 from .mission_groups import MissionGroupEvidence, MissionGroupManifest
 
@@ -92,8 +96,8 @@ def freeze_admission_inputs(arguments: argparse.Namespace, root: Path) -> argpar
     frozen.risk_training_evidence = None
     if causal:
         # 因果包必须把完整训练来源一起冻结，不能只复制权重后失去独立留出的依据。
-        from .artifact_assembly import expert_spatial_groups, validate_expert_training_receipt
-        from .ensemble_lineage import load_base_lineage
+        from .policy.assembly import expert_spatial_groups, validate_expert_training_receipt
+        from .policy.lineage import load_base_lineage
 
         lineage, lineage_digest = load_base_lineage(package)
         assembly = freeze_file(package.root / "assembly-receipt.json", MAX_ADMISSION_RECEIPT_BYTES)
@@ -165,7 +169,7 @@ def freeze_admission_inputs(arguments: argparse.Namespace, root: Path) -> argpar
         raise ValueError("ADMISSION_RISK_SOURCE_COUNT_INVALID")
     frozen.risk_validation_data = []
     if risk_roots:
-        from .risk_artifacts import FILES
+        from .risk.artifacts import FILES
 
         for index, source_root in enumerate(risk_roots):
             check_plain_plugin_path(source_root)

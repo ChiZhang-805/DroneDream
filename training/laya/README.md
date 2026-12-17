@@ -8,27 +8,27 @@ are not uploaded automatically.
 
 - `DecisionStateV2`: strict causal state, unknown values, independent source ages,
   ENU/FRD conversions, history, goal/route/map/vehicle/calibration identities.
-- `collect_replay.py`: extracts unlabelled candidates from existing
+- `scripts/decisions/collect_replay.py`: extracts unlabelled candidates from existing
   hash-bound navigation snapshots. Goal-aligned geometry sectors are **not**
   relabelled as body-aligned clearances.
-- `audit_candidates.py`: reports actual state/source coverage. It does
+- `scripts/decisions/candidates.py`: reports actual state/source coverage. It does
   not label data or count candidates as formal training examples.
-- `assemble_decisions.py`: independently rechecks native command delivery,
+- `scripts/decisions/assemble_decisions.py`: independently rechecks native command delivery,
   geometric/telemetry outcomes and action-specific results before making a corpus.
   Missing results are quarantined. It is **not a native scenario collector**.
 - `decision_dataset.py`: original file verification, strict JSON, no split/layout/
   input leakage, licenses, labels, group coverage and non-smoke admission.
-- `train_laya.py`: real Laya head and encoder optimization, accumulation,
+- `scripts/decisions/train_laya.py`: real Laya head and encoder optimization, accumulation,
   clipping, CUDA BF16 where supported, reproducible checkpoint continuation,
   development-set selection, independent temperature calibration, export/reload.
-- `train_student.py`: separate small MLP baseline using causal numeric
+- `scripts/decisions/train_student.py`: separate small MLP baseline using causal numeric
   features and missing masks. This is **not Laya**, nor an already-distilled or
   qualified aircraft controller.
 - `LocalStageDecisionPort`: bounded, nonblocking subprocess suggestions. Queue
   replacement, expiry, goal identity, malformed outputs and process failure are
   checked. `execution_authority` is always false. Advice TTL is measured from
   submission, **not a replacement for original sensor freshness checks**.
-- `decision_pipeline.py`: allowlisted dependency-closed code bundle with isolated
+- `scripts/decisions/decision_pipeline.py`: allowlisted dependency-closed code bundle with isolated
   extraction tests. Its current preparation report does **not** authorize a GPU
   rental or deployment; native collection readiness is still unfinished.
 
@@ -79,21 +79,21 @@ Run from the extracted toolkit root with Python 3.11 and `PYTHONPATH=src`.
 Use new output directories; no command overwrites previous experiments.
 
 ```bash
-python scripts/assemble_decisions.py --manifest collection/manifest.json --output corpus
-python scripts/train_student.py --corpus corpus/decisions.jsonl --output student
-python scripts/train_laya.py --corpus corpus/decisions.jsonl --model models/laya \
+python scripts/decisions/assemble_decisions.py --manifest collection/manifest.json --output corpus
+python scripts/decisions/train_student.py --corpus corpus/decisions.jsonl --output student
+python scripts/decisions/train_laya.py --corpus corpus/decisions.jsonl --model models/laya \
   --output run --device cuda --epochs 8 --micro-batch 1 --effective-batch 32
 
 # Optional matched-data distillation; never replaces independently verified labels.
-python scripts/train_student.py --corpus corpus/decisions.jsonl --output student-distilled \
+python scripts/decisions/train_student.py --corpus corpus/decisions.jsonl --output student-distilled \
   --teacher-package run/model --teacher-identity run/training-identity.json --teacher-device cuda
 ```
 
 For explicit synthetic interface checks only:
 
 ```bash
-python scripts/prepare_smoke.py --output contract-smoke
-python scripts/train_laya.py --corpus contract-smoke/contract-smoke.jsonl \
+python scripts/decisions/prepare_smoke.py --output contract-smoke
+python scripts/decisions/train_laya.py --corpus contract-smoke/contract-smoke.jsonl \
   --model models/laya --output smoke --smoke --epochs 2 --micro-batch 1 --effective-batch 10
 ```
 
@@ -141,5 +141,5 @@ original run. CUDA requests fail explicitly when CUDA is unavailable.
    classifier export is not installation or flight acceptance.
 
 The original complete implementation plan remains in
-`docs/laya-plan.md`; this README does not mark its
+`docs/training/laya.md`; this README does not mark its
 unfinished items as complete or weaken those acceptance requirements.

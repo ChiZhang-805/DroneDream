@@ -17,11 +17,8 @@ from uuid import uuid4
 import jsonschema
 from pydantic import ValidationError
 
-from .capability_broker import CapabilityBrokerHostServices
-from .contracts import MapAsset, VehicleAsset
-from .extensions import ExtensionPlugin, ExtensionRegistry
-from .hashing import sha256_json
-from .plugin_contracts import (
+from dronedream_agent_core.plugins.capability_broker import CapabilityBrokerHostServices
+from dronedream_agent_core.plugins.contracts import (
     PLUGIN_EXTENSION_HOOKS,
     PLUGIN_MCP_CAPABILITY_KINDS,
     PluginCapability,
@@ -29,13 +26,24 @@ from .plugin_contracts import (
     PluginSnapshot,
     PluginSnapshotEntry,
 )
-from .plugin_files import check_plain_plugin_path, verify_plugin_files
-from .plugin_process import McpStdioClient, PluginProcessError, resolve_plugin_command
-from .plugin_values import plugin_json_value
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, verify_plugin_files
+from dronedream_agent_core.plugins.process import (
+    McpStdioClient,
+    PluginProcessError,
+    resolve_plugin_command,
+)
+from dronedream_agent_core.plugins.values import plugin_json_value
+
+from .contracts import MapAsset, VehicleAsset
+from .extensions import ExtensionPlugin, ExtensionRegistry
+from .hashing import sha256_json
 from .tools import ToolPlugin, ToolRegistry
 
 if TYPE_CHECKING:
-    from .capability_broker import CoreCapabilityBroker, ScopedCapabilityBroker
+    from dronedream_agent_core.plugins.capability_broker import (
+        CoreCapabilityBroker,
+        ScopedCapabilityBroker,
+    )
 
 
 @dataclass(frozen=True)
@@ -98,7 +106,7 @@ def _jsonable_mcp_value(value: Any) -> Any:
 #   path：尚未完成归属、存在性和负载校验的本机路径。
 def _snapshot_bundle_path(value: str) -> Path:
     if os.name != "nt" and (PureWindowsPath(value).drive or value.startswith("\\\\")):
-        from .windows_paths import windows_drive_path_to_wsl
+        from dronedream_agent_core.runtime.windows import windows_drive_path_to_wsl
 
         return Path(windows_drive_path_to_wsl(value))
     path = Path(value)

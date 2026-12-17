@@ -19,6 +19,39 @@ from uuid import uuid4
 import jsonschema
 from pydantic import BaseModel
 
+from dronedream_agent_core.maps.collision import (
+    PREFERRED_TRANSIT_CLEARANCE_M,
+    build_tracking_corridor_budget,
+)
+from dronedream_agent_core.maps.reasoning import build_map_reasoning_context
+from dronedream_agent_core.planning.context_projection import (
+    compact_mission_request_event,
+    intent_model_request_projection,
+)
+from dronedream_agent_core.planning.domain_actions import (
+    action_by_id,
+    action_ids,
+    merge_action_packs,
+    movement_action_ids,
+)
+from dronedream_agent_core.planning.mission_refinement import GroundMapPreparation
+from dronedream_agent_core.plugins.contracts import PluginHookReceipt, PluginSnapshot
+from dronedream_agent_core.routes.readiness import (
+    assess_navigation_readiness,
+    enforce_environment_readiness,
+    static_gazebo_world_sha256,
+)
+from dronedream_agent_core.runtime.actions import (
+    RuntimeActionContractError,
+    build_runtime_action_execution_contract,
+    merge_runtime_action_adapters,
+)
+from dronedream_agent_core.runtime.bindings import (
+    load_map_runtime_bindings,
+    resolve_vehicle_collision_center_offset,
+)
+from dronedream_agent_core.simulation.launch import prepare_mission_launch
+from dronedream_agent_core.workers.lifecycle import LifecycleTransitionError
 from dronedream_plugin_sdk.protocol import encode_json
 
 from .assets import (
@@ -27,15 +60,7 @@ from .assets import (
     read_map_semantic_object,
     resolve_map_entity,
 )
-from .collision import (
-    PREFERRED_TRANSIT_CLEARANCE_M,
-    build_tracking_corridor_budget,
-)
 from .context import ContextStore
-from .context_projection import (
-    compact_mission_request_event,
-    intent_model_request_projection,
-)
 from .contracts import (
     CatalogEntity,
     ConversationWindow,
@@ -76,14 +101,9 @@ from .contracts import (
     ToolReceipt,
     VehicleAsset,
 )
-from .domain_actions import action_by_id, action_ids, merge_action_packs, movement_action_ids
 from .evidence import EvidenceChain
 from .extensions import ExtensionExecutionError, ExtensionRegistry
 from .hashing import sha256_json
-from .launch_binding import prepare_mission_launch
-from .lifecycle import LifecycleTransitionError
-from .map_reasoning import build_map_reasoning_context
-from .mission_refinement import GroundMapPreparation
 from .model_harness.boundary import HarnessInputEnvelope
 from .model_harness.graph import (
     HarnessGraphError,
@@ -101,18 +121,12 @@ from .model_harness.model_port import (
     StructuredCallResult,
     StructuredModelPort,
 )
-from .navigation_readiness import (
-    assess_navigation_readiness,
-    enforce_environment_readiness,
-    static_gazebo_world_sha256,
-)
 from .plugin_api import (
     ToolEnvironment,
     build_discovered_extension_registry,
     build_discovered_tool_registry,
     build_snapshot_tool_registry,
 )
-from .plugin_contracts import PluginHookReceipt, PluginSnapshot
 from .prompts import (
     GLOBAL_PLANNER,
     INTENT_CRITIC,
@@ -121,12 +135,6 @@ from .prompts import (
     PLUGIN_ROUTER,
     TASK_DECOMPOSER,
 )
-from .runtime_actions import (
-    RuntimeActionContractError,
-    build_runtime_action_execution_contract,
-    merge_runtime_action_adapters,
-)
-from .runtime_bindings import load_map_runtime_bindings, resolve_vehicle_collision_center_offset
 from .tools import ToolExecutionError, ToolRegistry
 from .verification import MissionVerificationPlanError, build_mission_verification_plan
 
@@ -2013,7 +2021,7 @@ def _route_operational_clearance_assessment(
         "rejected_segment_indexes": rejected_indexes[:256],
     }
     # 几何通过不代表实际定位达标；将具体定位要求交给后续规划审查，而不是隐含假设。
-    from .collision import assess_tracking_corridor_budget
+    from dronedream_agent_core.maps.collision import assess_tracking_corridor_budget
 
     if clearance.minimum_clearance_m > 0 and math.isfinite(clearance.minimum_clearance_m):
         assessment["localization_requirement"] = assess_tracking_corridor_budget(
@@ -2405,6 +2413,9 @@ def _apply_model_speed_preferences(
     if len(routes) != len(speed_preferences):
         raise MissionPreparationBlocked("MODEL_SPEED_ROUTE_COUNT_MISMATCH")
     points = [point.model_copy(deep=True) for point in track.points]
+    if points and speed_preferences:
+        points[0].speed_limit_mps = min(
+            points[0].speed_limit_mps, speed_preferences[0].cruise_speed_mps)
     cursor = 0
     for route, preference in zip(routes, speed_preferences, strict=True):
         end = cursor + len(route.positions_m) - 1
@@ -2457,7 +2468,7 @@ def _runtime_checkpoints(
             )
         )
     checkpoints_contract = RuntimeCheckpointContract(
-        contract_id=contract.contract_id, checkpoints=checkpoints
+        contract_id=contract.contract_id, return_node=contract.return_node, checkpoints=checkpoints
     )
     return checkpoints_contract
 
@@ -2495,6 +2506,25 @@ def _rejected_plan_validators(results: list[Any]) -> list[dict[str, Any]]:
         if value["accepted"] is False:
             rejected.append(value)
     return rejected
+
+
+def _planning_failure_key(feedback: dict[str, object], route: GraphRoute, track: Px4Track):
+    """Recognize unchanged deterministic failures, not an arbitrary plugin's veto.
+
+    These two built-in gates depend on a frozen vehicle/map, route length and
+    track speeds. Model prose or regenerated task IDs cannot repair them. One
+    actual repair attempt is still allowed; changed geometry/speeds get a new key.
+    """
+    issues = set(feedback["issue_codes"])
+    if not issues or issues - {
+        "PLANNER_ENERGY_QUALIFIED_RANGE", "PLANNER_INDOOR_INDOOR_SPEED_BOUNDED",
+    }:
+        return None
+    return sha256_json({
+        "issues": sorted(issues),
+        "route": route.model_dump(mode="json"),
+        "track": track.model_dump(mode="json"),
+    })
 
 
 class MissionOrchestrator:
@@ -4280,6 +4310,7 @@ class MissionOrchestrator:
             | None
         ) = None
         reusable_task_graph: TaskGraph | None = None
+        rejected_physical_plans: set[str] = set()
         planning_attempts = 0
         for planning_attempts in range(1, self.config.max_planning_rounds + 1):
             if reusable_task_graph is not None:
@@ -4363,7 +4394,8 @@ class MissionOrchestrator:
                     "round": planning_attempts,
                     "mission_contract": contract.model_dump(mode="json"),
                     "task_graph": task_graph.model_dump(mode="json"),
-                    "available_node_ids": [node.node_id for node in self.map_graph.nodes],
+                    "available_node_ids": list(dict.fromkeys(
+                        [contract.start_node, contract.target_node, contract.return_node])),
                     "structured_map_context": semantic_planning_map_context,
                     "available_route_planners": route_planner_catalog,
                     "tool_advice": plugin_advice,
@@ -4853,6 +4885,15 @@ class MissionOrchestrator:
                     ],
                 }
                 evidence.append("planning.plugin-validation-rejected", plan_feedback)
+                failure_key = _planning_failure_key(plan_feedback, execution_route, px4_track)
+                if failure_key is not None:
+                    if failure_key in rejected_physical_plans:
+                        evidence.append("planning.repair-unchanged", {
+                            "round": planning_attempts, "failure_sha256": failure_key,
+                            "issue_codes": plan_feedback["issue_codes"],
+                        })
+                        raise MissionPreparationBlocked("PLANNING_CONSTRAINTS_UNCHANGED")
+                    rejected_physical_plans.add(failure_key)
                 continue
 
             runtime_checkpoints_value = self._invoke_single_extension(
@@ -4876,6 +4917,9 @@ class MissionOrchestrator:
                     adapter_catalog=runtime_action_adapters,
                     checkpoints=runtime_checkpoints,
                     map_graph=self.map_graph,
+                    map_catalog=self.map_catalog,
+                    observation_entity=intent.target_entity,
+                    semantic_path=self.semantic_path,
                     vehicle=self.vehicle,
                     vehicle_sdf=self.vehicle_sdf,
                 )

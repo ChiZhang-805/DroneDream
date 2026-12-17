@@ -16,12 +16,12 @@ from uuid import uuid4
 import jsonschema
 from pydantic import BaseModel
 
+from dronedream_agent_core.plugins.contracts import PluginHookReceipt
 from dronedream_plugin_sdk.protocol import copy_json
 
 from .contracts import ToolReceipt
 from .extensions import ExtensionExecutionError, ExtensionRegistry
 from .hashing import canonical_json, sha256_json
-from .plugin_contracts import PluginHookReceipt
 
 InputT = TypeVar("InputT", bound=BaseModel)
 OutputT = TypeVar("OutputT", bound=BaseModel)

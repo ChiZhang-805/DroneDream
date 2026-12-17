@@ -59,13 +59,13 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
     throw "Python virtual environment is missing: $python"
 }
 # 在创建开发副本前校验所有原生组件，避免留下看似完整但缺关键库的半成品目录。
-& $python (Join-Path $repoRoot "scripts\stage_sensors.py") `
+& $python (Join-Path $repoRoot "scripts\native\stage_sensors.py") `
     --source $NativeSensorRuntime --check-only
 if ($LASTEXITCODE -ne 0) { throw "Current native sensor Runtime preflight failed" }
-& $python (Join-Path $repoRoot "scripts\build_payload.py") `
+& $python (Join-Path $repoRoot "scripts\native\build_payload.py") `
     --stage-from $PayloadPlacementRuntime --check-only
 if ($LASTEXITCODE -ne 0) { throw "Current payload placement Runtime preflight failed" }
-& $python (Join-Path $repoRoot "scripts\stage_clock.py") `
+& $python (Join-Path $repoRoot "scripts\native\stage_clock.py") `
     --source $CameraClockRuntime --check-only
 if ($LASTEXITCODE -ne 0) { throw "Current camera clock Runtime preflight failed" }
 $runtimeSource = Join-Path $repoRoot "runtime"
@@ -90,16 +90,16 @@ Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\checkpoints.py") `
     -Destination (Join-Path $runtimeOutput "checkpoints.py")
 Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\perception.py") `
     -Destination (Join-Path $runtimeOutput "perception.py")
-& $python (Join-Path $repoRoot "scripts\stage_sensors.py") `
+& $python (Join-Path $repoRoot "scripts\native\stage_sensors.py") `
     --source $NativeSensorRuntime --output (Join-Path $runtimeOutput "native-sensors")
 if ($LASTEXITCODE -ne 0) { throw "Current native sensor Runtime staging failed" }
-& $python (Join-Path $repoRoot "scripts\build_payload.py") `
+& $python (Join-Path $repoRoot "scripts\native\build_payload.py") `
     --stage-from $PayloadPlacementRuntime --output (Join-Path $runtimeOutput "payload-placement")
 if ($LASTEXITCODE -ne 0) { throw "Current payload placement Runtime staging failed" }
-& $python (Join-Path $repoRoot "scripts\stage_clock.py") `
+& $python (Join-Path $repoRoot "scripts\native\stage_clock.py") `
     --source $CameraClockRuntime --output (Join-Path $runtimeOutput "camera-clock")
 if ($LASTEXITCODE -ne 0) { throw "Current camera clock Runtime staging failed" }
-& $python (Join-Path $repoRoot "scripts\write_runtime.py") `
+& $python (Join-Path $repoRoot "scripts\ros\write_runtime.py") `
     --repository $repoRoot `
     --runtime-root $runtimeOutput
 if ($LASTEXITCODE -ne 0) { throw "Runtime source provenance generation failed" }
@@ -143,7 +143,7 @@ if (([int]$hasQualification + [int]$hasSimulationAdmission + [int]$hasTrial -gt 
     throw "A development local policy needs one package and exactly one receipt"
 }
 if ($hasTrial) {
-    & $python (Join-Path $repoRoot 'scripts\stage_trial.py') `
+    & $python (Join-Path $repoRoot 'scripts\mission\stage_trial.py') `
         --package $LocalPolicyPackage --semantic $TrialSemantic --vehicle $TrialVehicle `
         --output (Join-Path $runtimeOutput 'local-policy') `
         --limitation 'Candidate ensemble: recovery offline error exceeds formal admission target; manual isolated Gazebo evaluation only.' `
@@ -168,12 +168,12 @@ if ($hasTrial) {
     }
     $policyRoot = Join-Path $runtimeOutput "local-policy"
     if ($hasQualification) {
-        & $python (Join-Path $repoRoot "scripts\stage_policy.py") `
+        & $python (Join-Path $repoRoot "scripts\mission\stage_policy.py") `
             --package $packageSource `
             --qualification-receipt $receiptSource `
             --output $policyRoot
     } else {
-        & $python (Join-Path $repoRoot "scripts\stage_policy.py") `
+        & $python (Join-Path $repoRoot "scripts\mission\stage_policy.py") `
             --package $packageSource `
             --simulation-admission $receiptSource `
             --output $policyRoot
@@ -254,4 +254,7 @@ $manifest = [ordered]@{
     (($manifest | ConvertTo-Json -Depth 5) + "`n"),
     [System.Text.UTF8Encoding]::new($false)
 )
+# Share only verified wheels in newly created development outputs.
+& $python -I -B (Join-Path $repoRoot 'src\dronedream_agent_core\reuse.py') $runtimeOutput
+if ($LASTEXITCODE -ne 0) { throw "Development Runtime wheel verification failed" }
 Write-Output "DEVELOPMENT_RUNTIME_RESOURCES=$output"

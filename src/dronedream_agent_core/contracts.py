@@ -16,11 +16,11 @@ from pydantic import (
     model_validator,
 )
 
+from dronedream_agent_core.plugins.contracts import PluginHookReceipt, PluginSnapshot
 from dronedream_plugin_sdk.protocol import decode_json
 
 from .hashing import sha256_json
 from .model_harness.graph import HarnessStageReceipt, HarnessTopology
-from .plugin_contracts import PluginHookReceipt, PluginSnapshot
 
 ModelRole = Literal[
     "intent_parser",
@@ -1027,7 +1027,9 @@ class IntentArtifact(StrictModel):
     start_entity: str = Field(min_length=1, max_length=160)
     target_entity: str = Field(min_length=1, max_length=160)
     return_entity: str = Field(min_length=1, max_length=160)
-    payload_action: DomainActionId
+    payload_action: DomainActionId = Field(
+        description="Primary domain action, including camera observation; none means movement only."
+    )
     constraints: list[str] = Field(default_factory=list, max_length=32)
     missing_critical_fields: list[str] = Field(default_factory=list, max_length=16)
     clarification_questions: list[ClarificationQuestion] = Field(
@@ -1573,7 +1575,15 @@ class RuntimeCheckpointContract(StrictModel):
         "dronedream.runtime-checkpoints.v1"
     )
     contract_id: str
+    return_node: str | None = Field(default=None, min_length=1)
     checkpoints: list[RuntimeCheckpoint] = Field(min_length=1, max_length=128)
+
+    @model_serializer(mode="wrap")
+    def serialize_return(self, handler):
+        payload = handler(self)
+        if self.return_node is None:
+            payload.pop("return_node", None)
+        return payload
 
 
 class RuntimeCheckpointRequest(StrictModel):
@@ -2993,12 +3003,15 @@ class CompletionObservationSummary(StrictModel):
 
     capture_action_count: int = Field(ge=0)
     supplied_capture_count: int = Field(ge=0, le=8)
-    image_count: int = Field(ge=0, le=8)
+    image_count: int = Field(ge=0, le=24)
     issue_codes: list[str] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def validate_counts(self) -> CompletionObservationSummary:
-        if (not self.image_count <= self.supplied_capture_count <= self.capture_action_count
+        # Each capture can supply its primary image and at most two bound approach
+        # images. Byte-identical images are deduplicated across these sources.
+        if (self.supplied_capture_count > self.capture_action_count
+                or self.image_count > 3 * self.supplied_capture_count
                 or bool(self.image_count) != bool(self.supplied_capture_count)):
             raise ValueError("observation image and capture counts contradict")
         return self

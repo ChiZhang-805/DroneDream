@@ -5,7 +5,7 @@ from __future__ import annotations
 from dronedream_agent_core.contracts import GraphRoute, RouteQuery
 from dronedream_agent_core.navigation import clearance_first_route, shortest_route
 from dronedream_agent_core.plugin_api import PluginDefinition, ToolEnvironment
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,

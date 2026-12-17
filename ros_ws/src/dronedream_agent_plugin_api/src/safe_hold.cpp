@@ -182,6 +182,9 @@ private:
     return phase == "PREFLIGHT" || phase == "TAKEOFF" || phase == "ACTION" ||
            phase == "TRACK" || phase == "HOLDING" || phase == "LOCAL_SLOW" ||
            phase == "LOCAL_REPLAN" || phase == "MODEL_AUTHORITY_HOLD" ||
+           phase == "LOCAL_CLEARANCE_RECOVERY" || phase == "RECOVERY_RETRY" ||
+           phase == "STATIC_CORRIDOR_PERCEPTION_BRIDGE" ||
+           phase == "STATIC_CORRIDOR_CONTROL_CONTINUITY" ||
            phase == "PERCEPTION_REFRESH_HOLD" ||
            phase == "PERCEPTION_STARTUP_HOLD" || phase == "TRACKING_RECOVERY" ||
            phase == "WAYPOINT_SETTLE" || phase == "CHECKPOINT" ||

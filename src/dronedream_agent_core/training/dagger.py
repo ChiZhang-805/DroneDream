@@ -8,10 +8,11 @@ from dataclasses import dataclass
 
 from pydantic import Field
 
+from dronedream_agent_core.control.pilot_mapping import action_risk_features
+from dronedream_agent_core.learning.policy import LocalPolicyTrainingSample
+
 from ..contracts import NormalizedPilotControl, StrictModel
 from ..hashing import sha256_json
-from ..pilot_mapping import action_risk_features
-from ..policy_training import LocalPolicyTrainingSample
 from .collection_contracts import (
     frozen_held_out_missions,
     validate_collection_arguments,

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
-import shutil
 import stat
 import threading
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+from dronedream_agent_core.reuse import remove_tree, unlink_input
 
 DEFAULT_MISSION_RETENTION_DAYS = 30
 RECENT_EXECUTIONS_PER_THREAD = 5
@@ -21,6 +23,20 @@ class _Candidate:
     path: Path
     category: str
     bytes: int
+    shared: tuple[tuple[int, int, int, int], ...]
+
+
+def _reclaimed(items: list[_Candidate]) -> dict[str, int]:
+    """Count a shared payload once, only when the last name is in this batch."""
+    categories: Counter[str] = Counter()
+    names: Counter[tuple[int, int]] = Counter()
+    for item in items:
+        categories[item.category] += item.bytes
+        for device, inode, count, size in item.shared:
+            names[device, inode] += 1
+            if names[device, inode] != count:
+                categories[item.category] -= size
+    return dict(categories)
 
 
 # 功能：判断路径是否为符号链接或 Windows 重解析点，防止清理越过应用目录。
@@ -36,7 +52,9 @@ def _is_reparse_point(path: Path) -> bool:
 # 功能：在不跟随链接的前提下计算普通目录树大小。
 # 输入：path：已经限定在应用根目录内的候选路径。
 # 输出：total：候选目录树的总字节数。
-def _plain_tree_bytes(path: Path) -> int:
+def _plain_tree_bytes(
+    path: Path, shared: list[tuple[int, int, int, int]] | None = None
+) -> int:
     """Measure one ordinary tree without following links or reparse points."""
 
     total = 0
@@ -46,7 +64,12 @@ def _plain_tree_bytes(path: Path) -> int:
         if _is_reparse_point(current):
             raise ValueError(f"STORAGE_CLEANUP_LINK_REJECTED:{current.name}")
         if current.is_file():
-            total += current.stat().st_size
+            metadata = current.stat()
+            total += metadata.st_size
+            if shared is not None and metadata.st_nlink > 1:
+                shared.append(
+                    (metadata.st_dev, metadata.st_ino, metadata.st_nlink, metadata.st_size)
+                )
             continue
         if not current.is_dir():
             raise ValueError(f"STORAGE_CLEANUP_SPECIAL_FILE_REJECTED:{current.name}")
@@ -55,24 +78,16 @@ def _plain_tree_bytes(path: Path) -> int:
     return total
 
 
-# 功能：删除已经复核的普通目录树，并仅为删除只读文件临时恢复写权限。
+# 功能：删除已经复核的普通目录树，保留其他实验共享文件的只读属性。
 # 输入：path：已经通过所有权及内容复核的候选路径。
 # 输出：None：删除成功后不返回业务数据。
 def _remove_plain_tree(path: Path) -> None:
     """Remove an already validated ordinary tree, including read-only files."""
 
-    # 功能：仅在删除只读文件失败后恢复目标写权限并重试同一删除操作。
-    # 输入：function：原删除函数；target：精确失败路径；错误上下文不读取。
-    # 输出：None：重试结果由原删除函数决定。
-    def make_writable_and_retry(function: object, target: str, _: object) -> None:
-        os.chmod(target, stat.S_IWRITE)
-        function(target)  # type: ignore[operator]
-
     if path.is_dir():
-        shutil.rmtree(path, onerror=make_writable_and_retry)
+        remove_tree(path)
     else:
-        path.chmod(stat.S_IWRITE)
-        path.unlink()
+        unlink_input(path)
 
 
 # 功能：解析并确认候选路径严格位于应用数据根目录之下。
@@ -167,9 +182,9 @@ def _collect(root: Path, now: datetime) -> tuple[list[_Candidate], list[str]]:
     for path, category in raw:
         try:
             owned = _owned_child(root, path)
-            candidates.append(
-                _Candidate(path=owned, category=category, bytes=_plain_tree_bytes(owned))
-            )
+            shared = []
+            size = _plain_tree_bytes(owned, shared)
+            candidates.append(_Candidate(owned, category, size, tuple(shared)))
         except (OSError, ValueError) as error:
             issues.append(str(error)[:240])
     candidates.sort(key=lambda item: str(item.path).casefold())
@@ -208,8 +223,7 @@ class StorageMaintenanceService:
         if current.tzinfo is None:
             raise ValueError("STORAGE_CLEANUP_TIMEZONE_REQUIRED")
         candidates, issues = _collect(self.root, current.astimezone(UTC))
-        removed_bytes = 0
-        removed_count = 0
+        removed = []
         if apply:
             for item in candidates:
                 try:
@@ -217,13 +231,12 @@ class StorageMaintenanceService:
                     if _plain_tree_bytes(owned) != item.bytes:
                         raise ValueError("STORAGE_CLEANUP_TREE_CHANGED")
                     _remove_plain_tree(owned)
-                    removed_bytes += item.bytes
-                    removed_count += 1
+                    removed.append(item)
                 except (OSError, ValueError) as error:
                     issues.append(str(error)[:240])
-        by_category: dict[str, int] = {}
-        for item in candidates:
-            by_category[item.category] = by_category.get(item.category, 0) + item.bytes
+        by_category = _reclaimed(candidates)
+        removed_count = len(removed)
+        removed_bytes = sum(_reclaimed(removed).values())
         return {
             "schema_version": "dronedream.storage-maintenance.v1",
             "generated_at": current.astimezone(UTC).isoformat(),
@@ -233,7 +246,7 @@ class StorageMaintenanceService:
             "reclaimable_bytes": (
                 0
                 if apply and not issues
-                else sum(item.bytes for item in candidates) - removed_bytes
+                else sum(by_category.values()) - removed_bytes
             ),
             "removed_count": removed_count,
             "removed_bytes": removed_bytes,

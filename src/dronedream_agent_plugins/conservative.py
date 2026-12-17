@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from dronedream_agent_core.collision import (
+from dronedream_agent_core.contracts import GraphRoute, RouteClearanceReport
+from dronedream_agent_core.maps.collision import (
     CONSERVATIVE_VEHICLE_ENVELOPE_SCALE,
     validate_route_clearance,
 )
-from dronedream_agent_core.contracts import GraphRoute, RouteClearanceReport
 from dronedream_agent_core.plugin_api import PluginDefinition, ToolEnvironment
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,

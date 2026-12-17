@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from dronedream_agent_core.planning.domain_actions import DomainActionError, action_by_id
+
 from .contracts import (
     DomainActionCatalog,
     FlightPlan,
@@ -24,7 +26,6 @@ from .contracts import (
     SemanticPlan,
     TaskGraph,
 )
-from .domain_actions import DomainActionError, action_by_id
 from .hashing import sha256_json
 
 

@@ -13,10 +13,11 @@ from typing import Literal, Protocol
 
 from pydantic import Field, model_serializer, model_validator
 
+from dronedream_agent_core.learning.feature_contract import CURRENT_POLICY_FEATURE_CONTRACT_SHA256
+from dronedream_agent_core.learning.policy import LocalPolicyObservation, policy_input_arrays
+
 from ..contracts import StrictModel
-from ..feature_contract import CURRENT_POLICY_FEATURE_CONTRACT_SHA256
 from ..hashing import sha256_json
-from ..policy_training import LocalPolicyObservation, policy_input_arrays
 
 MODES = ("hold", "request-new-scan", "abort", "pilot-control")
 

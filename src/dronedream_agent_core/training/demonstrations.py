@@ -13,24 +13,24 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 
-from dronedream_plugin_sdk.protocol import decode_json
-
-from ..contracts import RuntimeLocalSafetyCommand
-from ..control_evidence import ControlApplicationRecord
-from ..expert_routing import requested_navigation_expert
-from ..feature_contract import CURRENT_POLICY_FEATURE_CONTRACT_SHA256
-from ..hashing import sha256_json
-from ..heading_input import current_precision_heading_input
-from ..pilot_mapping import PilotControlLimits
-from ..plugin_files import (
+from dronedream_agent_core.control.evidence import ControlApplicationRecord
+from dronedream_agent_core.control.expert_routing import requested_navigation_expert
+from dronedream_agent_core.control.pilot_mapping import PilotControlLimits
+from dronedream_agent_core.learning.feature_contract import CURRENT_POLICY_FEATURE_CONTRACT_SHA256
+from dronedream_agent_core.learning.policy import LocalPolicyObservation, LocalPolicyTrainingSample
+from dronedream_agent_core.learning.teacher_contract import SIMULATION_TEACHER_CONTRACT_SHA256
+from dronedream_agent_core.planning.heading_input import current_precision_heading_input
+from dronedream_agent_core.plugins.files import (
     check_plain_plugin_path,
     hash_plugin_file,
     portable_plugin_path,
     read_plugin_file,
 )
-from ..policy_port import compile_local_policy_features
-from ..policy_training import LocalPolicyObservation, LocalPolicyTrainingSample
-from ..teacher_contract import SIMULATION_TEACHER_CONTRACT_SHA256
+from dronedream_agent_core.policy.port import compile_local_policy_features
+from dronedream_plugin_sdk.protocol import decode_json
+
+from ..contracts import RuntimeLocalSafetyCommand
+from ..hashing import sha256_json
 from .evidence_files import (
     MAX_TRAINING_DATASET_BYTES,
     MAX_TRAINING_ROWS,

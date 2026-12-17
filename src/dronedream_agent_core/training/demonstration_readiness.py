@@ -2,10 +2,11 @@
 
 from collections import Counter
 
-from ..causal_control import CONTROL_HISTORY_LENGTH
-from ..expert_routing import NAVIGATION_EXPERT_ROLES
-from ..temporal_evidence import ObservationHistory
-from .causal_policy import causal_examples
+from dronedream_agent_core.control.expert_routing import NAVIGATION_EXPERT_ROLES
+from dronedream_agent_core.perception.history import ObservationHistory
+from dronedream_agent_core.policy.causal import CONTROL_HISTORY_LENGTH
+
+from .causal.policy import causal_examples
 
 
 # 功能：

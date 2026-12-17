@@ -19,8 +19,8 @@ from dronedream_agent_core.contracts import (
     RuntimeCheckpointRequest,
 )
 from dronedream_agent_core.plugin_api import PluginDefinition
-from dronedream_agent_core.plugin_files import check_plain_plugin_path
-from dronedream_agent_core.runtime_plugins import all_required_gates_passed
+from dronedream_agent_core.plugins.files import check_plain_plugin_path
+from dronedream_agent_core.runtime.plugins import all_required_gates_passed
 from dronedream_plugin_sdk.protocol import MAX_MESSAGE_BYTES, copy_json
 
 from ._helpers import bounded_number, hook_plugin, policy_number

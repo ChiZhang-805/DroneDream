@@ -10,7 +10,12 @@ import math
 
 import numpy as np
 
-from ..collision import _axis_endpoints, _box_half_sizes, _validated_primitive
+from dronedream_agent_core.maps.collision import (
+    _axis_endpoints,
+    _box_half_sizes,
+    _validated_primitive,
+)
+
 from .evidence_snapshot import detach_evidence
 from .geometry_inputs import finite_metric, metric_vector
 

@@ -4,14 +4,14 @@ import hashlib
 import io
 from pathlib import Path
 
+from dronedream_agent_core.control.expert_routing import NAVIGATION_EXPERT_ROLES
+from dronedream_agent_core.learning.policy import LocalPolicyObservation, LocalPolicyTrainingSample
+from dronedream_agent_core.plugins.files import read_plugin_file
 from dronedream_plugin_sdk.protocol import decode_json
 
-from ..expert_routing import NAVIGATION_EXPERT_ROLES
-from ..plugin_files import read_plugin_file
-from ..policy_training import LocalPolicyObservation, LocalPolicyTrainingSample
-from .causal_inputs import training_cpu_threads
-from .causal_policy import causal_examples, load_causal_checkpoint
-from .causal_replay import (
+from .causal.inputs import training_cpu_threads
+from .causal.policy import causal_examples, load_causal_checkpoint
+from .causal.replay import (
     MAX_REPLAY_RECORD_BYTES,
     MAX_REPLAY_RECORDS,
     REPLAY_FILES,
@@ -21,10 +21,10 @@ from .causal_replay import (
     require_unseen_validation,
     validate_split_sources,
 )
-from .causal_validation import evaluate_causal_export
+from .causal.validation import evaluate_causal_export
 from .control_shards import verify_assembled_control_data
 from .mission_groups import MissionGroupManifest, merge_mission_group_manifests
-from .visual_lineage import (
+from .vision.lineage import (
     require_matching_visual_input,
     verify_causal_checkpoint_receipt,
     verify_visual_split,

@@ -24,7 +24,7 @@ resolve inside this repository. The heading bench takes explicit `--assets`,
 Public source: [DroneDream-Agent-Core](https://github.com/ChiZhang-805/DroneDream-Agent-Core).
 The clean public repository starts from the current source, not private incubation
 history. School Map and My Drone are included with an explicit
-[MIT asset grant](docs/asset-license.md); no pretrained model weights or
+[MIT asset grant](docs/assets/license.md); no pretrained model weights or
 production account data are included. Historical evidence references below describe
 development milestones, not evidence bundled in this public snapshot or approval
 of the current continuous-control candidate.
@@ -76,8 +76,8 @@ controlled landing rather than unbounded motion.
 ### Hybrid local-policy development status
 
 The dependency-ordered implementation ledger is maintained in
-[the autonomy architecture master plan](docs/autonomy-plan.md).
-[The earlier continuous-control baseline](docs/control-history.md) records the starting evidence.
+[the autonomy architecture master plan](docs/flight/plan.md).
+[The earlier continuous-control baseline](docs/control/history.md) records the starting evidence.
 The current direct-control candidate has nine ONNX artifacts and has not passed
 its closed-loop flight trial. Historical candidate-ranking successes below do
 not qualify the continuous-control weights. The baseline also identifies missing
@@ -181,9 +181,9 @@ development-only depth-frame-loss campaign produced 15 sensor-rate unhealthy cyc
 retained fail-closed control, recovered the stream, completed landing, and deliberately
 failed the `development_fault_injection_absent` qualification gate. The content-bound
 summary is in
-[`evidence/local-policy-perception-risk-settle-short-qualification.json`](evidence/local-policy-perception-risk-settle-short-qualification.json).
+`evidence/local-policy-perception-risk-settle-short-qualification.json`.
 The content-bound direct precision evidence is in
-[`evidence/local-policy-precision-direct-qualification.json`](evidence/local-policy-precision-direct-qualification.json).
+`evidence/local-policy-precision-direct-qualification.json`.
 The current formal School Map payload round trip covered 413.21 metres and 73 route points
 with live vehicle-mounted RGB/depth, 21,047 local decision cycles, 20,038 local-model
 calls, 21,048 visual frames, and 18,755 applied authorized paths. All five native payload
@@ -194,7 +194,7 @@ advance, abort, or qualification-gate failure occurred. All 36 evidence gates pa
 including continuous model participation, controlled-vehicle identity, writer completion,
 live perception, schedule authority, ROS observations, PX4 ULog, and landing. The
 content-bound full-run summary is
-[`evidence/local-policy-full-depth-closed-loop-qualification.json`](evidence/local-policy-full-depth-closed-loop-qualification.json).
+`evidence/local-policy-full-depth-closed-loop-qualification.json`.
 The package remains simulation-only: the direct precision mission proves integration, not
 production qualification. Production still requires at least 20 distinct trials, at least
 two maps, and the separate qualification receipt. The direct specialist traces from this
@@ -230,7 +230,7 @@ destination and requested an immediate safe return to the third-floor office pad
   `ON_GROUND`, all nine runtime gates passed, the completion model accepted the evidence,
   and the task ended in `completed`;
 - the 20,919,357-byte PX4 ULog and all compact evidence hashes are recorded in
-  [`evidence/user-closed-loop-20260819.json`](evidence/user-closed-loop-20260819.json).
+  `evidence/user-closed-loop-20260819.json`.
 
 The earlier checkpoint-only acceptance remains useful historical evidence:
 
@@ -243,7 +243,7 @@ The recorded checkpoint acceptance evidence shows:
 - 91,268,217-byte PX4 ULog with a recorded SHA-256;
 - all binding, process, timing, goal, landing, and safety gates passed.
 
-See [`evidence/verified-simulation-run.json`](evidence/verified-simulation-run.json)
+See `evidence/verified-simulation-run.json`
 for the portable evidence manifest. Large generated run artifacts and flight logs stay
 outside Git; the manifest binds their immutable hashes and locations.
 
@@ -252,49 +252,34 @@ the aircraft was tracking. The executor detected it in 43 ms, reached stable hov
 1.617 s, held throughout a 28.272 s real DeepSeek classification, then landed with PX4
 state `ON_GROUND`. The original mission was correctly recorded as failed/superseded, not
 as a false success. See
-[`evidence/runtime-interruption-acceptance.json`](evidence/runtime-interruption-acceptance.json).
+`evidence/runtime-interruption-acceptance.json`.
+
+Historical evidence names above identify prior experiments. Their manifests are external
+to the source checkout. Use the original experiment records to verify those results.
 
 ## Repository map
 
-```text
-src/dronedream_agent_core/
-  contracts.py       Versioned structured artifacts
-  model_harness/     Model + Harness runtime package
-    memory.py        Governed account and mission memory
-    memory_projection.py RLS cloud projection and durable outbox
-    boundary.py      Structured input/output and execution authority
-    design.py        Visual Harness contracts and compiler
-    graph.py         Typed bounded Harness execution graph
-    model_port.py    Real OpenAI / DeepSeek / Kimi model boundary
-  prompts.py         Bounded role prompts
-  orchestrator.py    Multi-call planning state machine
-  checkpointing.py   Live checkpoint coordinator and hard gates
-  lifecycle.py       Stable task, plan-revision, and execution identities
-  runtime_interrupt.py Runtime ingress and code-owned authorization
-  execution.py       Contract-confirmed execution and completion review
-  tools.py           Plugin registry, authority gates, and receipts
-  plugin_contracts.py Versioned package, lifecycle, and snapshot contracts
-  plugin_process.py  Isolated MCP stdio process boundary
-  context.py         Bounded durable conversation context
-  navigation.py      Generic graph routing
-  collision.py       Static route-clearance validation
-  px4_track.py       ENU-to-PX4 track construction
-  gazebo_adapter.py  ROS 2 / Gazebo / PX4 lifecycle and evidence
-  policy_packages.py Immutable local-model packages and qualification selection
-  policy_port.py Fixed-tensor ONNX inference through the structured model boundary
-  policy_training.py Reproducible navigation and independent risk-model training
-  evidence.py        Append-only hash-linked ledger
-ros_ws/              ROS 2 messages and the raw Gazebo observation node
-official_plugins/    Source for separately packaged first-party MCP plugins
-scripts/             PX4 checkpoint executor, verification, schema export
-examples/            Natural-language mission requests
-schemas/             Generated JSON Schema boundary definitions
-docs/                Architecture and artifact-flow documentation
-evidence/            Small, reviewable acceptance manifests
-app/desktop/src-tauri/resources/default-assets/
-                     Qualified School Map and My Drone seed bundles
-tests/               Pure contract, navigation, evidence, and safety tests
-```
+- [Flight](docs/flight/plan.md), [control](docs/control/modules.md) and [sensing](docs/sensing/judgment.md) describe the mission loop. From the repository root, run `python scripts/localization/compare.py geometry --help` or `python scripts/localization/compare.py motion --help` for offline comparison.
+- [Assets](docs/assets/pairs.md), [training](docs/training/runbook.md) and [plugins](docs/plugins/system.md) document the inputs and package boundaries. Keep the baseline in `training/control/`. The bundle derives the three cloud recipes from that baseline.
+- Run `npm run test:visual:startup` and `npm run test:visual:bilingual` in `app/frontend/` with Playwright Chromium. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use an existing executable. Append `-- --screenshots` to keep images. Both checks use local fixtures.
+
+### Start with a request
+
+| Work | Entry points |
+| --- | --- |
+| Start the local service | [Packaged dispatcher](app/backend_entry.py) → [HTTP routes](src/dronedream_agent_app/server.py). [Console](src/dronedream_agent_app/console.py) and [live console](src/dronedream_agent_app/live_console.py) are separate clients. [Command registration](pyproject.toml) defines the installed commands. |
+| Prepare a mission | [Mission service](src/dronedream_agent_app/mission_service.py) → [orchestrator](src/dronedream_agent_core/orchestrator.py) → [model boundary](src/dronedream_agent_core/model_harness/model_port.py) · [map context](src/dronedream_agent_core/maps/reasoning.py) · [metric planner](src/dronedream_agent_core/maps/planner.py) |
+| Select assets | [Map catalog](src/dronedream_agent_app/assets/maps.py) reads [map data](src/dronedream_agent_app/maps.json). [Vehicles](src/dronedream_agent_app/assets/vehicles.py) and [pair resolution](src/dronedream_agent_app/assets/pairs.py) bind the selected packages. Check [default assets](app/desktop/src-tauri/resources/default-assets/index.json) for bundled pairs. |
+| Execute | [Runtime manager](src/dronedream_agent_app/runtime_manager.py) → [CLI](src/dronedream_agent_core/cli.py) → [execution](src/dronedream_agent_core/execution.py) → [checkpoints](src/dronedream_agent_core/checkpointing.py) · [Gazebo adapter](src/dronedream_agent_core/gazebo_adapter.py) |
+| Observe and navigate | [Sensor frames](src/dronedream_agent_core/sensors/frames.py) · [perception loop](src/dronedream_agent_core/perception/runtime.py) · [localization](src/dronedream_agent_core/localization/) · [local policy](src/dronedream_agent_core/policy/port.py) · [collision checks](src/dronedream_agent_core/maps/collision.py) · [PX4 track](src/dronedream_agent_core/control/px4_track.py) |
+| Reproduce a run | [Contracts](src/dronedream_agent_core/contracts.py) · [evidence](src/dronedream_agent_core/evidence.py) · [mission tests](tests/mission/) · [ROS nodes](ros_ws/) · [runtime scripts](runtime/) |
+| Train and evaluate | [Dataset tools](scripts/corpus/) · [training scripts](scripts/training/) · [bundle builder](scripts/training/prepare_bundle.py) · [training implementation](src/dronedream_agent_core/training/) · [training tests](tests/learning/) |
+| Extend the agent | [Plugin API](src/dronedream_agent_core/plugin_api.py) · [plugin manager](src/dronedream_agent_app/plugins/manager.py) · [process boundary](src/dronedream_agent_core/plugins/process.py) · [official plugins](official_plugins/) |
+
+The [local service](src/dronedream_agent_app/) owns sessions, asset selection and runtime launch.
+The [engine](src/dronedream_agent_core/) owns mission logic, planning and execution.
+The [standalone frontend](app/frontend/) is maintained here. The shared five-edition workbench
+lives in the product repository under `apps/web/`.
 
 The qualified world, semantic map, vehicle, controller configuration, navigation graph,
 and qualification receipts are bundled into the desktop application as
@@ -314,7 +299,7 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
 .venv\Scripts\python.exe -m pytest
 .venv\Scripts\ruff.exe check src tests scripts
-.venv\Scripts\python.exe scripts\export_schemas.py --check
+.venv\Scripts\python.exe scripts\release\export_schemas.py --check
 ```
 
 Provider configuration is read from environment variables only. Copy `.env.example`
@@ -358,7 +343,7 @@ Example preparation command:
 
 Execution is intentionally a separate command and requires the exact generated
 `contract_id` to be supplied again. Inspect `dronedream-agent --help` and
-[`docs/artifact-flow.md`](docs/artifact-flow.md) before running it.
+[`docs/flight/flow.md`](docs/flight/flow.md) before running it.
 
 ## Runtime verification
 
@@ -368,9 +353,9 @@ From the `DroneDreamRuntime` WSL distribution:
 cd ros_ws
 colcon build --symlink-install
 cd ..
-bash scripts/verify_dds.sh /tmp/dronedream-dds
-bash scripts/verify_school.sh /path/to/world.physics.sdf /path/to/my-drone/model.sdf /tmp/dronedream-ros-gz
-bash scripts/verify_observer.sh /path/to/world.physics.sdf /path/to/my-drone/model.sdf /tmp/dronedream-observer
+bash scripts/ros/verify_dds.sh /tmp/dronedream-dds
+bash scripts/ros/verify_school.sh /path/to/world.physics.sdf /path/to/my-drone/model.sdf /tmp/dronedream-ros-gz
+bash scripts/ros/verify_observer.sh /path/to/world.physics.sdf /path/to/my-drone/model.sdf /tmp/dronedream-observer
 ```
 
 These checks exercise actual DDS discovery, the actual School Map world and vehicle,
@@ -395,5 +380,5 @@ They are integration evidence, not substitutes for the full PX4 acceptance run.
 
 Read [`docs/architecture.md`](docs/architecture.md) for the authority model and safety
 exits before extending the runtime.
-Read [`docs/plugin-system.md`](docs/plugin-system.md) for package, lifecycle, isolation,
+Read [`docs/plugins/system.md`](docs/plugins/system.md) for package, lifecycle, isolation,
 rollback, Cordis-inspired ownership, and ROS 2 pluginlib details.

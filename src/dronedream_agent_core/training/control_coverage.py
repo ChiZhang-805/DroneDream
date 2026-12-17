@@ -2,8 +2,9 @@
 
 from collections import Counter
 
-from ..causal_control import CONTROL_HISTORY_LENGTH
-from .causal_policy import validate_learning_examples
+from dronedream_agent_core.policy.causal import CONTROL_HISTORY_LENGTH
+
+from .causal.policy import validate_learning_examples
 from .flight_environment import MODES
 
 

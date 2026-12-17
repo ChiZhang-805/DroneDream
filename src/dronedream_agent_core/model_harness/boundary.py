@@ -16,10 +16,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from dronedream_agent_core.plugins.contracts import PluginSnapshot
 from dronedream_plugin_sdk.protocol import copy_json, encode_json
 
 from ..plugin_api import verify_plugin_snapshot
-from ..plugin_contracts import PluginSnapshot
 from .memory import AUTONOMY_MISSION_NAMESPACE, MemoryOwnerScope
 
 CONTROL_PLANE_SCHEMA_VERSION: Final = "dronedream.model-harness-control-plane.v1"

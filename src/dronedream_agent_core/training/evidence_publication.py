@@ -5,9 +5,9 @@ import tempfile
 from contextlib import suppress
 from pathlib import Path
 
+from dronedream_agent_core.plugins.files import check_plain_plugin_path
 from dronedream_plugin_sdk.protocol import encode_json
 
-from ..plugin_files import check_plain_plugin_path
 from .evidence_files import MAX_TRAINING_ROW_BYTES, training_json_value
 
 

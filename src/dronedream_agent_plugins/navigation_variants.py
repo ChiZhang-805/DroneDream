@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dronedream_agent_core.contracts import GraphRoute, RouteQuery
 from dronedream_agent_core.navigation import energy_efficient_route, stability_first_route
 from dronedream_agent_core.plugin_api import PluginDefinition, ToolEnvironment
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,

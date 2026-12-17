@@ -14,6 +14,28 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
+from dronedream_agent_core.control.files import publish_runtime_json, read_runtime_object
+from dronedream_agent_core.plugins.files import (
+    check_plain_plugin_path,
+    hash_plugin_file,
+    read_plugin_file,
+)
+from dronedream_agent_core.runtime.actions import needs_camera
+from dronedream_agent_core.runtime.interrupt import (
+    RuntimeInterruptionCoordinator,
+    _runtime_command_adoption_gates,
+    close_runtime_control_session,
+    create_runtime_control_session,
+)
+from dronedream_agent_core.runtime.plugins import (
+    all_required_gates_passed,
+    append_hook_receipts,
+    augment_runtime_prompt,
+    require_plugin_acceptance,
+    runtime_extension_registry,
+    validate_runtime_model_output,
+)
+from dronedream_agent_core.runtime.revision import replacement_adoption_gates
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
 from .assets import load_map_catalog
@@ -44,7 +66,6 @@ from .contracts import (
     SimulationWorkflowResult,
     VehicleAsset,
 )
-from .control_files import publish_runtime_json, read_runtime_object
 from .evidence import EvidenceChain
 from .extensions import ExtensionExecutionError
 from .gazebo_adapter import run_px4_gazebo_track
@@ -57,23 +78,7 @@ from .model_harness.model_port import (
     StructuredCallResult,
     StructuredModelPort,
 )
-from .plugin_files import check_plain_plugin_path, hash_plugin_file, read_plugin_file
 from .prompts import COMPLETION_VERIFIER
-from .runtime_interrupt import (
-    RuntimeInterruptionCoordinator,
-    _runtime_command_adoption_gates,
-    close_runtime_control_session,
-    create_runtime_control_session,
-)
-from .runtime_plugins import (
-    all_required_gates_passed,
-    append_hook_receipts,
-    augment_runtime_prompt,
-    require_plugin_acceptance,
-    runtime_extension_registry,
-    validate_runtime_model_output,
-)
-from .runtime_revision import replacement_adoption_gates
 from .verification import verification_plan_matches_prepared_mission
 
 
@@ -369,6 +374,7 @@ def _completion_verifier_input(
         "runtime_evidence": _runtime_evidence_for_completion(runtime),
         "offboard_timing": {
             "status": offboard_timing.get("status"),
+            "flight_execution_status": offboard_timing.get("flight_execution_status"),
             "cleanup": offboard_timing.get("cleanup"),
             "failure": offboard_timing.get("failure"),
             "track_end_t": offboard_timing.get("track_end_t"),
@@ -517,7 +523,7 @@ def _adopted_runtime_replacements(
 def _load_runtime_action_receipts(
     prepared: PreparedMission, run_dir: Path
 ) -> tuple[list[RuntimeActionExecutionReceipt], set[str]]:
-    from .recording import rgb_capture_success_evidence
+    from dronedream_agent_core.sensors.recording import rgb_capture_success_evidence
 
     replacements = _adopted_runtime_replacements(run_dir, prepared)
     active_track_sha256 = sha256_json(prepared.px4_track)
@@ -570,7 +576,7 @@ def _load_runtime_action_receipts(
         requires_observation = step.driver == "mavsdk-camera" and "observation" in step.parameters
         expected_observation = None
         if receipt.status == "accepted" and requires_observation:
-            from .observation import ObservationRequirement
+            from dronedream_agent_core.vision.review import ObservationRequirement
 
             try:
                 # Normalize optional context on older prepared contracts without rewriting
@@ -1237,7 +1243,7 @@ def _complete(
         and _active_runtime_gates_passed(runtime)
         and all(binding_gates.values())
     )
-    from .recording import completion_observation_evidence
+    from dronedream_agent_core.sensors.recording import completion_observation_evidence
 
     # Capability comes from the selected provider; never switch account/model to obtain vision.
     try:
@@ -1255,6 +1261,15 @@ def _complete(
         semantic_sha256=runtime.artifacts.semantic_sha256,
         flight_id=dataset.flight_id if dataset is not None else None,
         supports_image_input=supports_images,
+    )
+    observation_summary = (
+        CompletionObservationSummary(
+            capture_action_count=observation_scope["capture_action_count"],
+            supplied_capture_count=len(observation_scope["frames"]),
+            image_count=observation_scope["image_count"],
+            issue_codes=observation_scope["issue_codes"],
+        )
+        if observation_scope["capture_action_count"] else None
     )
     completion_input = _completion_verifier_input(
         prepared=prepared,
@@ -1377,16 +1392,7 @@ def _complete(
         completion_assessment=completion.artifact,
         completion_model_call=completion.record,
         mission_outcome=outcome,
-        observation_input_summary=(
-            CompletionObservationSummary(
-                capture_action_count=observation_scope["capture_action_count"],
-                supplied_capture_count=len(observation_scope["frames"]),
-                image_count=observation_scope["image_count"],
-                issue_codes=observation_scope["issue_codes"],
-            )
-            if observation_scope["capture_action_count"]
-            else None
-        ),
+        observation_input_summary=observation_summary,
         checkpoint_decisions=checkpoint_decisions,
         runtime_action_receipts=runtime_action_receipts,
         runtime_interruption_decisions=runtime_interruption_decisions,
@@ -1497,7 +1503,7 @@ def execute_prepared_mission(
         or local_navigation_provider != "local-policy"
     ):
         raise ValueError("HYBRID_REQUIRES_LOCAL_MODEL_CONTROL")
-    from .route_control import validate_route_control_mode
+    from dronedream_agent_core.control.route import validate_route_control_mode
 
     validate_route_control_mode(
         enabled=independent_route_control,
@@ -1521,6 +1527,9 @@ def execute_prepared_mission(
         clearance,
         track,
     ) = _load_package(prepared_path, confirm_contract_id, semantic_path, vehicle_sdf)
+    if needs_camera(prepared.runtime_actions):
+        multimodal_dataset_root = multimodal_dataset_root or run_dir / "multimodal-dataset"
+        multimodal_flight_id = multimodal_flight_id or prepared.contract.contract_id
     # 在创建执行生命周期和消费授权前检查所有运行钩子，避免进入执行后才发现插件无法重建。
     runtime_extension_registry(prepared)
     runtime_map_graph: MapAsset | None = None
@@ -1569,7 +1578,7 @@ def execute_prepared_mission(
     ):
         raise PreparedMissionBindingError("LOCAL_POLICY_PROVIDER_REQUIRED")
     if local_policy_trial_path is not None:
-        from .simulation_trial import validate_trial_configuration
+        from dronedream_agent_core.simulation.trial import validate_trial_configuration
 
         validate_trial_configuration(
             local_policy_trial_path,
@@ -1589,7 +1598,7 @@ def execute_prepared_mission(
             or not local_navigation_control_authority_required
         ):
             raise ValueError("MAP_FUSION_REQUIRES_VISUAL_SIMULATION_TRIAL")
-        from .fusion_runtime import prepare_simulation_fusion
+        from dronedream_agent_core.simulation.fusion import prepare_simulation_fusion
 
         executor_path, fusion_arguments = prepare_simulation_fusion(
             run_dir=run_dir,

@@ -6,17 +6,17 @@ import json
 import math
 from collections.abc import Callable
 
-from dronedream_agent_core.collision import (
-    CONSERVATIVE_VEHICLE_ENVELOPE_SCALE,
-    localization_required_clearance_m,
-)
 from dronedream_agent_core.contracts import (
     GraphRoute,
     RouteAlternativeDecision,
     RouteAlternativeSet,
     RouteQuery,
 )
-from dronedream_agent_core.map_planner import (
+from dronedream_agent_core.maps.collision import (
+    CONSERVATIVE_VEHICLE_ENVELOPE_SCALE,
+    localization_required_clearance_m,
+)
+from dronedream_agent_core.maps.planner import (
     KnownMapMetricPlanner,
     MetricPlannerPolicy,
 )
@@ -30,7 +30,7 @@ from dronedream_agent_core.navigation import (
     weighted_a_star_route,
 )
 from dronedream_agent_core.plugin_api import PluginDefinition, ToolEnvironment
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginCapability,
     PluginManifest,
     PluginPlacement,

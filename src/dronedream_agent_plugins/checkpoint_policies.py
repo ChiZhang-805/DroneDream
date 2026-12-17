@@ -69,7 +69,7 @@ def _segment_checkpoints(
             )
         )
     checkpoint_contract = RuntimeCheckpointContract(
-        contract_id=contract.contract_id, checkpoints=checkpoints
+        contract_id=contract.contract_id, return_node=contract.return_node, checkpoints=checkpoints
     )
     return checkpoint_contract
 
@@ -103,7 +103,7 @@ def _mission_boundary_checkpoints(
             )
         )
     checkpoint_contract = RuntimeCheckpointContract(
-        contract_id=contract.contract_id, checkpoints=checkpoints
+        contract_id=contract.contract_id, return_node=contract.return_node, checkpoints=checkpoints
     )
     return checkpoint_contract
 
@@ -211,7 +211,7 @@ def _risk_adaptive_checkpoints(
     if len(checkpoints) > 128:
         raise ValueError("RUNTIME_RISK_ADAPTIVE_CHECKPOINT_LIMIT_EXCEEDED")
     checkpoint_contract = RuntimeCheckpointContract(
-        contract_id=contract.contract_id, checkpoints=checkpoints
+        contract_id=contract.contract_id, return_node=contract.return_node, checkpoints=checkpoints
     )
     return checkpoint_contract
 

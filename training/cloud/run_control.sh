@@ -33,7 +33,7 @@ export OMP_NUM_THREADS=2
 export MKL_NUM_THREADS=2
 "$py" -I -B "$bundle_root/scripts/verify_bundle.py" --bundle "$bundle_root" --sha256 "$bundle_sha" --check-installed
 "$py" -B "$bundle_root/scripts/verify_controls.py" --dataset "$data_root" --sha256 "$data_sha"
-"$py" -I -c 'from dronedream_agent_core.training.causal_device import causal_training_device; print(causal_training_device("cuda"))'
+"$py" -I -c 'from dronedream_agent_core.training.causal.device import causal_training_device; print(causal_training_device("cuda"))'
 protected_roots=("$bundle_root" "$data_root" "$environment_root")
 encoder_args=()
 if test -n "$encoder_root"; then

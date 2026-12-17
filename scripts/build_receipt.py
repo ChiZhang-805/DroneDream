@@ -9,8 +9,8 @@ import re
 import subprocess
 from pathlib import Path, PurePosixPath
 
-from dronedream_agent_core.plugin_files import check_plain_plugin_path, hash_plugin_file
-from dronedream_agent_core.source_identity import source_repository_identity
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, hash_plugin_file
+from dronedream_agent_core.sensors.source_identity import source_repository_identity
 
 SCHEMA = "dronedream.core-components-build.v1"
 RESOURCE_ROOT = "app/desktop/src-tauri/resources"
@@ -99,7 +99,7 @@ def bound_file(root: Path, relative: str) -> Path:
 # 输出：
 #   value：唯一字段的 JSON 对象。
 def read_object(path: Path, expected_sha256: str | None = None) -> dict:
-    from dronedream_agent_core.plugin_files import read_plugin_file
+    from dronedream_agent_core.plugins.files import read_plugin_file
     from dronedream_plugin_sdk.protocol import decode_json
 
     content = read_plugin_file(path, limit=8 * 1024**2)
@@ -181,6 +181,7 @@ def component_files(root: Path) -> dict:
         pairs = assets.get("qualified_pairs")
         if (
             not isinstance(pairs, list)
+            or not isinstance(assets.get("qualified_pair"), dict)
             or assets.get("qualified_pair") not in pairs
             or assets.get("default_qualification_id")
             != assets.get("qualified_pair", {}).get("qualification_id")
@@ -201,11 +202,28 @@ def component_files(root: Path) -> dict:
         ):
             raise ValueError("CORE_BUILD_DEFAULT_ASSETS_INCOMPLETE")
         for entry in entries:
-            filename = entry["file"]
+            filename = entry.get("file")
+            if (
+                not isinstance(filename, str)
+                or Path(filename).name != filename
+                or not filename.endswith(".ddpkg")
+            ):
+                raise ValueError("CORE_BUILD_DEFAULT_ASSETS_INCOMPLETE")
             if filename in seen_files:
                 raise ValueError("CORE_BUILD_DEFAULT_ASSET_FILE_DUPLICATE")
             seen_files.add(filename)
             add(f"{RESOURCE_ROOT}/default-assets/{filename}", entry["sha256"])
+
+    # Tauri bundles this directory recursively. A retired package may still be on
+    # disk even after its qualification has moved to the migration history.
+    asset_root = root / RESOURCE_ROOT / "default-assets"
+    packages = {
+        path.relative_to(asset_root).as_posix()
+        for path in asset_root.rglob("*")
+        if path.suffix.lower() == ".ddpkg"
+    }
+    if packages != seen_files:
+        raise ValueError("CORE_BUILD_DEFAULT_ASSET_INDEX_MISMATCH")
     return files
 
 
@@ -256,7 +274,7 @@ def build_receipt(root: Path, expected_commit: str, *, verify: bool,
     else:
         # 只写构建专属回执，不赋予模型准入或飞行资格；后续暂存逐字节复验。
         target.parent.mkdir(parents=True, exist_ok=True)
-        from dronedream_agent_core.control_files import publish_runtime_json
+        from dronedream_agent_core.control.files import publish_runtime_json
 
         publish_runtime_json(target, receipt, maximum_bytes=8 * 1024**2)
     return receipt

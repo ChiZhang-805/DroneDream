@@ -13,11 +13,11 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
 
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
 from dronedream_plugin_sdk.protocol import decode_json
 
 from ..contracts import StrictModel
 from ..hashing import sha256_json
-from ..plugin_files import check_plain_plugin_path, read_plugin_file
 
 SPATIAL_SPLIT_CONTRACT = "map-spatial-route-micrometre-coverage"
 MAX_ROUTE_EVIDENCE_BYTES = 4 * 1024 * 1024

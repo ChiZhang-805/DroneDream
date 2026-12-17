@@ -24,9 +24,26 @@ from fastapi.background import BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from dronedream_agent_app.account.credentials import ConnectorCredentialService
+from dronedream_agent_app.account.models import CredentialVault, CustomModelService, ModelConnection
+from dronedream_agent_app.assets.airspace import AirspaceRequest, AirspaceService
+from dronedream_agent_app.assets.importer import AssetImportService
+from dronedream_agent_app.assets.issues import asset_job_issue_report
+from dronedream_agent_app.assets.maps import map_resource_catalog
+from dronedream_agent_app.assets.pairs import asset_pair_catalog
+from dronedream_agent_app.assets.qualification import (
+    AssetQualificationService,
+    AssetQualificationServiceError,
+)
+from dronedream_agent_app.assets.remote import RemoteAssetSourceService
+from dronedream_agent_app.assets.vehicles import vehicle_resource_catalog
+from dronedream_agent_app.missions.progress import PreparationProgress
+from dronedream_agent_app.plugins.manager import PluginManager, PluginManagerError
+from dronedream_agent_app.plugins.marketplace import (
+    PluginMarketplaceError,
+    PluginMarketplaceService,
+)
 from dronedream_agent_core.asset_packages import AssetPackageError
-from dronedream_agent_core.asset_policy import asset_qualification_policy
-from dronedream_agent_core.mission_refinement import MapObservationPending
 from dronedream_agent_core.model_harness.design import (
     HarnessEditOperation,
     HarnessTopologyCandidate,
@@ -44,22 +61,17 @@ from dronedream_agent_core.orchestrator import (
     MissionClarificationRequired,
     MissionPreparationBlocked,
 )
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.pair_qualification import asset_qualification_policy
+from dronedream_agent_core.planning.mission_refinement import MapObservationPending
+from dronedream_agent_core.plugins.contracts import (
     PluginGovernancePolicy,
     PluginMarketplaceSource,
 )
 
 from . import __version__
-from .airspace_service import AirspaceRequest, AirspaceService
-from .asset_import import AssetImportService
-from .asset_issues import asset_job_issue_report
-from .asset_pairs import asset_pair_catalog
-from .connector_credentials import ConnectorCredentialService
-from .custom_models import CredentialVault, CustomModelService, ModelConnection
 from .error_reporting import error_handler
 from .harness_design import HarnessDesignService, HarnessDesignServiceError
 from .identity import SupabaseJwtVerifier, VerifiedIdentity
-from .map_catalog import map_resource_catalog
 from .mission_service import MissionService, _validate_gateway
 from .models import (
     AccountMemoryCandidateDecisionRequest,
@@ -88,18 +100,9 @@ from .models import (
     ThreadPatch,
     TrustedPublisherRequest,
 )
-from .plugin_manager import PluginManager, PluginManagerError
-from .plugin_marketplace import PluginMarketplaceError, PluginMarketplaceService
-from .preparation_progress import PreparationProgress
-from .qualification import (
-    AssetQualificationService,
-    AssetQualificationServiceError,
-)
-from .remote_sources import RemoteAssetSourceService
 from .runtime_manager import RuntimeBridgeError, RuntimeManager
 from .storage import AppStore, AssetImportError
 from .storage_maintenance import StorageMaintenanceService
-from .vehicle_catalog import vehicle_resource_catalog
 
 
 async def _stage_upload(
@@ -1086,7 +1089,8 @@ def create_app(
         payload: AssetInterpretationRequest,
         identity: VerifiedIdentity = verified_identity,
     ) -> dict[str, object]:
-        from .asset_interpretation import interpretation_source
+        from dronedream_agent_app.assets.interpretation import interpretation_source
+
         from .mission_service import _assert_model_connections_in_plugin_snapshot
 
         require_identity_match(payload, identity)
@@ -1174,7 +1178,8 @@ def create_app(
         payload: ConversationTitleRequest,
         identity: VerifiedIdentity = verified_identity,
     ) -> dict[str, object]:
-        from .conversation_title import generate_conversation_title
+        from dronedream_agent_app.missions.title import generate_conversation_title
+
         from .mission_service import _assert_model_connections_in_plugin_snapshot
 
         require_identity_match(payload, identity)

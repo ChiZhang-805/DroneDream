@@ -21,12 +21,12 @@ from xml.etree import ElementTree
 
 from pydantic import Field, model_validator
 
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, portable_plugin_path
+from dronedream_agent_core.resources.index import validate_zip_index
+from dronedream_agent_core.resources.xml import parse_xml
 from dronedream_plugin_sdk.protocol import decode_json
 
 from .contracts import StrictModel
-from .plugin_files import check_plain_plugin_path, portable_plugin_path
-from .xml_values import parse_xml
-from .zip_index import validate_zip_index
 
 AssetKind = Literal["map", "world", "vehicle"]
 AssetMaturity = Literal[

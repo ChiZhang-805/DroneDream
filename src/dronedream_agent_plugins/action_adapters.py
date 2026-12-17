@@ -156,7 +156,8 @@ def plugin_definitions() -> list[PluginDefinition]:
                         "additionalProperties": False,
                     },
                     authority="actuate",
-                    timeout_seconds=120.0,
+                    # Includes checked rise/retreat, staged restoration and three bounded reviews.
+                    timeout_seconds=240.0,
                 )
             ],
         ),

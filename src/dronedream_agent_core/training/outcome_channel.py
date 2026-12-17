@@ -14,10 +14,10 @@ import socket
 import sys
 from pathlib import Path
 
+from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_plugin_file
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
 from ..contracts import RuntimeLocalSafetyObservation
-from ..plugin_files import check_plain_plugin_path, read_plugin_file
 
 PROTOCOL = "dronedream-simulation-outcome"
 TRANSPORT = "abstract-unix-datagram" if sys.platform.startswith("linux") else "loopback-udp"

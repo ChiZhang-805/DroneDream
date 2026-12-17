@@ -98,11 +98,11 @@ if (-not $SkipDependencyInstall) {
     if ($LASTEXITCODE -ne 0) { throw "Desktop dependency installation failed" }
 }
 
-& $python (Join-Path $repoRoot "scripts\verify_runtime.py")
+& $python (Join-Path $repoRoot "scripts\release\verify_runtime.py")
 if ($LASTEXITCODE -ne 0) { throw "Shared Runtime Base source contract failed" }
 
 $brandSource = Join-Path $repoRoot "app\frontend\public\brand"
-& $python (Join-Path $repoRoot "scripts\generate-icons.py") `
+& $python (Join-Path $repoRoot "scripts\release\generate-icons.py") `
     --repo $repoRoot `
     --source $brandSource
 if ($LASTEXITCODE -ne 0) { throw "Autonomy brand and installer asset generation failed" }
@@ -117,18 +117,18 @@ if ($LASTEXITCODE -ne 0) {
 
 # 提供可选模型时验证全部 ONNX；独立路线控制不要求模型包。
 if ($policyInputCount -eq 3) {
-    & $python (Join-Path $repoRoot "scripts\stage_policy.py") `
+    & $python (Join-Path $repoRoot "scripts\mission\stage_policy.py") `
         --package $LocalPolicyPackage --simulation-admission $LocalPolicySimulationAdmission `
         --distribution-licenses $LocalPolicyDistributionLicenses --check-only --verify-onnx
     if ($LASTEXITCODE -ne 0) { throw "Current local expert package preflight failed; existing output preserved" }
 }
-& $python (Join-Path $repoRoot "scripts\stage_sensors.py") `
+& $python (Join-Path $repoRoot "scripts\native\stage_sensors.py") `
     --source $NativeSensorRuntime --check-only
 if ($LASTEXITCODE -ne 0) { throw "Current native sensor preflight failed; existing output preserved" }
-& $python (Join-Path $repoRoot "scripts\build_payload.py") `
+& $python (Join-Path $repoRoot "scripts\native\build_payload.py") `
     --stage-from $PayloadPlacementRuntime --check-only
 if ($LASTEXITCODE -ne 0) { throw "Current payload placement preflight failed; existing output preserved" }
-& $python (Join-Path $repoRoot "scripts\stage_clock.py") `
+& $python (Join-Path $repoRoot "scripts\native\stage_clock.py") `
     --source $CameraClockRuntime --check-only
 if ($LASTEXITCODE -ne 0) { throw "Current camera clock preflight failed; existing output preserved" }
 
@@ -163,17 +163,17 @@ Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\checkpoints.py") `
     -Destination (Join-Path $runtimeResources "checkpoints.py")
 Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\perception.py") `
     -Destination (Join-Path $runtimeResources "perception.py")
-& $python (Join-Path $repoRoot "scripts\stage_sensors.py") `
+& $python (Join-Path $repoRoot "scripts\native\stage_sensors.py") `
     --source $NativeSensorRuntime --output (Join-Path $runtimeResources "native-sensors")
 if ($LASTEXITCODE -ne 0) { throw "Current native sensor Runtime staging failed" }
-& $python (Join-Path $repoRoot "scripts\build_payload.py") `
+& $python (Join-Path $repoRoot "scripts\native\build_payload.py") `
     --stage-from $PayloadPlacementRuntime --output (Join-Path $runtimeResources "payload-placement")
 if ($LASTEXITCODE -ne 0) { throw "Current payload placement Runtime staging failed" }
-& $python (Join-Path $repoRoot "scripts\stage_clock.py") `
+& $python (Join-Path $repoRoot "scripts\native\stage_clock.py") `
     --source $CameraClockRuntime --output (Join-Path $runtimeResources "camera-clock")
 if ($LASTEXITCODE -ne 0) { throw "Current camera clock Runtime staging failed" }
 if ($policyInputCount -eq 3) {
-& $python (Join-Path $repoRoot "scripts\stage_policy.py") `
+& $python (Join-Path $repoRoot "scripts\mission\stage_policy.py") `
     --package $LocalPolicyPackage `
     --simulation-admission $LocalPolicySimulationAdmission `
     --distribution-licenses $LocalPolicyDistributionLicenses `
@@ -181,7 +181,7 @@ if ($policyInputCount -eq 3) {
     --output (Join-Path $runtimeResources "local-policy")
 if ($LASTEXITCODE -ne 0) { throw "Admitted local expert Runtime staging failed" }
 }
-& $python (Join-Path $repoRoot "scripts\write_runtime.py") `
+& $python (Join-Path $repoRoot "scripts\ros\write_runtime.py") `
     --repository $repoRoot `
     --runtime-root $runtimeResources
 if ($LASTEXITCODE -ne 0) { throw "Runtime source provenance generation failed" }

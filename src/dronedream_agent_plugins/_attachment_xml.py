@@ -9,9 +9,9 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
-from dronedream_agent_core.plugin_files import read_plugin_file
-from dronedream_agent_core.xml_values import parse_xml as parse_bounded_xml
-from dronedream_agent_core.zip_index import validate_zip_index
+from dronedream_agent_core.plugins.files import read_plugin_file
+from dronedream_agent_core.resources.index import validate_zip_index
+from dronedream_agent_core.resources.xml import parse_xml as parse_bounded_xml
 
 MAX_XML_BYTES = 8 * 1024 * 1024
 MAX_OFFICE_BYTES = 64 * 1024 * 1024

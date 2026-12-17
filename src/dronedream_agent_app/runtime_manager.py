@@ -22,7 +22,33 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from dronedream_agent_core.camera_clock import validate_native_camera_clock
+from dronedream_agent_app.account.models import ModelConnection
+from dronedream_agent_app.assets.resolver import (
+    AssetRuntimeResolutionError,
+    qualification_matches_environment,
+    resolve_versioned_map,
+    resolve_versioned_vehicle,
+)
+from dronedream_agent_app.plugins.manager import PluginManager, PluginManagerError
+from dronedream_agent_app.runtime.failure import (
+    executor_failure_detail,
+    mission_outcome_detail,
+    qualification_timeout_reason,
+    qualification_worker_failure,
+)
+from dronedream_agent_app.runtime.manifest import verify_runtime_resource_manifest
+from dronedream_agent_app.runtime.records import (
+    RuntimeControlRecordError,
+    read_active_session,
+    read_control_record,
+    read_takeover_evidence,
+)
+from dronedream_agent_app.runtime.settings import (
+    bounded_integer,
+    packaged_executor,
+    positive_seconds,
+)
+from dronedream_agent_app.terminal.map import LiveMap, resolve_live_map
 from dronedream_agent_core.contract_json import decode_contract_json
 from dronedream_agent_core.contracts import (
     MapAsset,
@@ -47,44 +73,23 @@ from dronedream_agent_core.model_harness.boundary import (
     validate_output_against_boundaries,
 )
 from dronedream_agent_core.model_harness.memory import MemoryOwnerScope
-from dronedream_agent_core.payload_runtime import validate_payload_runtime
-from dronedream_agent_core.plugin_contracts import PluginSnapshot
-from dronedream_agent_core.plugin_files import (
+from dronedream_agent_core.payload.runtime import validate_payload_runtime
+from dronedream_agent_core.plugins.contracts import PluginSnapshot
+from dronedream_agent_core.plugins.files import (
     check_plain_plugin_path,
     hash_plugin_file,
     portable_plugin_path,
     read_plugin_file,
 )
-from dronedream_agent_core.policy_packages import load_local_policy_package
-from dronedream_agent_core.runtime_interrupt import submit_runtime_message
-from dronedream_agent_core.runtime_plugins import runtime_extension_registry
-from dronedream_agent_core.sensor_runtime import validate_native_sensor_runtime
-from dronedream_agent_core.windows_paths import windows_drive_path_to_wsl
+from dronedream_agent_core.policy.packages import load_local_policy_package
+from dronedream_agent_core.runtime.actions import needs_camera
+from dronedream_agent_core.runtime.interrupt import submit_runtime_message
+from dronedream_agent_core.runtime.plugins import runtime_extension_registry
+from dronedream_agent_core.runtime.windows import windows_drive_path_to_wsl
+from dronedream_agent_core.sensors.camera_clock import validate_native_camera_clock
+from dronedream_agent_core.sensors.runtime import validate_native_sensor_runtime
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
-from .asset_resolver import (
-    AssetRuntimeResolutionError,
-    qualification_matches_environment,
-    resolve_versioned_map,
-    resolve_versioned_vehicle,
-)
-from .control_records import (
-    RuntimeControlRecordError,
-    read_active_session,
-    read_control_record,
-    read_takeover_evidence,
-)
-from .custom_models import ModelConnection
-from .launch_settings import bounded_integer, packaged_executor, positive_seconds
-from .live_map import LiveMap, resolve_live_map
-from .plugin_manager import PluginManager, PluginManagerError
-from .runtime_failure import (
-    executor_failure_detail,
-    mission_outcome_detail,
-    qualification_timeout_reason,
-    qualification_worker_failure,
-)
-from .runtime_manifest import verify_runtime_resource_manifest
 from .storage import AppStore
 
 
@@ -96,17 +101,20 @@ class RuntimeBridgeError(RuntimeError):
 class ActiveRun:
     execution_id: str
     run_dir: Path
-    process: subprocess.Popen[str]
+    process: subprocess.Popen[bytes]
     started_at: str
     tracking_error: str | None = None
     map_asset_id: str | None = None
     map_content_sha256: str | None = None
+    vehicle_asset_id: str | None = None
+    vehicle_content_sha256: str | None = None
+    map_source_content_sha256: str | None = None
 
 
 @dataclass
 class ActiveAssetQualificationRun:
     run_dir: Path
-    process: subprocess.Popen[str]
+    process: subprocess.Popen[bytes]
 
 
 @dataclass
@@ -132,6 +140,48 @@ def _wsl_path(path: Path) -> str:
     except ValueError as error:
         raise RuntimeBridgeError("WINDOWS_PATH_CANNOT_MAP_TO_WSL") from error
     return mapped
+
+
+def live_context(root: Path) -> dict:
+    """Read only the current execution directory. Never accept labels or authority from the UI."""
+    def sample(name, limit):
+        try:
+            data = decode_json(read_plugin_file(root / name, limit=limit), limit=limit)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    raw = sample("runtime-phase.json", 4096)
+    main = raw.get("enclosing_executor_state")
+    phase = main.get("phase") if isinstance(main, dict) else raw.get("phase")
+    state = {"phase": phase if isinstance(phase, str) and len(phase) <= 64 else None}
+    if phase == "ACTION":
+        review = sample("live-review.json", 512)
+        stamp = review.get("stamp")
+        if (review.get("stage") in ("adjust", "review", "recheck", "restore")
+                and type(stamp) is int and stamp > 0):
+            state["review"] = {"stage": review["stage"], "stamp": stamp}
+    fusion = sample("live-fusion.json", 512)
+    stamp = fusion.get("readback_ms")
+    if (type(fusion.get("degraded")) is bool
+            and (stamp is None or type(stamp) is int and stamp > 0)):
+        state["fusion"] = {"readback_ms": stamp, "degraded": fusion["degraded"]}
+        navigation = fusion.get("navigation_ms")
+        if type(navigation) is int and navigation > 0:
+            state["fusion"]["navigation_ms"] = navigation
+        aid = fusion.get("aid")
+        if (isinstance(aid, dict) and type(aid.get("stamp")) is int and aid["stamp"] > 0
+                and all(aid.get(k) in ("fused", "rejected", "waiting") for k in ("xy", "z"))):
+            state["fusion"]["aid"] = {k: aid[k] for k in ("stamp", "xy", "z")}
+        partial = fusion.get("partial")
+        if (isinstance(partial, dict) and type(partial.get("stamp")) is int
+                and partial["stamp"] > 0 and type(partial.get("rank")) is int
+                and 0 <= partial["rank"] <= 3):
+            state["fusion"]["partial"] = {k: partial[k] for k in ("stamp", "rank")}
+    view = sample("live-perception.json", 8192)
+    if view:
+        state["perception"] = view
+    return state
 
 
 class RuntimeManager:
@@ -245,21 +295,30 @@ class RuntimeManager:
     #   timeout：宿主等待秒数，不代表已证明 Linux 后代同时退出。
     # 输出：
     #   result：进程退出码及文本输出。
-    def _bash(self, script: str, *, timeout: float) -> subprocess.CompletedProcess[str]:
+    def _bash(
+        self, script: str, *, timeout: float, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        command = ["wsl.exe", "-d", self.distribution]
+        if root:
+            command.extend(["-u", "root"])
+        command.extend(["--", "bash", "-s", "--"])
         try:
             result = subprocess.run(
-                ["wsl.exe", "-d", self.distribution, "--", "bash", "-s", "--"],
+                command,
                 check=False,
                 capture_output=True,
-                input=script,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+                # Windows text pipes insert CR into Bash control syntax.
+                input=script.encode("utf-8"),
                 timeout=timeout,
             )
         except (FileNotFoundError, subprocess.TimeoutExpired) as error:
             raise RuntimeBridgeError("DRONEDREAM_RUNTIME_UNAVAILABLE") from error
-        return result
+        return subprocess.CompletedProcess(
+            result.args,
+            result.returncode,
+            result.stdout.decode("utf-8", errors="replace"),
+            result.stderr.decode("utf-8", errors="replace"),
+        )
 
     # 功能：
     #   以 Runtime 发行版的 root 身份执行产品管理器生成的安装脚本。
@@ -270,30 +329,7 @@ class RuntimeManager:
     # 输出：
     #   result：进程退出码及文本输出。
     def _bash_root(self, script: str, *, timeout: float) -> subprocess.CompletedProcess[str]:
-        try:
-            result = subprocess.run(
-                [
-                    "wsl.exe",
-                    "-d",
-                    self.distribution,
-                    "-u",
-                    "root",
-                    "--",
-                    "bash",
-                    "-s",
-                    "--",
-                ],
-                check=False,
-                capture_output=True,
-                input=script,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-            )
-        except (FileNotFoundError, subprocess.TimeoutExpired) as error:
-            raise RuntimeBridgeError("DRONEDREAM_RUNTIME_UNAVAILABLE") from error
-        return result
+        return self._bash(script, timeout=timeout, root=True)
 
     # 功能：
     #   检查必需资源、完整发布索引和原生传感器契约，不把文件存在当作版本一致。
@@ -446,7 +482,7 @@ class RuntimeManager:
                 raise RuntimeBridgeError("RUNTIME_LOCAL_POLICY_PACKAGE_HASH_MISMATCH")
             receipt_kind = receipt["kind"]
             if receipt_kind == "simulation-trial":
-                from dronedream_agent_core.simulation_trial import read_simulation_trial
+                from dronedream_agent_core.simulation.trial import read_simulation_trial
 
                 if (
                     deployment_scope != "simulation-trial"
@@ -484,7 +520,7 @@ class RuntimeManager:
             if self.resource_root is None:
                 raise RuntimeBridgeError("RUNTIME_RESOURCES_MISSING")
             trial_path = self.resource_root / "runtime" / "local-policy" / "trial.json"
-            from dronedream_agent_core.simulation_trial import read_simulation_trial
+            from dronedream_agent_core.simulation.trial import read_simulation_trial
 
             read_simulation_trial(trial_path)
         return trial_path
@@ -743,8 +779,17 @@ class RuntimeManager:
             return telemetry
         telemetry = value if isinstance(value, dict) else None
         if telemetry is not None:
+            if telemetry.get("mode") == "simulation":
+                telemetry.update(live_context(active.run_dir))
+            telemetry["execution_id"] = active.execution_id
+            telemetry["vehicle_id"] = active.vehicle_asset_id
+            telemetry["vehicle_content_sha256"] = active.vehicle_content_sha256
             telemetry["map_id"] = active.map_asset_id
             telemetry["map_content_sha256"] = active.map_content_sha256
+            # Only the verified pair may bind an observer mesh to its source map.
+            telemetry.pop("map_source_content_sha256", None)
+            if active.map_source_content_sha256 is not None:
+                telemetry["map_source_content_sha256"] = active.map_source_content_sha256
         return telemetry
 
     def live_map(self, thread_id: str, expected_hash: str | None = None) -> LiveMap:
@@ -912,7 +957,6 @@ class RuntimeManager:
                         stdin=subprocess.PIPE,
                         stdout=stdout,
                         stderr=stderr,
-                        text=True,
                     )
                 except OSError as error:
                     raise RuntimeBridgeError("DRONEDREAM_RUNTIME_UNAVAILABLE") from error
@@ -926,7 +970,7 @@ class RuntimeManager:
                 # 此时进程等待 stdin，尚未执行飞行脚本；取消不应启动后再等待飞行器响应。
                 if cancel_requested is not None and cancel_requested():
                     raise RuntimeBridgeError("ASSET_QUALIFICATION_CANCELLED")
-                process.stdin.write(script)
+                process.stdin.write(script.encode("utf-8"))
                 process.stdin.close()
                 remaining = timeout_seconds
                 deadline = time.monotonic() + timeout_seconds
@@ -994,7 +1038,7 @@ class RuntimeManager:
     # 输出：
     #   None：不返回业务数据。
     @staticmethod
-    def _stop_owned_process(process: subprocess.Popen[str]) -> None:
+    def _stop_owned_process(process: subprocess.Popen[bytes]) -> None:
         # 进程可能在异常处理前自行退出；仍须 wait 回收其状态。
         with suppress(OSError):
             process.terminate()
@@ -1534,7 +1578,7 @@ class RuntimeManager:
             map_selection = resolve_versioned_map(map_record)
             vehicle_selection = resolve_versioned_vehicle(vehicle_record)
             if local_policy_trial is not None:
-                from dronedream_agent_core.simulation_trial import validate_trial_configuration
+                from dronedream_agent_core.simulation.trial import validate_trial_configuration
 
                 validate_trial_configuration(
                     local_policy_trial,
@@ -1545,7 +1589,7 @@ class RuntimeManager:
                     ),
                 )
             environment_versions = self.qualification_environment_versions()
-            from .asset_resolver import trial_asset_environment_matches
+            from dronedream_agent_app.assets.resolver import trial_asset_environment_matches
 
             if not environment_versions or not all(
                 qualification_matches_environment(record, environment_versions)
@@ -1643,11 +1687,10 @@ class RuntimeManager:
             # Its evidence is already covered by the prepared-mission authority;
             # verify the original qualified world and exact observed delta before
             # handing the same semantic bytes to the Linux executor.
-            from dronedream_agent_core.launch_binding import (
+            from dronedream_agent_app.assets.source import map_observation_source
+            from dronedream_agent_core.simulation.launch import (
                 resolve_mission_execution_semantic,
             )
-
-            from .map_source import map_observation_source
 
             semantic = resolve_mission_execution_semantic(
                 prepared=prepared_mission,
@@ -1801,13 +1844,7 @@ class RuntimeManager:
             raise RuntimeBridgeError("RUNTIME_ADAPTER_RESOURCE_MISSING")
         context_db = self.store.root / "mission-context.sqlite3"
         contract_id = str(plan["contract_id"])
-        camera_capture_required = bool(
-            getattr(prepared_mission, "runtime_actions", None) is not None
-            and any(
-                step.runtime_executor == "native.sensor.capture-rgb"
-                for step in prepared_mission.runtime_actions.steps
-            )
-        )
+        camera_capture_required = needs_camera(getattr(prepared_mission, "runtime_actions", None))
         command = [
             "--profile",
             "runtime-manager",
@@ -1974,10 +2011,9 @@ class RuntimeManager:
                 stdin=subprocess.PIPE,
                 stdout=stdout,
                 stderr=stderr,
-                text=True,
             )
             assert process.stdin is not None
-            process.stdin.write(script)
+            process.stdin.write(script.encode("utf-8"))
             process.stdin.close()
         except BaseException:
             try:
@@ -1994,6 +2030,9 @@ class RuntimeManager:
                                 started_at=datetime.now(UTC).isoformat(),
                                 map_asset_id=map_selection.asset_id,
                                 map_content_sha256=map_selection.content_sha256,
+                                map_source_content_sha256=pair_binding.map_source_content_sha256,
+                                vehicle_asset_id=vehicle_selection.asset_id,
+                                vehicle_content_sha256=vehicle_selection.content_sha256,
                             )
                         raise RuntimeBridgeError("EXECUTION_CLEANUP_FAILED") from error
             finally:
@@ -2015,6 +2054,9 @@ class RuntimeManager:
                 started_at=started_at,
                 map_asset_id=map_selection.asset_id,
                 map_content_sha256=map_selection.content_sha256,
+                map_source_content_sha256=pair_binding.map_source_content_sha256,
+                vehicle_asset_id=vehicle_selection.asset_id,
+                vehicle_content_sha256=vehicle_selection.content_sha256,
             )
 
         # 功能：

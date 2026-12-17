@@ -30,11 +30,12 @@ from dronedream_agent_core.pair_qualification import (
     AssetPairQualificationJob,
     AssetPairQualificationReceipt,
 )
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.contracts import (
     PluginGovernancePolicy,
     PluginManifest,
     PluginSnapshot,
 )
+from dronedream_agent_core.reuse import remove_tree
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
 
@@ -225,7 +226,7 @@ class AppStore:
     # 输出：
     #   None：不返回业务数据。
     def __init__(self, root: Path) -> None:
-        self.root = root
+        self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.assets_root = self.root / "assets"
         self.assets_root.mkdir(exist_ok=True)
@@ -1612,7 +1613,7 @@ class AppStore:
             raise
 
         if tombstone is not None and tombstone.is_dir():
-            shutil.rmtree(tombstone)
+            remove_tree(tombstone)
         migrated = source is not None
         return migrated
 
@@ -1693,7 +1694,7 @@ class AppStore:
                 tombstone.rename(workspace)
             raise
         if tombstone is not None and tombstone.is_dir():
-            shutil.rmtree(tombstone)
+            remove_tree(tombstone)
         return True
 
     # 功能：

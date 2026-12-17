@@ -3,8 +3,9 @@
 import itertools
 import math
 
+from dronedream_agent_core.localization.quaternion import rotate_vector
+
 from ..contracts import QuaternionWxyz, Vector3
-from ..quaternion_geometry import rotate_vector
 
 
 # 功能：

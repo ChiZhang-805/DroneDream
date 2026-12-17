@@ -11,11 +11,19 @@ from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from dronedream_agent_core.assets import load_map_catalog
-from dronedream_agent_core.capability_broker import (
-    CoreCapabilityBroker,
-    CredentialResolver,
+from dronedream_agent_app.account.models import ModelConnection
+from dronedream_agent_app.assets.interpretation import (
+    AssetInterpretationService,
+    interpret_mission_assets,
+    interpretation_source,
 )
+from dronedream_agent_app.assets.resolver import (
+    resolve_versioned_map,
+    resolve_versioned_vehicle,
+)
+from dronedream_agent_app.assets.source import map_observation_source
+from dronedream_agent_app.plugins.manager import PluginManager
+from dronedream_agent_core.assets import load_map_catalog
 from dronedream_agent_core.context import ContextStore
 from dronedream_agent_core.contracts import (
     AttachmentArtifact,
@@ -27,8 +35,6 @@ from dronedream_agent_core.contracts import (
 )
 from dronedream_agent_core.evidence import EvidenceChain
 from dronedream_agent_core.hashing import sha256_json
-from dronedream_agent_core.launch_binding import default_launch_node
-from dronedream_agent_core.mission_refinement import prepare_ground_routes
 from dronedream_agent_core.model_harness.boundary import (
     HARD_MAXIMUM_REPAIR_CYCLES,
     HarnessInputEnvelope,
@@ -59,27 +65,21 @@ from dronedream_agent_core.model_harness.model_port import (
     StructuredModelPort,
 )
 from dronedream_agent_core.orchestrator import MissionOrchestrator, PreparationConfig
+from dronedream_agent_core.planning.mission_refinement import prepare_ground_routes
 from dronedream_agent_core.plugin_api import ToolEnvironment
-from dronedream_agent_core.plugin_contracts import (
+from dronedream_agent_core.plugins.capability_broker import (
+    CoreCapabilityBroker,
+    CredentialResolver,
+)
+from dronedream_agent_core.plugins.contracts import (
     CapabilityBrokerReceipt,
     PluginHookReceipt,
     PluginSnapshot,
 )
+from dronedream_agent_core.simulation.launch import default_launch_node
 from dronedream_agent_core.verification import verification_plan_matches_prepared_mission
 
-from .asset_interpretation import (
-    AssetInterpretationService,
-    interpret_mission_assets,
-    interpretation_source,
-)
-from .asset_resolver import (
-    resolve_versioned_map,
-    resolve_versioned_vehicle,
-)
-from .custom_models import ModelConnection
 from .harness_design import HarnessDesignService
-from .map_source import map_observation_source
-from .plugin_manager import PluginManager
 from .storage import AppStore
 
 
@@ -540,7 +540,7 @@ class MissionService:
         self.credential_resolver = credential_resolver
         self.harness_design = harness_design
         self.asset_interpretations = AssetInterpretationService(store)
-        from .airspace_service import AirspaceService
+        from dronedream_agent_app.assets.airspace import AirspaceService
         self.airspace = AirspaceService(store)
         self.account_memory = AccountMemoryStore(
             account_memory_path or (store.root / "account-memory.sqlite3")
@@ -736,7 +736,7 @@ class MissionService:
         vehicle = VehicleAsset.model_validate_json(
             vehicle_selection.vehicle_metadata.read_text(encoding="utf-8")
         )
-        from .airspace_service import AirspaceRequest
+        from dronedream_agent_app.assets.airspace import AirspaceRequest
         preferred_space = self.airspace.field(AirspaceRequest(
             map_asset_id=map_selection.asset_id,
             map_content_sha256=map_selection.content_sha256,

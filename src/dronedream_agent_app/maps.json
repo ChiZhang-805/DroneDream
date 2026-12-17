@@ -45,7 +45,7 @@
       "source": {
         "source_type": "bundled_ddpkg",
         "location": "dronedream://default-assets/school-map.ddpkg",
-        "expected_sha256": "2b278990058bc46cb133b7afe4b5de2c8a346b5e7c58334152bb363e9a104160",
+        "expected_sha256": "aa49f873bf6cc69f9e3a9681c357d4b0aecf55b504777971aaff6f49862b33da",
         "source_format": "dronedream-ddpkg",
         "expected_kind": "map",
         "real_world_crs": "EPSG:3879"
@@ -90,7 +90,7 @@
         "planning": "ready",
         "simulation": "ready",
         "flight": "qualified",
-        "qualification_id": "asset-qualification-46faa210569e26a41acb3dbe",
+        "qualification_id": "asset-qualification-2745a53f0dee2d683cd57b27",
         "required_inputs": []
       }
     },
@@ -501,5 +501,5 @@
     }
   ],
   "schema_version": "dronedream.generated-map-resources.v1",
-  "source_index_sha256": "246617c7c8b4877db7f76423a385c4721230b84cdf6f7e57982c7c3173853d07"
+  "source_index_sha256": "3731dc19f3466e103dafd0683353542030c80a524623219ae3b82625d8bd9aa8"
 }

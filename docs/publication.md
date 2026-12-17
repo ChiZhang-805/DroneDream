@@ -31,7 +31,7 @@ third-party dependencies or private user content. Keep upstream notices and
 trademarks intact. See [Third-party notices](../THIRD_PARTY_NOTICES.md).
 
 The copyright holder separately authorized School Map and My Drone under MIT on
-2026-09-16. The [asset license grant](asset-license.md) binds that
+2026-09-16. The [asset license grant](assets/license.md) binds that
 permission to the two exact archive hashes. Their historical `NOASSERTION`
 metadata and qualification receipts remain unchanged; the external grant supplies
 the later license declaration without manufacturing new qualification evidence.

@@ -103,7 +103,7 @@ def read_bound(root, reference):
 # 输入：单条领域样本和原始结果包；输出：经过复核的已执行行为，不评价未执行替代项。
 def verify_native_label(row, document):
     if document.get("schema_version") == "dronedream.decision-stage-outcome.v1":
-        from .stage_label import verify_stage_label
+        from dronedream_agent_core.learning.stage_label import verify_stage_label
 
         return verify_stage_label(row, document)
     from .contracts import RuntimeLocalSafetyCommand, RuntimeLocalSafetyObservation
@@ -131,7 +131,10 @@ def verify_native_label(row, document):
     if [decision_digest(a) for a in applications] != application["control_application_hashes"]:
         raise ValueError("DECISION_CONTROL_APPLICATION_BINDING_INVALID")
     # 单有自定义行为回执不够：同时通过现有执行器实际传输记录契约。
-    from .control_evidence import ControlApplicationRecord, validate_application_binding
+    from dronedream_agent_core.control.evidence import (
+        ControlApplicationRecord,
+        validate_application_binding,
+    )
 
     applications = [ControlApplicationRecord.model_validate(a) for a in applications]
     if not applications:
@@ -275,7 +278,7 @@ def verify_native_label(row, document):
             raise ValueError("DECISION_WAIT_RECOVERY_REQUIRED")
         verify_native_label(resumed, continuation["outcome"])
     elif action == "request_observation":
-        from .observation_recovery import verify_observation_recovery
+        from dronedream_agent_core.vision.recovery import verify_observation_recovery
 
         verify_observation_recovery(
             row,
@@ -285,7 +288,7 @@ def verify_native_label(row, document):
             last_position=tuple(getattr(observations[-1].current_position_m, k) for k in "xyz"),
         )
     elif action == "replan":
-        from .replan_evidence import verify_replan_result
+        from dronedream_agent_core.routes.replan_evidence import verify_replan_result
 
         verify_replan_result(
             row,

@@ -9,7 +9,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from ..collision import vehicle_clearance
+from dronedream_agent_core.maps.collision import vehicle_clearance
+
 from ..contracts import RuntimeLocalSafetyObservation
 from ..hashing import sha256_json
 from .evidence_snapshot import detach_evidence

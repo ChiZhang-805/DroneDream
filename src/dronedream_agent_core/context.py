@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from dronedream_agent_core.workers.lifecycle import MissionLifecycleStore
 from dronedream_plugin_sdk.protocol import copy_json
 
 from .contracts import ConversationEvent, ConversationWindow
-from .lifecycle import MissionLifecycleStore
 
 
 class ContextStore:

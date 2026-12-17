@@ -33,9 +33,9 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Contract schemas
-        run: python scripts/export_schemas.py --check
+        run: python scripts/release/export_schemas.py --check
       - name: Shared Runtime Base source contract
-        run: python scripts/verify_runtime.py
+        run: python scripts/release/verify_runtime.py
       - name: Unit and contract tests
         run: python -m pytest
 
@@ -64,7 +64,7 @@ jobs:
             throw 'DRONEDREAM_OAUTH_CLIENT_ID_AGENT is missing or malformed.'
           }
       - name: Verify shared Runtime Base source
-        run: python scripts/verify_runtime.py
+        run: python scripts/release/verify_runtime.py
       - name: Install frontend dependencies
         run: |
           npm ci --prefix app/frontend

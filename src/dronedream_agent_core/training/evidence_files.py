@@ -4,9 +4,8 @@ import hashlib
 from io import BytesIO
 from pathlib import Path
 
+from dronedream_agent_core.plugins.files import portable_plugin_path, read_plugin_file
 from dronedream_plugin_sdk.protocol import decode_json
-
-from ..plugin_files import portable_plugin_path, read_plugin_file
 
 MAX_TRAINING_DATASET_BYTES = 256 * 1024 * 1024
 MAX_TRAINING_ROW_BYTES = 4 * 1024 * 1024

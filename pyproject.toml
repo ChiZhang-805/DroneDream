@@ -79,6 +79,27 @@ dronedream_agent_app = ["bundled_interpretations/*.json", "maps.json"]
 [tool.pytest.ini_options]
 addopts = "-q --strict-markers"
 testpaths = ["tests"]
+pythonpath = [
+  "tests/app",
+  "tests/assets",
+  "tests/control",
+  "tests/decisions",
+  "tests/heading",
+  "tests/learning",
+  "tests/maps",
+  "tests/mission",
+  "tests/models",
+  "tests/navigation",
+  "tests/plugins",
+  "tests/policy",
+  "tests/position",
+  "tests/release",
+  "tests/risk",
+  "tests/runtime",
+  "tests/sensors",
+  "tests/simulation",
+  "tests/vision",
+]
 
 [tool.ruff]
 target-version = "py311"

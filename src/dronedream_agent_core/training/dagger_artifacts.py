@@ -6,13 +6,13 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from dronedream_agent_core.control.pilot_mapping import action_risk_features
+from dronedream_agent_core.learning.policy import LocalPolicyObservation, LocalPolicyTrainingSample
+from dronedream_agent_core.plugins.files import check_plain_plugin_path
 from dronedream_plugin_sdk.protocol import encode_json
 
 from ..contracts import NormalizedPilotControl
 from ..hashing import sha256_json
-from ..pilot_mapping import action_risk_features
-from ..plugin_files import check_plain_plugin_path
-from ..policy_training import LocalPolicyObservation, LocalPolicyTrainingSample
 from .dagger import ProposedActionRisk, TeacherCorrection
 from .evidence_files import (
     MAX_TRAINING_DATASET_BYTES,
@@ -25,7 +25,7 @@ from .evidence_files import (
 )
 from .flight_environment import MODES, PilotAction
 from .mission_groups import MissionGroupEvidence, MissionGroupManifest
-from .stream_capture import StreamControlVisit
+from .stream.capture import StreamControlVisit
 
 
 # 功能：
@@ -179,7 +179,7 @@ def load_dagger_training_artifacts(root, *, expected_visual_input=None):
     if not isinstance(receipt, dict):
         raise ValueError("DAGGER_DATASET_NOT_NATIVE_ANNOTATION")
     if expected_visual_input is not None:
-        from .visual_lineage import require_matching_visual_input
+        from .vision.lineage import require_matching_visual_input
 
         require_matching_visual_input(receipt.get("visual_input_contract"), expected_visual_input)
     if receipt.get("purpose") not in {

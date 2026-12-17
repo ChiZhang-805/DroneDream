@@ -21,9 +21,10 @@ from uuid import uuid4
 from openai import APIStatusError, OpenAI
 from pydantic import BaseModel, ValidationError
 
-from ..contracts import ModelCallRecord, ModelRole
+from ..contracts import CompletionAssessment, ModelCallRecord, ModelRole
 from ..hashing import canonical_json, sha256_json
 from .progress import progress_sink, report_model_progress
+from .spending import SpendingError, reserve_request
 
 ProviderName: TypeAlias = str
 OutputT = TypeVar("OutputT", bound=BaseModel)
@@ -31,6 +32,22 @@ _JSON_CODE_FENCE = re.compile(
     r"\A\s*```(?:json)?[ \t]*\r?\n(?P<body>[\s\S]*?)\r?\n```\s*\Z",
     re.IGNORECASE,
 )
+
+
+def _reserve_call(settings, request, output_type, *, schema=None):
+    """Try a shorter completion verdict only before transmission, under the same ceiling."""
+    try:
+        return reserve_request(settings, request, schema=schema)
+    except SpendingError as error:
+        if str(error) != "MODEL_BUDGET_EXHAUSTED" or output_type is not CompletionAssessment:
+            raise
+        # Reduce the actual provider limit. Never drop input images, relax the
+        # output schema, release unknown charges or retry an already sent call.
+        key = "max_output_tokens" if "max_output_tokens" in request else "max_completion_tokens"
+        if request.get(key) != 1_152:
+            raise
+        request[key] = 640
+        return reserve_request(settings, request, schema=schema)
 
 
 def _bounded_json_payload(content: str) -> str:
@@ -649,6 +666,9 @@ class StructuredModelPort:
                         attempts_used=attempt,
                         reason_code="MODEL_TRANSPORT_RETIRED",
                     ) from exc
+                if isinstance(exc, SpendingError):
+                    raise ModelInvocationError(str(exc), attempts_used=attempt,
+                                               reason_code="MODEL_BUDGET_REJECTED") from exc
                 # 请求过大、额度耗尽或授权冲突不能通过重复相同请求恢复。
                 # 特别是 413：重复发送只会再次超限并浪费调用预算。
                 if isinstance(exc, APIStatusError) and exc.status_code in {
@@ -771,8 +791,11 @@ class StructuredModelPort:
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
         client = self._request_client(transport_generation)
+        reservation = _reserve_call(self.settings, request, output_type, schema=schema)
         if strict_schema:
             response = client.responses.parse(text_format=output_type, **request)
+            if reservation is not None:
+                reservation.settle(response)
             artifact = response.output_parsed
             if artifact is None:
                 raise ValueError("Responses API returned no parsed structured artifact")
@@ -784,6 +807,8 @@ class StructuredModelPort:
                 text={"format": {"type": "json_object"}},
                 **request,
             )
+            if reservation is not None:
+                reservation.settle(response)
             if not response.output_text:
                 raise ValueError("Responses API returned no JSON artifact")
             try:
@@ -839,16 +864,22 @@ class StructuredModelPort:
                 },
             ],
             "response_format": {"type": "json_object"},
-            "max_tokens": 1_152,
+            (
+                "max_completion_tokens" if self.settings.name == "openai" else "max_tokens"
+            ): 1_152,
         }
         if self.settings.name == "kimi" and self.settings.model == "kimi-k2.6":
             # K2.6 enables thinking by default.  A bounded control-plane call needs the
             # schema artifact, not a long hidden chain that can consume the complete
             # output allowance before ``message.content`` is emitted.
             request["extra_body"] = {"thinking": {"type": "disabled"}}
-        response = self._request_client(transport_generation).chat.completions.create(
+        client = self._request_client(transport_generation)
+        reservation = _reserve_call(self.settings, request, output_type)
+        response = client.chat.completions.create(
             **request,
         )
+        if reservation is not None:
+            reservation.settle(response, chat=True)
         content = response.choices[0].message.content
         if not content:
             raise ValueError("provider returned empty JSON content")

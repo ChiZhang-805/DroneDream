@@ -26,17 +26,89 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from dronedream_plugin_sdk.protocol import decode_json, encode_json
-
-from .camera_clock import prepare_native_camera_clock
-from .camera_profile import prepare_camera_profile, validate_camera_profile_choice
-from .collision import (
+from dronedream_agent_core.control.evidence import verify_control_applications
+from dronedream_agent_core.control.files import publish_runtime_json, read_runtime_object
+from dronedream_agent_core.control.timing import (
+    LOCAL_CONTROL_MAXIMUM_AGE_SECONDS,
+    LOCAL_SETPOINT_PERIOD_SECONDS,
+    continuous_control_cadence_bounded,
+    continuous_control_evidence_required,
+    continuous_timing_is_bounded,
+)
+from dronedream_agent_core.graphics.batching import prepare_static_render_world
+from dronedream_agent_core.graphics.cache import (
+    finalize_render_cache,
+    prepare_render_cache,
+    verify_render_preparation,
+)
+from dronedream_agent_core.graphics.evidence import graphics_request_evidence
+from dronedream_agent_core.graphics.lifetime import prepare_render_process_environment
+from dronedream_agent_core.graphics.replica import prepare_render_replica
+from dronedream_agent_core.graphics.warmup import warmup_receipt_ready
+from dronedream_agent_core.learning.teacher_contract import SIMULATION_TEACHER_CONTRACT_SHA256
+from dronedream_agent_core.localization.capture import LocalizationTruthCapture
+from dronedream_agent_core.localization.identity_alignment import (
+    align_gazebo_px4_identity,
+    dynamic_identity_disagreement_limit_m,
+    identity_offset_innovation_m,
+)
+from dronedream_agent_core.maps.collision import (
     PREFERRED_TRANSIT_CLEARANCE_M,
     _clearance,  # same conservative envelope used by static gate
     _validated_primitive,
     build_tracking_corridor_budget,
     primitive_bounds,
 )
+from dronedream_agent_core.payload.collection import payload_collection_mode
+from dronedream_agent_core.perception.lifecycle import flight_complete, verify_control_completion
+from dronedream_agent_core.plugins.files import (
+    check_plain_plugin_path,
+    hash_plugin_file,
+    read_plugin_file,
+)
+from dronedream_agent_core.routes.dynamic_obstacles import (
+    dynamic_observation,
+    dynamic_positions,
+    load_dynamic_geometry,
+    simulation_velocity,
+    witness_age,
+)
+from dronedream_agent_core.routes.dynamic_safety import predictive_safety_decision
+from dronedream_agent_core.routes.obstacle_evidence import RecoveryObstacleWitness
+from dronedream_agent_core.runtime.bindings import (
+    load_map_runtime_bindings,
+    resolve_grounded_vehicle_model_root,
+    resolve_vehicle_collision_center_offset,
+)
+from dronedream_agent_core.runtime.phase_monitor import SimulationPhaseMonitor
+from dronedream_agent_core.runtime.scheduling import (
+    InterpreterPauseMonitor,
+    SimulationSourceIntervals,
+)
+from dronedream_agent_core.runtime.state_channel import IdentityMonitor
+from dronedream_agent_core.runtime.world import materialize_runtime_world_plugins
+from dronedream_agent_core.sensors.camera_clock import prepare_native_camera_clock
+from dronedream_agent_core.sensors.camera_profile import (
+    prepare_camera_profile,
+    validate_camera_profile_choice,
+)
+from dronedream_agent_core.sensors.frames import (
+    collision_center_from_canonical,
+    has_oakd_simulation_mount,
+    inspect_simulation_sensor_frames,
+    map_attitude,
+    select_canonical_poses,
+    simulation_pose_time_ns,
+)
+from dronedream_agent_core.sensors.runtime import prepare_sensor_runtime
+from dronedream_agent_core.simulation.subscriptions import (
+    GazeboSubscriptions,
+    subscription_shutdown_is_complete,
+)
+from dronedream_agent_core.workers.preview import LatestPreviewWorker
+from dronedream_agent_core.workers.process_diagnostics import NativeSourceStallProbe
+from dronedream_plugin_sdk.protocol import decode_json, encode_json
+
 from .contracts import (
     DynamicObstacleObservation,
     GraphRoute,
@@ -53,65 +125,7 @@ from .contracts import (
     Vector3,
     VehicleAsset,
 )
-from .control_evidence import verify_control_applications
-from .control_files import publish_runtime_json, read_runtime_object
-from .control_timing import (
-    LOCAL_CONTROL_MAXIMUM_AGE_SECONDS,
-    LOCAL_SETPOINT_PERIOD_SECONDS,
-    continuous_control_cadence_bounded,
-    continuous_control_evidence_required,
-    continuous_timing_is_bounded,
-)
-from .dynamic_obstacles import (
-    dynamic_observation,
-    dynamic_positions,
-    load_dynamic_geometry,
-    simulation_velocity,
-    witness_age,
-)
-from .dynamic_safety import predictive_safety_decision
-from .gazebo_subscriptions import GazeboSubscriptions, subscription_shutdown_is_complete
-from .graphics_evidence import graphics_request_evidence
-from .graphics_lifetime import prepare_render_process_environment
 from .hashing import sha256_json
-from .identity_alignment import (
-    align_gazebo_px4_identity,
-    dynamic_identity_disagreement_limit_m,
-    identity_offset_innovation_m,
-)
-from .localization_capture import LocalizationTruthCapture
-from .obstacle_evidence import RecoveryObstacleWitness
-from .payload_collection import payload_collection_mode
-from .perception_lifecycle import verify_control_completion
-from .phase_monitor import SimulationPhaseMonitor
-from .plugin_files import check_plain_plugin_path, hash_plugin_file, read_plugin_file
-from .preview_worker import LatestPreviewWorker
-from .process_diagnostics import NativeSourceStallProbe
-from .render_batching import prepare_static_render_world
-from .render_cache import (
-    finalize_render_cache,
-    prepare_render_cache,
-    verify_render_preparation,
-)
-from .render_replica import prepare_render_replica
-from .render_warmup import warmup_receipt_ready
-from .runtime_bindings import (
-    load_map_runtime_bindings,
-    resolve_grounded_vehicle_model_root,
-    resolve_vehicle_collision_center_offset,
-)
-from .runtime_scheduling import InterpreterPauseMonitor, SimulationSourceIntervals
-from .runtime_world import materialize_runtime_world_plugins
-from .sensor_frames import (
-    collision_center_from_canonical,
-    has_oakd_simulation_mount,
-    inspect_simulation_sensor_frames,
-    map_heading_deg,
-    select_canonical_poses,
-    simulation_pose_time_ns,
-)
-from .sensor_runtime import prepare_sensor_runtime
-from .teacher_contract import SIMULATION_TEACHER_CONTRACT_SHA256
 from .training.gazebo_witness import GazeboOutcomeWitness
 from .training.outcome_channel import OutcomePublisher
 from .training.outcome_channel import descriptor_path as outcome_descriptor_path
@@ -1235,7 +1249,7 @@ def _runtime_evidence_writer_complete(
     artifact_counts: dict[str, int],
 ) -> bool:
     """Require a clean, drained writer and an independently counted corpus."""
-    from .runtime_evidence import runtime_evidence_inventory_complete
+    from dronedream_agent_core.runtime.evidence import runtime_evidence_inventory_complete
 
     complete = runtime_evidence_inventory_complete(
         summary, artifact_counts=artifact_counts, record_count=record_count
@@ -1715,7 +1729,7 @@ def _gazebo_image_png(
 ) -> bytes:
     """Encode a bounded Gazebo RGB/RGBA frame without an image dependency."""
 
-    from .rgb_quality import freeze_gazebo_rgb
+    from dronedream_agent_core.vision.rgb_quality import freeze_gazebo_rgb
 
     message = freeze_gazebo_rgb(message)
     width, height = message.width, message.height
@@ -1786,7 +1800,7 @@ def _gazebo_image_model_payload(
         raise ValueError("Gazebo model frame dimensions are invalid")
     import io
 
-    from .rgb_quality import decode_gazebo_rgb
+    from dronedream_agent_core.vision.rgb_quality import decode_gazebo_rgb
 
     with decode_gazebo_rgb(message) as decoded, decoded.resize(output_size) as resized:
         rgb8 = resized.tobytes()
@@ -1814,7 +1828,7 @@ def _gazebo_semantic_label_png(
     libraries from turning a label map into weighted grayscale values.
     """
 
-    from .rgb_quality import freeze_gazebo_rgb
+    from dronedream_agent_core.vision.rgb_quality import freeze_gazebo_rgb
 
     message = freeze_gazebo_rgb(message)
     width, height = message.width, message.height
@@ -1865,12 +1879,15 @@ def _live_camera_sdf(
     route_points: list[tuple[float, float, float]],
     *,
     control_priority: bool = False,
+    follow: bool = False,
 ) -> tuple[str, tuple[float, float, float]]:
     """Build a real Gazebo camera that frames the selected mission route."""
 
-    if type(control_priority) is not bool:
+    if type(control_priority) is not bool or type(follow) is not bool:
         raise ValueError("LIVE_CAMERA_PROFILE_INVALID")
     width, height, rate = (640, 360, 6) if control_priority else (1280, 720, 12)
+    if follow:
+        width, height, rate = 640, 360, 24
     xs = [point[0] for point in route_points]
     ys = [point[1] for point in route_points]
     zs = [point[2] for point in route_points]
@@ -2172,7 +2189,7 @@ def _detach_payload_before_flight(
         # 服务已经注册不代表物理线程已经完成相机/渲染冷启动。
         # 连续推进至少一秒后再开始命令期限；单次回读可能发生在渲染冷启动阻塞前。
         # 此处只确认物理线程活性，不把就绪快照当作餐包已经分离的证据。
-        from .payload_query import query_attachment_state
+        from dronedream_agent_core.payload.query import query_attachment_state
 
         _runtime_number(readiness_timeout, "payload physics readiness timeout", 0.001, 300)
         ready_deadline = time.monotonic() + readiness_timeout
@@ -2358,7 +2375,7 @@ def _confirm_payload_attached_before_flight(
     timeout: float = 240.0,
     gazebo_process: subprocess.Popen[str] | None = None,
 ) -> dict[str, object]:
-    from .payload_query import query_attachment_state
+    from dronedream_agent_core.payload.query import query_attachment_state
 
     _runtime_number(timeout, "payload attachment readiness timeout", 0.001, 300)
     deadline = time.monotonic() + timeout
@@ -2415,7 +2432,7 @@ def _detach_payload_with_snapshot(
     env: dict[str, str],
     timeout: float,
 ) -> dict[str, object]:
-    from .payload_query import query_attachment_state
+    from dronedream_agent_core.payload.query import query_attachment_state
 
     deadline = time.monotonic() + timeout
     attempts: list[dict[str, object]] = []
@@ -3049,9 +3066,8 @@ def _resolve_controlled_vehicle_pose(
         return None
     model, canonical, selected_name, candidate_names = selected
     if map_telemetry is not None:
-        map_telemetry["body_heading_deg"] = map_heading_deg(
-            model, canonical, frames["canonical_at_rest"]
-        )
+        map_telemetry.update(map_attitude(model, canonical, frames["canonical_at_rest"]))
+        map_telemetry["collision_center_model_m"] = collision_center_offset_model_m
     center = collision_center_from_canonical(
         model_world=model,
         canonical_in_model=canonical,
@@ -3310,7 +3326,7 @@ def run_px4_gazebo_track(
     if type(multimodal_dataset_maximum_mib) is not int:
         raise ValueError("multimodal dataset quota must be an integer")
     _runtime_number(multimodal_record_period_seconds, "recording period", 0.05, 10)
-    from .route_control import validate_route_control_mode
+    from dronedream_agent_core.control.route import validate_route_control_mode
 
     validate_route_control_mode(
         enabled=independent_route_control,
@@ -3433,7 +3449,7 @@ def run_px4_gazebo_track(
     ):
         raise ValueError("visual local navigation requires a model provider")
     if local_navigation_visual_enabled:
-        from .image_cache import require_model_image_runtime
+        from dronedream_agent_core.vision.image_cache import require_model_image_runtime
 
         require_model_image_runtime()
     if (
@@ -3493,7 +3509,7 @@ def run_px4_gazebo_track(
         raise ValueError("local policy artifacts require the local-policy provider")
     trial_permit = None
     if local_policy_trial_path is not None:
-        from .simulation_trial import validate_trial_configuration
+        from dronedream_agent_core.simulation.trial import validate_trial_configuration
 
         if local_navigation_provider != "local-policy":
             raise ValueError("SIMULATION_TRIAL_LOCAL_POLICY_REQUIRED")
@@ -3522,7 +3538,7 @@ def run_px4_gazebo_track(
     ):
         raise ValueError("camera stream profile requires a verified visual simulation trial")
     if simulation_fusion_inputs is not None:
-        from .fusion_experiment import read_map_fusion_experiment
+        from dronedream_agent_core.simulation.fusion import read_map_fusion_experiment
 
         fusion = read_map_fusion_experiment(simulation_fusion_inputs)
         if (
@@ -3603,7 +3619,7 @@ def run_px4_gazebo_track(
     if independent_route_control:
         required_executor_flags.add("--independent-route-control")
     if bounded_hybrid_control:
-        from .hybrid_control import require_hybrid_provider
+        from dronedream_agent_core.control.hybrid import require_hybrid_provider
 
         require_hybrid_provider(
             provider=local_navigation_provider,
@@ -3723,7 +3739,7 @@ def run_px4_gazebo_track(
     )
     payload_deployment = None
     if payload_spawn is not None:
-        from .payload_runtime import prepare_payload_runtime
+        from dronedream_agent_core.payload.runtime import prepare_payload_runtime
 
         # 放置人员的物理操作使用独立、摘要绑定的原生组件；不回退旧的单纯位置传送。
         placement_root = executor_path.parent / "payload-placement"
@@ -3807,6 +3823,8 @@ def run_px4_gazebo_track(
         )
     if "--runtime-phase-channel" not in executor_help.stdout:
         raise ValueError("simulation requires the current live phase channel executor")
+    if "--identity-channel" not in executor_help.stdout:
+        raise ValueError("simulation requires the current live identity channel executor")
     _require_local_navigation_sensor_runtime(
         local_navigation_provider=local_navigation_provider,
         depth_safety_supported=depth_safety_supported,
@@ -3903,9 +3921,9 @@ def run_px4_gazebo_track(
         route_copy.write(route_content)
     render_world = world_sdf
     static_render_batching = None
-    simulation_camera_profile = None
+    camera_setup = None
     if simulation_camera_profile != "native":
-        simulation_camera_profile = prepare_camera_profile(
+        camera_setup = prepare_camera_profile(
             source_models=px4_root / "Tools/simulation/gz/models",
             output=run_dir / "camera-profile",
             expected_source_sha256=camera_source_model_sha256,
@@ -3917,8 +3935,8 @@ def run_px4_gazebo_track(
         )
     resource_roots = [
         *(
-            [Path(simulation_camera_profile["model_resource_root"])]
-            if simulation_camera_profile
+            [Path(camera_setup["model_resource_root"])]
+            if camera_setup
             else []
         ),
         render_world.parent,
@@ -3935,10 +3953,16 @@ def run_px4_gazebo_track(
         require_depth=depth_safety_supported,
     )
     _write_json(run_dir / "simulation-sensor-frames.json", sensor_frames)
+    # Relative to the same registered model as map_attitude. Do not substitute a
+    # depth mount, body heading or the user-controlled spectator camera.
+    rgb_mount = None
+    if sensor_frames.get("rgb_mount_verified") and sensor_frames.get("rgb_optics"):
+        rgb_mount = dict(sensor_frames["rgb_optical_at_rest"])
+        rgb_mount["fov"] = sensor_frames["rgb_optics"]["horizontal_fov_rad"]
     initial_sensor_yaw = None
     if simulation_fusion_inputs is not None and depth_safety_supported:
-        from .start_view import select_simulation_start_view
-        from .terrain_optics import compile_gazebo_surfaces
+        from dronedream_agent_core.maps.terrain_optics import compile_gazebo_surfaces
+        from dronedream_agent_core.vision.start_view import select_simulation_start_view
 
         optical_index, _ = compile_gazebo_surfaces(
             world_sdf, expected_world_sha256=input_hashes[world_sdf]
@@ -3956,8 +3980,8 @@ def run_px4_gazebo_track(
             "GZ_SIM_RESOURCE_PATH": ":".join(
                 (
                     *(
-                        (simulation_camera_profile["model_resource_root"],)
-                        if simulation_camera_profile
+                        (camera_setup["model_resource_root"],)
+                        if camera_setup
                         else ()
                     ),
                     str(render_world.parent),
@@ -4050,7 +4074,7 @@ def run_px4_gazebo_track(
                 server_config=Path(env["GZ_SIM_SERVER_CONFIG_PATH"]),
                 world_sdf=render_world,
                 vehicle_sdf=vehicle_sdf,
-                camera_sdf=Path(simulation_camera_profile["model_resource_root"])
+                camera_sdf=Path(camera_setup["model_resource_root"])
                 / "OakD-Lite/model.sdf",
                 resource_paths=tuple(
                     Path(p) for p in env["GZ_SIM_RESOURCE_PATH"].split(os.pathsep)
@@ -4089,7 +4113,7 @@ def run_px4_gazebo_track(
                 "ogre_media": Path("/usr/share/gz/gz-rendering8/ogre2/media"),
             },
             assets={
-                "camera": simulation_camera_profile["receipt"],
+                "camera": camera_setup["receipt"],
                 "render_batching": static_render_batching,
             },
             environment=env,
@@ -4149,6 +4173,10 @@ def run_px4_gazebo_track(
         },
     )
     route_points = [(point.x, point.y, point.z) for point in route.positions_m]
+    # RuntimeManager reads at most 64 KiB per display sample. Never truncate a
+    # polyline into a different route or lose the live pose on long missions.
+    route_bytes = json.dumps(route_points, separators=(",", ":")).encode("ascii")
+    display_route = route_points if len(route_bytes) <= 62 * 1024 else []
     estimated_seconds = sum(
         math.dist(first, second)
         / min(track.points[index].speed_limit_mps, track.points[index + 1].speed_limit_mps)
@@ -4247,6 +4275,7 @@ def run_px4_gazebo_track(
     # 两条仿真见证通道共享当前世界的碰撞包络，不再猜测所有物体都是同尺寸行人。
     dynamic_geometry = load_dynamic_geometry(render_world)
     identity_phase_monitor = SimulationPhaseMonitor(channel=phase_channels[1])
+    identity_monitor = IdentityMonitor(run_dir / "runtime-control" / "identity-channel.json")
     training_witness: GazeboOutcomeWitness | None = None
     localization_truth: LocalizationTruthCapture | None = None
     recovery_witness: RecoveryObstacleWitness | None = None
@@ -4436,6 +4465,7 @@ def run_px4_gazebo_track(
                     "elapsed_s": elapsed,
                     "simulation_time_ns": scene_time_ns,
                     **map_telemetry,
+                    **({"rgb_mount": rgb_mount} if rgb_mount and map_telemetry else {}),
                     "pose_received_monotonic_s": received_at,
                     "east_m": east,
                     "north_m": north,
@@ -4444,7 +4474,7 @@ def run_px4_gazebo_track(
                     # well as the current vehicle pose.  These are the exact
                     # ENU points used by the active Gazebo/PX4 execution, so the
                     # overlay cannot drift from the route under test.
-                    "route_points_m": [list(point) for point in route_points],
+                    "route_points_m": display_route,
                     "updated_at_unix_ms": now_unix_ms,
                 },
                 ensure_ascii=False,
@@ -4495,15 +4525,13 @@ def run_px4_gazebo_track(
                 identity_phase_read = identity_phase_monitor.read(run_dir / "runtime-phase.json")
                 runtime_phase = identity_phase_read["phase"]
                 identity_required = _tracking_identity_required(runtime_phase)
-                identity_telemetry_path = run_dir / "runtime-state" / "px4-identity-telemetry.json"
-                tracking_path = (
-                    identity_telemetry_path
-                    if identity_telemetry_path.is_file()
-                    else run_dir / "runtime-state" / "closed-loop-tracking.json"
-                )
+                # Durable telemetry is intentionally coalesced at 2 Hz and can
+                # lag on the Windows-mounted disk. Identity safety consumes
+                # the same live estimator sample as perception, independently.
+                tracking = identity_monitor.read()
+                now_unix_ms = identity_monitor.read_at_unix_ms
                 identity_payload: dict[str, Any] | None = None
-                if tracking_path.is_file():
-                    tracking = read_runtime_object(tracking_path)
+                if tracking is not None:
                     px4_center = Vector3.model_validate(
                         tracking["observed_world_collision_center_m"], strict=True
                     )
@@ -4517,7 +4545,9 @@ def run_px4_gazebo_track(
                     )
                     if type(tracking.get("updated_at_unix_ms")) is not int:
                         raise ValueError("identity sample timestamp must be an integer")
-                    tracking_age_seconds = (now_unix_ms - tracking["updated_at_unix_ms"]) / 1000.0
+                    tracking_age_seconds = (
+                        now_unix_ms - tracking["position_received_at_unix_ms"]
+                    ) / 1000.0
                     identity_alignment = align_gazebo_px4_identity(
                         gazebo_position_world_enu_m=current,
                         px4_position_world_enu_m=px4_center,
@@ -4568,7 +4598,7 @@ def run_px4_gazebo_track(
                     )
                     identity_fresh = 0.0 <= tracking_age_seconds <= 0.5
                     correction_source = "unavailable"
-                    tracking_sample_unix_ms = int(tracking["updated_at_unix_ms"])
+                    tracking_sample_unix_ms = tracking["position_received_at_unix_ms"]
                     is_new_identity_sample = (
                         tracking_sample_unix_ms != last_identity_tracking_sample_unix_ms
                     )
@@ -4928,6 +4958,10 @@ def run_px4_gazebo_track(
     #   message：原生观察相机消息。
     # 输出：
     #   无。
+    # Separate from the onboard stream. Only enable the extra render load
+    # for a live observer that consumes the Gazebo camera directly.
+    follow_camera = os.environ.get("DRONEDREAM_CHASE_CAMERA") == "1"
+
     def on_live_frame(message: Any) -> None:
         nonlocal last_frame_at
         now = time.monotonic()
@@ -4966,6 +5000,7 @@ def run_px4_gazebo_track(
     try:
         independent_phase_monitor.open()
         identity_phase_monitor.open()
+        identity_monitor.open()
         _verify_runtime_inputs(input_hashes)
         if simulation_training_channel is not None:
             source_stall_probe = NativeSourceStallProbe()
@@ -5009,7 +5044,7 @@ def run_px4_gazebo_track(
             (run_dir / "depth-safety-worker.log").open("w", encoding="utf-8") as depth_worker_log,
             (run_dir / "render-replica.log").open("w", encoding="utf-8") as render_replica_log,
         ):
-            from .graphics_selection import select_render_process_environment
+            from dronedream_agent_core.graphics.selection import select_render_process_environment
 
             selected_graphics_env, graphics_selection = select_render_process_environment(env)
             gazebo_env, graphics_lifetime = prepare_render_process_environment(
@@ -5068,12 +5103,12 @@ def run_px4_gazebo_track(
                 # shutdown. Explicit depth preparation keeps its sensor-only rig
                 # in this same process until Gazebo exits, avoiding destroy/recreate.
                 warmup_camera = (
-                    Path(simulation_camera_profile["model_resource_root"]) / "OakD-Lite/model.sdf"
+                    Path(camera_setup["model_resource_root"]) / "OakD-Lite/model.sdf"
                 )
                 warmup_command = [
                     sys.executable,
                     "-m",
-                    "dronedream_agent_core.render_warmup",
+                    "dronedream_agent_core.graphics.warmup",
                     "--gz",
                     gz_binary,
                     "--world",
@@ -5083,7 +5118,7 @@ def run_px4_gazebo_track(
                     "--camera",
                     str(warmup_camera),
                     "--source-sha256",
-                    simulation_camera_profile["receipt"]["profiled_model_sha256"],
+                    camera_setup["receipt"]["profiled_model_sha256"],
                     "--position",
                     str(float(model_root[0])),
                     str(float(model_root[1])),
@@ -5111,7 +5146,7 @@ def run_px4_gazebo_track(
                 )
                 if warmup_result.returncode != 0 or not warmup_receipt_ready(
                     warmup_receipt,
-                    source_sha256=simulation_camera_profile["receipt"]["profiled_model_sha256"],
+                    source_sha256=camera_setup["receipt"]["profiled_model_sha256"],
                     include_depth=preflight_depth_warmup,
                 ):
                     raise SimulationRuntimeError("PREFLIGHT_RENDER_WARMUP_NOT_CONFIRMED")
@@ -5208,9 +5243,17 @@ def run_px4_gazebo_track(
                 env["PX4_GAZEBO_PAYLOAD_PREFLIGHT_PATH"] = str(payload_preflight_path)
                 env["PX4_GAZEBO_PAYLOAD_PREFLIGHT_SHA256"] = _sha256(payload_preflight_path)
             camera_ready = False
-            if live_camera_enabled:
+            # A client rendering the registered mesh from telemetry does not
+            # consume the simulator overview. Keep the onboard stream independent.
+            # Qualification has no overview consumer. Preserve explicit requests
+            # for that camera and keep onboard RGB and depth subscriptions active.
+            telemetry_observer = os.environ.get(
+                "DRONEDREAM_TELEMETRY_OBSERVER", "1" if simulation_ground_truth_control else "0"
+            ) == "1"
+            if live_camera_enabled and not telemetry_observer:
                 camera_sdf, camera_pose = _live_camera_sdf(
                     route_points,
+                    follow=follow_camera,
                     control_priority=(
                         local_navigation_control_authority_required or independent_route_control
                     ),
@@ -5238,7 +5281,11 @@ def run_px4_gazebo_track(
                     run_dir / "live-camera-spawn.json",
                     {
                         "accepted": False,
-                        "status": "disabled-for-onboard-perception-qualification",
+                        "status": (
+                            "external-telemetry-observer-requested"
+                            if telemetry_observer and live_camera_enabled
+                            else "disabled-for-onboard-perception-qualification"
+                        ),
                     },
                 )
             pose_worker = threading.Thread(
@@ -5260,7 +5307,7 @@ def run_px4_gazebo_track(
                         [
                             sys.executable,
                             "-m",
-                            "dronedream_agent_core.render_replica",
+                            "dronedream_agent_core.graphics.replica",
                             "--deployment",
                             str(run_dir / "render-replica/deployment.json"),
                             "--receipt",
@@ -5283,15 +5330,20 @@ def run_px4_gazebo_track(
                         raise SimulationRuntimeError("ISOLATED_RENDERER_PREFLIGHT_NOT_READY")
                 worker_environment = dict(env)
                 source_root = str(Path(__file__).resolve().parents[1])
-                worker_environment["PYTHONPATH"] = os.pathsep.join(
-                    value
-                    for value in (
-                        source_root,
+                # Use the exact native extension already selected by the parent. A stale
+                # in-tree build can support scans but lack mesh traversal, making every
+                # camera frame fall back to Python. Keep Gazebo's system bindings last.
+                from dronedream_agent_core.sensors.native_scan import backend
+
+                kernel_dir = str(Path(backend.__file__).resolve().parent) if backend else ""
+                worker_environment["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(
+                    value for value in (
+                        kernel_dir, source_root,
+                        *(entry for entry in worker_environment.get("PYTHONPATH", "").split(
+                            os.pathsep) if entry != system_packages),
                         system_packages,
-                        worker_environment.get("PYTHONPATH", ""),
-                    )
-                    if value
-                )
+                    ) if value
+                ))
                 depth_worker_command = [
                     sys.executable,
                     str(depth_worker_script),
@@ -5506,7 +5558,7 @@ def run_px4_gazebo_track(
                 # 测量权限也适用于无模型权限的显式教师，不能只在模型分支传递。
                 if development_payload_collection:
                     depth_worker_command.append("--development-payload-collection")
-                if simulation_camera_profile is not None:
+                if camera_setup is not None:
                     depth_worker_command.extend(
                         [
                             "--camera-profile-receipt",
@@ -5832,6 +5884,8 @@ def run_px4_gazebo_track(
                         "20",
                         *heading_executor_arguments,
                         *contract_executor_arguments,
+                        "--identity-channel",
+                        str(identity_monitor.path),
                         *(
                             argument
                             for path in phase_channels
@@ -5922,6 +5976,17 @@ def run_px4_gazebo_track(
             last_progress_check_at = 0.0
             consumed_samples = 0
             while executor.poll() is None:
+                # The flight process is the only source of native state. A dead
+                # SITL process cannot acknowledge the landing watchdog. Preserve
+                # the original safety event and unwind only owned processes.
+                px4_exit = px4.poll()
+                if px4_exit is not None and px4_exit != 0:
+                    abort_reason = "SITL_PX4_PROCESS_EXITED"
+                    _write_json(run_dir / "px4-exit.json", {
+                        "returncode": px4_exit, "observed_at_unix_ms": time.time_ns() // 1_000_000,
+                        "reason": abort_reason, "landing_confirmed": False,
+                    })
+                    raise SimulationRuntimeError(f"{abort_reason}:{px4_exit}")
                 loop_now = time.monotonic()
                 if loop_now - last_progress_check_at >= 0.5:
                     fresh_progress_state = _fresh_tracking_progress_state(
@@ -6442,6 +6507,7 @@ def run_px4_gazebo_track(
         _cleanup_runtime_resource(cleanup_errors, independent_phase_monitor.close)
         _cleanup_runtime_resource(cleanup_errors, diagnostic_phase_monitor.close)
         _cleanup_runtime_resource(cleanup_errors, identity_phase_monitor.close)
+        _cleanup_runtime_resource(cleanup_errors, identity_monitor.close)
         _finish_runtime_cleanup(cleanup_errors, primary_error)
 
     _write_json(
@@ -6614,7 +6680,7 @@ def run_px4_gazebo_track(
         and all(type(v) is int and v >= 0 for v in application_counts.values())
         else -1
     )
-    from .runtime_evidence import control_evidence_inventory
+    from dronedream_agent_core.runtime.evidence import control_evidence_inventory
 
     control_writer_inventory = control_evidence_inventory(run_dir)
     continuous_model_authority = continuous_control_evidence_required(
@@ -6644,7 +6710,7 @@ def run_px4_gazebo_track(
         and isinstance(perception_control_completion.get("health"), dict)
     ):
         depth_perception_health = dict(perception_control_completion["health"])
-    from .runtime_evidence import navigation_evidence_inventory
+    from dronedream_agent_core.runtime.evidence import navigation_evidence_inventory
 
     runtime_evidence_artifact_counts = navigation_evidence_inventory(run_dir)
     runtime_evidence_record_count = sum(runtime_evidence_artifact_counts.values())
@@ -6717,7 +6783,7 @@ def run_px4_gazebo_track(
             subscription_summary
         ),
         "executor_completed": executor_return_code == 0,
-        "offboard_timing_complete": timing.get("status") == "complete",
+        "offboard_timing_complete": flight_complete(timing),
         "runtime_pose_samples_present": len(samples) >= 10,
         "ros_observations_present": ros_rows >= 1,
         "goal_observed": goal_observed_runtime,

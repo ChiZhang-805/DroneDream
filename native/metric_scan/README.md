@@ -1,6 +1,6 @@
 # Exact CPU metric-scan kernel
 
-This optional C++17 CPython extension accelerates **scan preparation only**. It
+This optional C++17 CPython extension accelerates scan preparation and optical mesh queries. It
 does not decide where to fly, modify the live map, renew source timestamps, or
 weaken the flight-controller safety checks. No GPU, network or runtime compiler
 is required. The Python implementation is retained as the supported reference
@@ -26,6 +26,15 @@ release covers the entire reduction instead of repeated NumPy thread handoffs.
 No frame, pose, source timestamp or collision rule changes. Old scan-only wheels
 use the portable NumPy depth reference; a declared incompatible depth entry point
 fails visibly. Native errors are not swallowed by a fallback.
+
+The optional `trace_mesh` entry point traverses the optical map's immutable
+bounding boxes in batches of at most 128 rays. A first pass keeps the closest
+physical and visible intersections separately. A second checks creases within
+the original margin. Original face indices break ties. Both passes charge work
+to the same query budget. Pin the build to the corresponding packed array layout
+in `maps/surface_geometry.py`. The reference implementation is used when this
+entry point is absent. Verify with `tests/maps/test_surface_prefix.py` on the
+target runtime, including the direct native/reference comparison.
 
 Windows builds explicitly use UTF-8 source decoding, independent of the host
 code page. Verify both `CONTRACT` and `DEPTH_CONTRACT` and the loaded binary hash;
@@ -60,14 +69,14 @@ does not change the user's EXE, WSL service or product model package.
 
 ## Verification
 
-- `tests/test_metric_scan.py`: randomized exact-value/order comparison,
+- `tests/sensors/test_metric_scan.py`: randomized exact-value/order comparison,
   float-neighbor voxel boundaries, long rays, malformed inputs, bounded work and
   concurrent call isolation. This suite skips explicitly when no extension exists.
-- `tests/test_scan_loader.py`: absent versus incompatible installation and
+- `tests/sensors/test_scan_loader.py`: absent versus incompatible installation and
   nested-dependency failures, also runnable without a native compiler.
 - Existing scan, voxel, free-commit, perception and navigation tests verify
   transaction isolation and original source-time rejection.
-- `scripts/benchmark_fusion.py`: full synthetic fusion comparison at
+- `scripts/sensors/benchmark_fusion.py`: full synthetic fusion comparison at
   3, 10 and 25 meters, including repeated navigation snapshots and exact per-frame
   evidence digests. This is not a flight performance guarantee or training data.
 - Native PX4/Gazebo diagnostics must retain rejected/failed runs and ground

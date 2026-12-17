@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
-from dronedream_agent_core.plugin_files import check_plain_plugin_path
+from dronedream_agent_core.plugins.files import check_plain_plugin_path
 
 MAX_ATTACHMENT_BYTES = 512 * 1024 * 1024
 

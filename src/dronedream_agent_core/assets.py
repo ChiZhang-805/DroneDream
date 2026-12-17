@@ -11,13 +11,14 @@ import hashlib
 import math
 import re
 import unicodedata
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from dronedream_agent_core.plugins.files import read_plugin_file
 from dronedream_plugin_sdk.protocol import decode_json, encode_json
 
 from .contracts import CatalogEntity, MapAsset, MapCatalog, PlanarCatalogLandmark, Vector3
-from .plugin_files import read_plugin_file
 
 SUPPORTED_MAP_SEMANTIC_SCHEMAS = {"dronedream.map-semantic.v1"}
 MAX_SEMANTIC_BYTES = 16 * 1024 * 1024
@@ -31,6 +32,30 @@ _CATALOG_ENTITY_ID = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 class AssetQualificationError(ValueError):
     """The supplied asset cannot support the requested planning stage."""
+
+
+def navigation_evidence(graph: dict[str, Any]) -> str:
+    """Read the edges' shared source evidence; the graph's own hash is different."""
+    parsed = MapAsset.model_validate(graph)
+    identities = {edge.evidence_sha256 for edge in parsed.edges}
+    if len(identities) != 1 or None in identities:
+        raise AssetQualificationError("MAP_NAVIGATION_EVIDENCE_INCOMPLETE_OR_MIXED")
+    return identities.pop()
+
+
+def bind_navigation_evidence(graph: dict[str, Any], source_sha256: str) -> dict[str, Any]:
+    """Bind newly authored geometry, preserving every existing flight/survey identity."""
+    parsed = MapAsset.model_validate(graph)
+    result = deepcopy(graph)
+    if all(edge.evidence_sha256 is None for edge in parsed.edges):
+        if any(edge.qualification == "flight-verified" for edge in parsed.edges):
+            raise AssetQualificationError("MAP_NAVIGATION_FLIGHT_EVIDENCE_REQUIRED")
+        if re.fullmatch(r"[0-9a-f]{64}", source_sha256) is None:
+            raise AssetQualificationError("MAP_NAVIGATION_SOURCE_DIGEST_INVALID")
+        for edge in result["edges"]:
+            edge["evidence_sha256"] = source_sha256
+    navigation_evidence(result)
+    return result
 
 
 def _catalog_entity_id(source_name: str) -> str:

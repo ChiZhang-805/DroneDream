@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from dronedream_agent_core.payload_binding import resolve_runtime_payload
+from dronedream_agent_core.payload.binding import resolve_runtime_payload
 from dronedream_agent_core.plugin_api import PluginDefinition
-from dronedream_agent_core.runtime_language import affirmative_phrase_present, phrase_mentioned
+from dronedream_agent_core.runtime.language import affirmative_phrase_present, phrase_mentioned
 from dronedream_plugin_sdk.protocol import copy_json
 
 from ._helpers import bounded_number, hook_plugin

@@ -8,8 +8,8 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "test": "vitest run",
-    "test:visual:startup": "node scripts/verify-startup-ui.mjs",
-    "test:visual:bilingual": "node scripts/verify-bilingual-ui.mjs",
+    "test:visual:startup": "node scripts/checks.mjs startup",
+    "test:visual:bilingual": "node scripts/checks.mjs bilingual",
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {

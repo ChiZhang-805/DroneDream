@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from dronedream_agent_core.context_projection import compact_mission_request_event
 from dronedream_agent_core.contracts import ConversationWindow, MapAsset, MapCatalog, MissionRequest
 from dronedream_agent_core.hashing import sha256_json
+from dronedream_agent_core.planning.context_projection import compact_mission_request_event
 from dronedream_agent_core.plugin_api import PluginDefinition
 from dronedream_plugin_sdk.protocol import copy_json
 

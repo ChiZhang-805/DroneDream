@@ -21,18 +21,23 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from dronedream_agent_core.control.expert_routing import NavigationExpertRole
+from dronedream_agent_core.control.timing import (
+    TRAINING_DISPATCH_RESERVE_MS as LOCAL_DISPATCH_RESERVE_MS,
+)
+from dronedream_agent_core.learning.policy import LocalPolicyObservation
+from dronedream_agent_core.plugins.files import (
+    check_plain_plugin_path,
+    hash_plugin_file,
+    read_plugin_file,
+)
+from dronedream_agent_core.runtime.phase import ENDING_PHASES, phase_context
+from dronedream_agent_core.runtime.phase_observer import RuntimePhaseObserver
+from dronedream_agent_core.sensors.camera_profile import validate_camera_profile_choice
 from dronedream_plugin_sdk.protocol import decode_json
 
-from ..camera_profile import validate_camera_profile_choice
 from ..contracts import StrictModel, Vector3, VehicleAsset
-from ..control_timing import TRAINING_DISPATCH_RESERVE_MS as LOCAL_DISPATCH_RESERVE_MS
-from ..expert_routing import NavigationExpertRole
 from ..hashing import sha256_json
-from ..phase_observer import RuntimePhaseObserver
-from ..plugin_files import check_plain_plugin_path, hash_plugin_file, read_plugin_file
-from ..policy_training import LocalPolicyObservation
-from ..runtime_phase import ENDING_PHASES, phase_context
-from .capture_archive import MAXIMUM_ARCHIVE_BYTES, PackedNativeTransition, pack_native_transition
 from .evidence_files import MAX_TRAINING_ROW_BYTES, read_evidence_object
 from .evidence_publication import write_evidence_object as _write_new
 from .evidence_snapshot import detach_evidence
@@ -44,11 +49,12 @@ from .flight_environment import (
     PilotAction,
 )
 from .mission_groups import mission_group_evidence
-from .native_transition import CapturedNativeTransition, evaluate_native_transition
+from .native.archive import MAXIMUM_ARCHIVE_BYTES, PackedNativeTransition, pack_native_transition
+from .native.transition import CapturedNativeTransition, evaluate_native_transition
 from .observations import PreparedTrainingInput, TrainingObservationError
 from .outcome_channel import descriptor_path as outcome_descriptor_path
 from .outcome_verifier import OutcomeEnvelope, SimulationOutcomeVerifier
-from .policy_exchange import TrainingPolicyExchange, TrainingProposal
+from .policy.exchange import TrainingPolicyExchange, TrainingProposal
 from .runtime_evidence import (
     ControlReceiptMonitor,
     IndependentPoseMonitor,
@@ -57,10 +63,10 @@ from .runtime_evidence import (
 )
 
 # 流式序列化器在起飞前加载，避免首条动作在短租约内承担模块初始化成本。
-from .stream_capture import StreamActionCapture, pack_stream_capture
+from .stream.capture import StreamActionCapture, pack_stream_capture
 from .transition_writer import TransitionWriter
-from .visual_lineage import VisualInputContract
-from .visual_observation import FrozenVisualEncoder
+from .vision.lineage import VisualInputContract
+from .vision.observation import FrozenVisualEncoder
 
 ASSET_FIELDS = ("route", "semantic", "world_sdf", "vehicle_sdf", "vehicle", "controller_params")
 # Includes visual encoding, verified transition return, recurrent inference,
@@ -90,7 +96,7 @@ EXPIRED_POLICY_REQUESTS = frozenset(
 def require_visual_control_source(config) -> None:
     runtime = getattr(config, "native_camera_clock_runtime", None)
     if runtime is not None:
-        from ..camera_clock import validate_native_camera_clock
+        from dronedream_agent_core.sensors.camera_clock import validate_native_camera_clock
 
         # 地图融合也消费原生源钟；不能等到子进程创建后才发现源/二进制版本不一致。
         validate_native_camera_clock(
@@ -294,7 +300,9 @@ class Px4GazeboTrainingEnvironment:
                 setattr(config, name, path)
         if config.mission_id in config.held_out_missions:
             raise ValueError("TRAINING_HELD_OUT_MISSION_FORBIDDEN")
-        current_runner = Path(__file__).resolve().parents[3] / "scripts" / "qualify_depth.py"
+        current_runner = (
+            Path(__file__).resolve().parents[3] / "scripts" / "sensors/qualify_depth.py"
+        )
         if config.runner.resolve() != current_runner or not current_runner.is_file():
             raise ValueError("PX4_TRAINING_REQUIRES_NATIVE_MISSION_RUNNER")
         contents = _validated_asset_bytes(config, error_prefix="PX4_TRAINING_ASSET_CHANGED:")
@@ -1127,7 +1135,7 @@ class Px4GazeboTrainingEnvironment:
     def finalize_stream_captures(self):
         if not self._quiesced or self._process is not None:
             raise ValueError("PX4_DEFERRED_OUTCOME_REQUIRES_CONFIRMED_QUIESCENCE")
-        from .stream_capture import finalize_stream_captures
+        from .stream.capture import finalize_stream_captures
 
         visits = finalize_stream_captures(
             self.episode_path, self._stream_captures, write_new=_write_new
@@ -1253,7 +1261,7 @@ class Px4GazeboTrainingEnvironment:
     def finalize_captures(self, captures: list[PackedNativeTransition]):
         if not self._quiesced or self._process is not None:
             raise ValueError("PX4_DEFERRED_OUTCOME_REQUIRES_CONFIRMED_QUIESCENCE")
-        from .student_collection import StudentVisit
+        from .stream.student import StudentVisit
 
         if type(captures) not in (list, tuple) or not 1 <= len(captures) <= 256:
             raise ValueError("PX4_DEFERRED_CAPTURE_COUNT_INVALID")
