@@ -6,7 +6,7 @@ fn main() {
     println!("cargo:rustc-env=DRONEDREAM_EDITION_PROFILE=autonomy-full");
     let runtime_manifest_url = std::env::var("DRONEDREAM_RUNTIME_RELEASE_MANIFEST_URL")
         .unwrap_or_else(|_| {
-            "https://github.com/ChiZhang-805/DroneDream/releases/download/runtime-v0.1.4-beta.1/runtime-release.json".to_string()
+            "https://github.com/ChiZhang-805/DroneDream/releases/download/runtime-v0.1.5-beta.1/runtime-release.json".to_string()
         });
     assert!(
         runtime_manifest_url.starts_with("https://")

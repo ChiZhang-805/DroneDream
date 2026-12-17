@@ -3,7 +3,7 @@
   "source_repository": "https://github.com/ChiZhang-805/DroneDream.git",
   "source": "workspace",
   "runtime_product_id": "DroneDreamRuntime",
-  "release_manifest_url": "https://github.com/ChiZhang-805/DroneDream/releases/download/runtime-v0.1.4-beta.1/runtime-release.json",
+  "release_manifest_url": "https://github.com/ChiZhang-805/DroneDream/releases/download/runtime-v0.1.5-beta.1/runtime-release.json",
   "trusted_key_id": "ed25519:7839a33eb8451e26c0e03ec65857e0caef7af8df70e9ddde3430a681b3f0d8c1",
   "source_files": [
     {
@@ -63,7 +63,7 @@
     },
     {
       "path": "apps/web/.env.production",
-      "sha256": "c2c26b4f43dd9f32a7cf3774632c00792545716a7c4ca91ab8e4ee68caebd697",
+      "sha256": "5c2dca2075d45f51924994803c05a8913d073e6aff790b4c30778978cbbac632",
       "bytes": 282
     },
     {
