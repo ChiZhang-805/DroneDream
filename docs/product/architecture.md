@@ -26,7 +26,7 @@ DroneDream 把用户的模糊自然语言任务转化为可确认、可执行、
 
 | 区域 | 职责 |
 | --- | --- |
-| `Agent-Core` | 自然语言任务、地图语义、规划、安全仲裁、仿真执行适配和证据链。此目录本身就是正式核心仓库，开始工作前检查 Git 状态。 |
+| `DroneDream/core` | 自然语言任务、地图语义、规划、安全仲裁、仿真执行适配和证据链。与桌面端共用同一份 Git 提交，直接引用主仓库中的 Runtime 安装器。 |
 | `DroneDream` | 五个桌面版本共用的前端、桌面宿主、后端服务及项目记忆。 |
 | `Build` | 构建输出、发布暂存、正式插件和模型包；不是源码事实源。 |
 | `TestRuns` | 跨工作树验收证据和复验收据。每次真实运行使用新目录，禁止覆盖失败证据。 |
@@ -50,12 +50,12 @@ DroneDream 把用户的模糊自然语言任务转化为可确认、可执行、
 | 职责 | 先读的入口 | 输入与输出 |
 | --- | --- | --- |
 | 工作台与任务提交 | `DroneDream/apps/web/src/pages/AutonomyPlatform.tsx`；同仓库 `apps/web/src/features/autonomy/corePlanning.ts` | 用户表达、会话、所选地图和机型，转为准备任务或确认执行请求。 |
-| 桌面与本机服务连接 | `DroneDream/apps/web/src/features/autonomy/agentCore.ts` → `DroneDream/apps/desktop/src/src/agent_core.rs` → `Agent-Core/src/dronedream_agent_app/server.py` | WebView 经 Tauri 的 `agent_core_request` 调用本机 Core API；桌面宿主还负责本机 Core 的生命周期。 |
-| 理解与规划 | `Agent-Core/src/dronedream_agent_app/mission_service.py` → `Agent-Core/src/dronedream_agent_core/orchestrator.py` | `/prepare` 进入 `MissionService.prepare` 和 `MissionOrchestrator.prepare`，生成澄清或待确认计划。地图上下文从同目录的 `map_reasoning.py` 读起，米制路径规划从 `map_planner.py` 读起。 |
-| 飞行执行与反馈 | `Agent-Core/src/dronedream_agent_app/runtime_manager.py`；`Agent-Core/src/dronedream_agent_core/cli.py`、`execution.py`、`gazebo_adapter.py` | `/execute` 经 Runtime 管理器启动 WSL 内的运行命令；默认 `execute-prepared-mission` 进入执行与 Gazebo/PX4 适配。具体命令由 Runtime 元数据选择，独立航迹控制与地图融合通过相应参数进入执行分支，阅读时须核对实际配置。 |
-| 机型、地图与配对 | `Agent-Core/src/dronedream_agent_app/vehicle_catalog.py`、`map_catalog.py`、`asset_pairs.py`；`Agent-Core/app/desktop/src-tauri/resources/default-assets/index.json` | 目录定义可供选择的资产，包定义内容，配对收据定义哪些精确地图/机型组合获准运行；三者不能互相替代。 |
+| 桌面与本机服务连接 | `DroneDream/apps/web/src/features/autonomy/agentCore.ts` → `DroneDream/apps/desktop/src/src/agent_core.rs` → `DroneDream/core/src/dronedream_agent_app/server.py` | WebView 经 Tauri 的 `agent_core_request` 调用本机 Core API；桌面宿主还负责本机 Core 的生命周期。 |
+| 理解与规划 | `DroneDream/core/src/dronedream_agent_app/mission_service.py` → `DroneDream/core/src/dronedream_agent_core/orchestrator.py` | `/prepare` 进入 `MissionService.prepare` 和 `MissionOrchestrator.prepare`，生成澄清或待确认计划。地图上下文从同目录的 `maps/reasoning.py` 读起，米制路径规划从 `maps/planner.py` 读起。 |
+| 飞行执行与反馈 | `DroneDream/core/src/dronedream_agent_app/runtime_manager.py`；`DroneDream/core/src/dronedream_agent_core/cli.py`、`execution.py`、`gazebo_adapter.py` | `/execute` 经 Runtime 管理器启动 WSL 内的运行命令；默认 `execute-prepared-mission` 进入执行与 Gazebo/PX4 适配。具体命令由 Runtime 元数据选择，独立航迹控制与地图融合通过相应参数进入执行分支，阅读时须核对实际配置。 |
+| 机型、地图与配对 | `DroneDream/core/src/dronedream_agent_app/assets/vehicles.py`、`assets/maps.py`、`assets/pairs.py`；`DroneDream/core/app/desktop/src-tauri/resources/default-assets/index.json` | 目录定义可供选择的资产，包定义内容，配对收据定义哪些精确地图/机型组合获准运行；三者不能互相替代。 |
 
-执行层继续调用 `Agent-Core/scripts/checkpoints.py`、`Agent-Core/runtime/offboard.py` 和 `Agent-Core/scripts/perception.py`；相机安装位置、光学方向与机体朝向从 `Agent-Core/src/dronedream_agent_core/sensor_frames.py` 追踪。地图、当前位置、朝向和连续图像需要在同一次运行中对应，不能仅凭地图邻近就声称视觉识别成功。
+执行层继续调用 `DroneDream/core/scripts/checkpoints.py`、`DroneDream/core/runtime/offboard.py` 和 `DroneDream/core/scripts/perception.py`；相机安装位置、光学方向与机体朝向从 `DroneDream/core/src/dronedream_agent_core/sensors/frames.py` 追踪。地图、当前位置、朝向和连续图像需要在同一次运行中对应，不能仅凭地图邻近就声称视觉识别成功。
 
 参数调优是另一条产品主线：前端入口在 `DroneDream/apps/web/src/features/experiment/`，参数目录在 `DroneDream/server/api/app/parameters/`，后台工作代码在 `DroneDream/server/worker/drone_dream_worker/`。账户和云端服务、插件、任务记录以及更新安装属于共用支撑能力。五版仍共用源码；对外名称是 Universal、SIM、LAB、FIELD、AGENT，内部旧标识 `autonomy` 不应作为第五款的新名称。
 
@@ -138,7 +138,7 @@ Runtime 0.1.3 已由修复后的产品管理器实际升级到 `Q:\DroneDream\Ru
 ## 无人机和地图文件的边界
 
 - **无人机原始定义**：当前六机型的上游 SDF 在 `Caches/aircraft/px4-models/models/<机型>/model.sdf`，包含机体、关节、传感器及依赖引用。`Caches/aircraft/resolved/` 是解析产物；它们与目录声明、发布包和 Runtime 实际加载的版本分别核对。
-- **标准机型包**：以 `Agent-Core/app/desktop/src-tauri/resources/default-assets/my-drone.ddpkg` 为例，关键入口是包内的 `manifest.json`、`normalized/vehicle/vehicle.json`、`controller_params.json` 和 `gazebo/model.sdf`，另有资格证据。机型不是每种任务复制一套执行源码；共用执行器读取具体机型参数和传感器定义。
+- **标准机型包**：以 `DroneDream/core/app/desktop/src-tauri/resources/default-assets/my-drone.ddpkg` 为例，关键入口是包内的 `manifest.json`、`normalized/vehicle/vehicle.json`、`controller_params.json` 和 `gazebo/model.sdf`，另有资格证据。机型不是每种任务复制一套执行源码；共用执行器读取具体机型参数和传感器定义。
 - **实机定义与接入**：套件清单在 `DroneDream/release/desktop/config/vehicle-packs/`，协议适配声明在 `config/editions/field/adapters/`。当前所查 `x500.json` 明确为 `contract-only`，且记录缺少 HITL/实飞收据。`DroneDream/apps/desktop/src/src/field_device.rs` 只枚举串口注册信息；`field_adapters.rs` 另有 `probe_field_mavlink_telemetry`，会按用户选择的端口和波特率打开串口、限时只读一个 MAVLink 帧并生成探测回执。参数快照、回滚计划、硬件调优计划和 Field Harness 分别在 `field_recovery.rs`、`field_tuning.rs`、`field_harness.rs`，这些入口明确保持 `can_execute: false`、零参数写入预算或仅消费外部记录证据。当前所读代码没有把它们接成解锁、写参数、起飞或任务控制链，不能把协议包、只读遥测探测或离线 Harness 等同于实机任务已经可执行。
 - **地图原料与试验**：原片和数据来源在 `Caches/maps/`；高斯训练、检查点和外观试验在 `Build/PhotoScenes/`。它们不是运行资格的事实来源。
 - **地图成品入口**：开发地图在 `Build/CityMaps/<地图>/`，通常通过 `scene/world.sdf` 打开；`world.sdf` 绑定模型和碰撞，OBJ/DAE/GLB 与材质、纹理构成外观，`gaussians/` 保存可用的高斯外观，`semantic.json` 保存地点语义，`navigation-graph.json` 和 `traversability.json` 保存导航及通行数据。并非每张图都有全部文件；慕尼黑修订场景和海宁高斯试验的具体入口见后文与 `map-import.md`，不能假定移动文件就能统一它们。
@@ -176,7 +176,7 @@ flowchart LR
 | Core 准备请求 | 同一会话、一次性模型授权、精确地图/机型版本、`start_entity=__auto__` | `corePlanning.ts` → `agentCore.ts::prepareAgentCoreMission` → Tauri `agent_core_request` → `/v1/threads/{id}/prepare` | 桌面只注入本机服务 bearer；不授予飞行 |
 | 资产绑定 | 地图包、机型包、配对资格和各自摘要 | `MissionService.prepare` 经 `asset_resolver.py` 解析唯一 `world.sdf`、`semantic.json`、导航图、机型 SDF、`vehicle.json`、控制参数和可选载荷；不匹配即失败 | 确定性、失败关闭 |
 | 任务理解 | 用户原话、地点目录、文本化地图上下文、可用领域动作 | `MissionOrchestrator.prepare` 调用模型解析目标/返航意图、分解任务；缺关键地点或约束时返回澄清，而不是自选另一个目标 | 模型提出语义，确定性代码落地实体 |
-| 地图推理与工具选择 | 地点、拓扑、语义、导航就绪状态；模型可选的规划工具 | `map_reasoning.py` 提供有界文本上下文，明确 `visual_input_required: false`；模型选择一至数个规划工具和目标顺序，`map_planner.py` 等实际计算米制路线 | 模型选择策略；算法生成几何 |
+| 地图推理与工具选择 | 地点、拓扑、语义、导航就绪状态；模型可选的规划工具 | `map_reasoning.py` 提供有界文本上下文，明确 `visual_input_required: false`；模型选择一至数个规划工具和目标顺序，`maps/planner.py` 等实际计算米制路线 | 模型选择策略；算法生成几何 |
 | 计划冻结 | 起点、目标点、返航点、路线候选、车辆尺寸与速度 | 编排器做静态净空、可达性、起终点、地图/机型哈希、轨迹导出和计划批评门控，写出 PreparedMission、PX4 轨迹、检查点和动作合同 | 模型不能授予执行权；确定性门控最终有效 |
 | 用户确认 | 前端保存的计划 revision 与 Core 当前 `awaiting_confirmation` 状态 | `executeBoundAgentCoreMission` 重读 Core 状态，要求 revision 一致后才 POST `/execute`；UI 收到 accepted 只表示已受理，随后继续轮询 | 明确确认边界 |
 | Runtime 启动 | 已确认计划、执行授权、同一资产和插件快照 | `RuntimeManager.execute` 再验哈希、资格、语义和图摘要，默认在 WSL 运行 `dronedream-agent execute-prepared-mission`；`independent-route-control` 和 `simulation-map-fusion` 是同一命令的参数分支 | 本机 Runtime 才进入执行域 |
@@ -199,7 +199,7 @@ flowchart LR
 | 数据类别 | 权威内容与实际消费者 | 与其他层的绑定 |
 | --- | --- | --- |
 | `world.sdf` 与网格 | Gazebo 加载世界、视觉网格和碰撞网格；碰撞 STL/OBJ 影响物理接触，纹理和高斯外观不能替代它 | 资产包的唯一模拟入口和内容哈希绑定到准备计划与 Runtime |
-| `semantic.json` | 地点、运行绑定、`collision_primitives` 和嵌入的 `traversability`；`map_planner.py`、净空检查、出生点和 Runtime 安全层消费 | 规划与执行都核对同一语义摘要；开发包中单独的 `traversability.json` 是导出/检查元数据，当前运行解析器实际读取语义文件内的通行层 |
+| `semantic.json` | 地点、运行绑定、`collision_primitives` 和嵌入的 `traversability`；`maps/planner.py`、净空检查、出生点和 Runtime 安全层消费 | 规划与执行都核对同一语义摘要；开发包中单独的 `traversability.json` 是导出/检查元数据，当前运行解析器实际读取语义文件内的通行层 |
 | `navigation-graph.json` | 命名节点、边、速度与拓扑，供地点落地、候选路径和任务顺序使用 | 图的规范摘要写入计划，执行前再次核对；它不提供像素或物理碰撞 |
 | 高斯与普通外观 | `gaussians/scene.ply`、`appearance.json`、`survey.json`、`views.json` 只负责外观与相机配准；`record-gaussians.py` 用实时 Gazebo 模型/机体位姿和 SDF 相机外参渲染 `/dronedream/simulation/gaussian_rgb` | 仅在显式 `DRONEDREAM_GAZEBO_GAUSSIAN_PREVIEW=1` 等试验/预览路径消费；规划和碰撞仍使用语义与物理几何。照片训练模型若仍是 `opf-normalized`，必须通过 survey/mesh offset 变换进入世界米制坐标，不能直接当 ENU |
 | 机型 SDF 与 `vehicle.json` | SDF 定义机体、关节、传感器和插件；车辆元数据定义碰撞半径、高度、质量、速度、载荷和传感器声明 | `sensor_frames.py` 从实际 SDF include 求规范机体链接、深度/RGB 光学安装；Runtime 把碰撞中心偏移与语义出生点一起复核 |
@@ -237,9 +237,9 @@ FIELD 的参数工作目前是另一条受限支线：本机模块可以导入�
 
 以下是 2026-12-03 继续沿调用、分支、测试源码和打包脚本阅读后的设计判断。用户随后授权进入实施，已完成的源码修改在对应条目注明；未注明的设计仍是建议。总体失衡是：资产身份与执行证据的保护较细，目标观察的成功条件和模型决策的实际作用仍不够完整。应先补任务含义，再减少重复编排；文件数量不是取舍依据。
 
-1. **首先补观察目标与完成条件。** `Agent-Core/src/dronedream_agent_plugins/mission_actions.py` 给 `inspection.capture-rgb` 定义的采集证据是图像、位姿和时间，不能单独证明目标看清。`RuntimeCheckpointRequest` 仍没有 RGB 或目标识别输入。已增加 `MissionOutcome`，分开记录执行要求、目标确认和模型审阅状态；第三批将真实采集图片接入任务结束后的完成审阅，第五批又在原相机动作内接通受限转向、稳定后取新帧和模型重观。任务目标与地点来自已确认合同；完整实体身份、横向换位置、覆盖范围和语义判断准确性仍须分别实现或验证，不能以当前转向流程宣称已具备全面自主勘察。
+1. **首先补观察目标与完成条件。** `DroneDream/core/src/dronedream_agent_plugins/mission_actions.py` 给 `inspection.capture-rgb` 定义的采集证据是图像、位姿和时间，不能单独证明目标看清。`RuntimeCheckpointRequest` 仍没有 RGB 或目标识别输入。已增加 `MissionOutcome`，分开记录执行要求、目标确认和模型审阅状态；第三批将真实采集图片接入任务结束后的完成审阅，第五批又在原相机动作内接通受限转向、稳定后取新帧和模型重观。任务目标与地点来自已确认合同；完整实体身份、横向换位置、覆盖范围和语义判断准确性仍须分别实现或验证，不能以当前转向流程宣称已具备全面自主勘察。
 
-2. **明确模型的任务权限和安全层的否决权。** 当前检查点模型的 hold 不改变继续门；完成模型的目标异议现已保留，执行通过不再将其覆盖为成功。源码 `Agent-Core/runtime/control-profile.json` 为 `independent-route-v1`，`RuntimeManager` 在该分支不传入局部导航模型参数，不能据此满足连续模型驾驶要求。建议给模型的观察、短期目标、等待和重规划意图定义有时限、有反馈的接口，再由确定性安全层约束；记录模型建议、实际采用/拒绝的动作及原因。模型失联后的安全处置与继续完成业务任务分别定义，不能用确定性回退冒充持续模型参与。此处只核对源码配置与构建复制关系，不代表已安装版已采用该配置。
+2. **明确模型的任务权限和安全层的否决权。** 当前检查点模型的 hold 不改变继续门；完成模型的目标异议现已保留，执行通过不再将其覆盖为成功。源码 `DroneDream/core/runtime/control-profile.json` 为 `independent-route-v1`，`RuntimeManager` 在该分支不传入局部导航模型参数，不能据此满足连续模型驾驶要求。建议给模型的观察、短期目标、等待和重规划意图定义有时限、有反馈的接口，再由确定性安全层约束；记录模型建议、实际采用/拒绝的动作及原因。模型失联后的安全处置与继续完成业务任务分别定义，不能用确定性回退冒充持续模型参与。此处只核对源码配置与构建复制关系，不代表已安装版已采用该配置。
 
 3. **优先整理已经证明不可达的旧分支。** 已从 `DroneDream/apps/web/src/features/autonomy/autonomyPlanning.ts` 移除不可达的旧 workflow 编译与后端 compile 分支：所有非公共演示入口由 Core 返回或抛错，剩余分支明确生成本地预览。保留公共演示及仍被其他消费者使用的编译辅助函数，新增五版 Core 失败不转调另一编译器的回归。`AutonomyLab.tsx` 仍引用旧 compile/runtime API，不能由此宣布整个服务端 autonomy 模块废弃。
 
@@ -249,7 +249,7 @@ FIELD 的参数工作目前是另一条受限支线：本机模块可以导入�
 
 6. **统一空间与资源接口，保留不同数据职责。** 校园打包器 `tools/package-map.py` 从实际碰撞网格调用 `campus_navigation.contracts`，再同时输出语义、图与通行层；后者区分建筑轮廓和室外 approach 点。高斯试验也已有源包、碰撞、配准摘要核对，并非各自随意放置坐标。仍需区分“使用同一来源与坐标变换”和“渲染、通行近似与物理几何确实一致”：地图版本摘要不能单独证明目标可见、遮挡正确或局部净空保守。建议让资产层输出统一的空间/相机查询接口及已验证范围，集中做配准、视点和净空验证；SDF、网格、纹理、高斯、语义、导航继续按职责保留。
 
-7. **把执行器的来源说清，再考虑复用。** 当前 `Agent-Core/runtime/offboard.py`、产品仓库 `tools/simulators/offboard.py` 与 Core 的 Git 子模块 `shared/dronedream-runtime-source/scripts/simulators/offboard.py` 确有文本差异，排除行尾差异后也不相同。Core 的 `scripts/build-windows.ps1` 明确从本仓库 `runtime/` 复制执行器，`write_runtime.py` 校验暂存字节与该来源一致；产品的本地启动器和资格工具则引用产品 `tools/simulators/` 版本。建议先固定每个构建消费者及权威来源，再识别可共享的 MAVSDK、坐标、设定值和落地组件；不能按同名删除、强行覆盖，或把固定 Git 子模块当成用户多建的源码副本。
+7. **把执行器的来源说清，再考虑复用。** 当前 `DroneDream/core/runtime/offboard.py`、产品仓库 `tools/simulators/offboard.py` 与 Core 的 Git 子模块 `shared/dronedream-runtime-source/scripts/simulators/offboard.py` 确有文本差异，排除行尾差异后也不相同。Core 的 `scripts/build-windows.ps1` 明确从本仓库 `runtime/` 复制执行器，`write_runtime.py` 校验暂存字节与该来源一致；产品的本地启动器和资格工具则引用产品 `tools/simulators/` 版本。建议先固定每个构建消费者及权威来源，再识别可共享的 MAVSDK、坐标、设定值和落地组件；不能按同名删除、强行覆盖，或把固定 Git 子模块当成用户多建的源码副本。
 
 需要保留的复杂性还包括任务连续性：`runtime_interrupt.py` 从已接受动作回执提取 completed step IDs，`runtime_replan.py` 从实测悬停 NED 还原世界位置，并只为未完成动作重建检查点/动作合同。这些机制承担“中途改令不丢掉已完成工作”的职责，不能为了入口简洁改成每次从零规划。源码具有这一数据通路不代表所有改令、载荷或恢复组合已经验收。
 
@@ -319,7 +319,7 @@ flowchart LR
 | 改令强制把连续跟踪切成逐点停车 | 导出继承原合同的 `stop_at_waypoints`，几何门同步核对；原默认模式不变。 |
 | 相机、载荷、避障命令回执误报缺少替换轨迹 | 先按回执类型分流；设备命令核对执行身份、命令摘要、结果摘要及读回，路线替换继续检查完整修订绑定和顺序。两类回执可存在同一运行目录。 |
 
-这轮只收拢现有职责：`runtime_interrupt` 负责会话与已验证进度，`runtime_replan` 负责修订任务/轨迹，执行器负责真实动作与回执，`execution` 负责统一证据读取和最终核验；未另建任务入口、状态机或代码副本。新增回归集中在 `Agent-Core/tests/test_continuity.py`，与原观察、动作、载荷、改令、完成核验测试一起验证。源码修复与离线回归不证明真实模型看清目标、物理飞行通过或安装版已经包含这些变化；主动取景的控制范围仍是上文记录的有界原地转向。
+这轮只收拢现有职责：`runtime_interrupt` 负责会话与已验证进度，`runtime_replan` 负责修订任务/轨迹，执行器负责真实动作与回执，`execution` 负责统一证据读取和最终核验；未另建任务入口、状态机或代码副本。新增回归集中在 `DroneDream/core/tests/mission/test_continuity.py`，与原观察、动作、载荷、改令、完成核验测试一起验证。源码修复与离线回归不证明真实模型看清目标、物理飞行通过或安装版已经包含这些变化；主动取景的控制范围仍是上文记录的有界原地转向。
 
 本批验证：首批 11 个独立缺陷测试在修复前全部失败，随后通过；设备命令回执分类问题另用相机/载荷/避障三种命令复现。最终新增用例共 30 项；相关大组 373 项通过，补充回执分类、规划异常和结果核验组 106 项通过（两组有重叠，不相加计数），Ruff 与两仓差异检查通过。补充组唯一警告来自既有“字符串 false 不能冒充布尔门控”的故障注入测试。未调用外部模型、未启动飞行、未生成或发布新桌面构建、未更新已安装五款软件；原素材、Runtime 和 Trash 未改动。
 
@@ -402,7 +402,7 @@ flowchart LR
 
 **现有训练与部署基础：**
 
-- `Agent-Core/src/dronedream_agent_core/vision_training.py::build_local_vision_model` 使用共享视觉骨干，包含分割、视觉嵌入、通行性、场景与图像质量输出；`training/vision_initialization.py` 支持 LR-ASPP/MobileNetV3 的 COCO/VOC 分割预训练和 ImageNet 骨干初始化，记录来源和摘要。默认先冻结骨干 2 个 epoch，再解冻；这是训练配置，不代表本机存在一份通过任务验收的对应权重。
+- `DroneDream/core/src/dronedream_agent_core/learning/vision.py::build_local_vision_model` 使用共享视觉骨干，包含分割、视觉嵌入、通行性、场景与图像质量输出；`training/vision_initialization.py` 支持 LR-ASPP/MobileNetV3 的 COCO/VOC 分割预训练和 ImageNet 骨干初始化，记录来源和摘要。默认先冻结骨干 2 个 epoch，再解冻；这是训练配置，不代表本机存在一份通过任务验收的对应权重。
 - `training/causal_policy.py::CausalPilotPolicy` 是观测编码器、GRU、控制融合层及模式/四轴/风险输出头。`scripts/train_ensemble.py` 分别训练导航、精细机动、恢复三种权重；相同网络结构不等于共享参数。`initialize_sensor_encoder` 支持复制观测编码器/GRU 初始化新专家，复制后仍独立训练，不是绑在一起的共享权重。
 - 按 `training/control/baseline.json`（64/64/128 宽度、139 维视觉特征）与当前特征常量静态核算：历史行宽度为 939，单个控制专家为 **128,265 参数**，FP32 纯参数为 **513,060 字节**，三个专家共 **384,795 参数**。不含视觉骨干、独立顾问、部署缓存/激活或导出文件开销，也不是当前安装包实测。基线的 16 行历史只表示短期控制记忆；GRU 从本次有界窗口重新编码，视觉特征在时序编码后拼入，尚非长程任务记忆或完整视频时序编码。
 - `expert_routing.py::route_local_experts` 根据语义工况选定一个运动专家及相关顾问；`policy_port.py::OnnxLocalPolicyBackend.infer` 读取同次视觉特征、执行选定策略，再消费顾问。这是明确路由，不是训练出来的软混合专家网络，也不是三个模型同时向飞控写指令。

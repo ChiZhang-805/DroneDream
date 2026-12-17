@@ -24,7 +24,7 @@ def make_build(root: Path) -> str:
     root.mkdir()
     subprocess.run(["git", "init", "--quiet", str(root)], check=True)
     subprocess.run(["git", "-C", str(root), "remote", "add", "origin",
-                    "https://github.com/ChiZhang-805/DroneDream-Agent-Core.git"], check=True)
+                    "https://github.com/ChiZhang-805/DroneDream.git"], check=True)
     (root / ".gitignore").write_text("artifacts/\napp/\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(root), "add", ".gitignore"], check=True)
     subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c",
@@ -40,7 +40,7 @@ def make_build(root: Path) -> str:
     runtime.mkdir(parents=True)
     provenance = {"source_commit": commit, "source_tree": module.git_value(root, "rev-parse",
                  "HEAD^{tree}"), "working_tree_dirty": False,
-                  "source_repository": "ChiZhang-805/DroneDream-Agent-Core"}
+                  "source_repository": "ChiZhang-805/DroneDream"}
     payloads = {"local-policy/catalog.json": b"{}",
                 "camera-clock/camera-clock-runtime.json": b"{}",
                 "camera-clock/libdronedream-camera-clock.so": b"unit-test-only",

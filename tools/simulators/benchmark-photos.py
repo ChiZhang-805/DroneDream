@@ -1,6 +1,6 @@
 """Deliver real photo-scene renders to Agent Core image interfaces without flight control.
 
-Use Agent-Core/.venv Python. The optional model call uses only the persisted
+Use core/.venv Python. The optional model call uses only the persisted
 OPENAI_API_KEY_DroneDream key. This standalone camera has no Gazebo clock or
 metric georeferencing, and cannot authorize physical or simulated flight.
 """
@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, ConfigDict
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "Agent-Core" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "core" / "src"))
 
 from dronedream_agent_core.model_harness.model_port import ProviderSettings, StructuredModelPort
 from dronedream_agent_core.vision.image_cache import ModelImageCache

@@ -146,7 +146,7 @@ def test_missing_source_does_not_destroy_published_index(tmp_path: Path) -> None
 
 
 def test_build_work_is_unique_and_outside_packaged_resources(tmp_path: Path) -> None:
-    root = tmp_path / "DroneDream-Workspace/Agent-Core/example"
+    root = tmp_path / "DroneDream-Workspace/DroneDream/core/example"
     root.mkdir(parents=True)
     first = _run(root, root, "workspace")
     second = _run(root, root, "workspace")

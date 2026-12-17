@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zipfile import ZipFile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "Agent-Core" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "core" / "src"))
 
 from dronedream_agent_core.asset_packages import inspect_ddpkg
 from dronedream_agent_core.assets import load_map_catalog
@@ -30,7 +30,7 @@ from dronedream_agent_core.pair_qualification import (
 
 MAPS = ("haining", "delft-aula-library", "uiuc-engineering", "tum-downtown")
 WORKSPACE = Path(__file__).resolve().parents[3]
-CORE = WORKSPACE / "Agent-Core"
+CORE = Path(__file__).resolve().parents[2] / "core"
 MUNICH_PHOTO_TEXTURE = WORKSPACE / "Build/PhotoScenes/tum-downtown/photo-texture"
 if not (MUNICH_PHOTO_TEXTURE / "tum-downtown.ddpkg").is_file():
     MUNICH_PHOTO_TEXTURE = None

@@ -2,8 +2,8 @@
 
 Read `docs/product/PROJECT_MEMORY.md` before product, UI, mission, acceptance, or
 release work, and the shared principles in `docs/product/product-principles.md`.
-The only normal source checkouts are this repository and the sibling
-`Agent-Core` repository. Update these in place; do not create dated, audit, or
+The flight engine lives in `core/` in this Git checkout. Use the product root for
+the shared Runtime and `core/` for Python and ROS commands. Update in place; do not create dated, audit, or
 per-task copies of the application. Put confirmed disposable material in the
 single workspace `Trash/` directory. Keep Git recovery bundles in `Archive/`.
 Keep check results in the conversation; do not create audit or scan reports.

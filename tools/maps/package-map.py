@@ -12,7 +12,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "Agent-Core" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "core" / "src"))
 
 from campus_navigation import contracts
 from dronedream_agent_core.asset_packages import (
