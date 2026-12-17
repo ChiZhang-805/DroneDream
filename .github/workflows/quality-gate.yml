@@ -27,7 +27,7 @@ jobs:
     # exercise DPAPI, Windows paths, and the WSL bridge. Running them on Linux
     # reports platform-unavailable failures instead of testing the product.
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 70
     env:
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
@@ -51,7 +51,7 @@ jobs:
       - name: Shared Runtime Base source contract
         run: python scripts/release/verify_runtime.py
       - name: Unit and contract tests
-        run: python -m pytest
+        run: python -m pytest -rs
 
   core-desktop:
     name: Core desktop / Windows

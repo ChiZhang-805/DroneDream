@@ -239,6 +239,7 @@ def test_executor_main_freezes_sdk_baseline_before_realtime_work(tmp_path, monke
     steps = []
     previous_frozen = gc.get_freeze_count()
     args = SimpleNamespace(base_executor=tmp_path / "base.py", run_dir=tmp_path,
+                           independent_route_control=True, gazebo_vehicle_model_name="x500_depth",
                            log=tmp_path / "log", native_state_channel=None,
                            local_safety_channel=None, runtime_phase_channel=[])
     monkeypatch.setattr(executor, "_parse_args", lambda: args)

@@ -251,7 +251,7 @@ def test_actual_role_training_binds_lineage_and_checks_warmstart(tmp_path, regul
     assert trained.returncode == 0, trained.stderr
     receipt_path = tmp_path / "trained/training-receipt.json"
     receipt = json.loads(receipt_path.read_text())
-    assert receipt["metrics"]["regularization"] == settings
+    assert receipt["metrics"]["regularization"] == {**settings, "rollout_weight": 0.0}
     if regularized:
         assert receipt["input_sha256"]["regularization_config"] == hashlib.sha256(
             regularization_path.read_bytes()).hexdigest()

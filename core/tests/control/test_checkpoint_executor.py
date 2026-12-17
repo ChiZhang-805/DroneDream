@@ -1035,6 +1035,8 @@ def test_executor_main_closes_all_channels_after_cleanup_failure(monkeypatch, tm
     closed = []
     args = SimpleNamespace(
         base_executor=Path("fixture"),
+        independent_route_control=False,
+        gazebo_vehicle_model_name=None,
         native_state_channel=Path("native"),
         local_safety_channel=Path("safety"),
         local_safety_command=Path("command"),
