@@ -10,7 +10,6 @@ real-flight performance.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import socket
@@ -25,6 +24,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import models, schemas
 from app.db import Base, _build_engine
+from app.json_boundaries import canonical_json as _canonical_json
+from app.json_boundaries import json_digest as _sha256
 from app.optimization.candidate_evidence import (
     candidate_evidence_chain_matches_current,
 )
@@ -105,20 +106,6 @@ class _InvalidResponseClient:
                 "rationale": "Deliberately invalid local response.",
             }
         }
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 @contextmanager

@@ -57,7 +57,7 @@ def _parser() -> argparse.ArgumentParser:
         default=Path(__file__).resolve().parents[1]
         / "tests"
         / "fixtures"
-        / "harness_routing_eval_v1.jsonl",
+        / "routing.jsonl",
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--model-snapshot", required=True)

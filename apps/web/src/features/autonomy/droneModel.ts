@@ -185,3 +185,16 @@ export function createMyDroneModel(): THREE.Group {
   drone.rotation.order = "YXZ";
   return drone;
 }
+
+export function prepareCatalogVehicleMeshes(model: THREE.Object3D) {
+  model.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    // Parts may share a glTF material; selection must only recolor this mesh.
+    object.material = Array.isArray(object.material)
+      ? object.material.map((material) => material.clone())
+      : object.material.clone();
+    if (!object.userData.catalogVehiclePart) {
+      object.userData.catalogVehiclePart = object.geometry.userData.catalogVehiclePart;
+    }
+  });
+}

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
@@ -11,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from sqlalchemy.orm import Session
 
 from app import models
+from app.json_boundaries import canonical_json as _canonical_json
 from app.optimization.outcome_evidence import (
     CANDIDATE_OUTCOME_EVIDENCE_V3_SCHEMA,
     CANDIDATE_REPORT_EVIDENCE_V3_SCHEMA,
@@ -89,16 +89,6 @@ class CandidateEvidenceReceiptV2(_CandidateEvidenceReceiptBase):
 
 
 CandidateEvidenceReceipt = CandidateEvidenceReceiptV1 | CandidateEvidenceReceiptV2
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_id(value: object) -> str:

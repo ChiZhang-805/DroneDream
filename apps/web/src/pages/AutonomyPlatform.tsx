@@ -19,7 +19,6 @@ import {
   Power,
   Route,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
   Play,
@@ -49,7 +48,7 @@ import {
   useOutletContext,
 } from "react-router-dom";
 
-import type { BrandEditionId } from "../brand/edition-brand.generated";
+import type { BrandEditionId } from "../brand/tokens";
 import { apiClient } from "../api/client";
 import { openAppSettings } from "../appSettings";
 import { MapImportDialog } from "../features/autonomy/MapImport";
@@ -58,7 +57,8 @@ import { AssetInterpretButton } from "../features/autonomy/AssetInterpret";
 import { AUTONOMY_CONVERSATIONS_CHANGED, autonomyConversationId, autonomyConversationPath, loadAutonomyConversation, newAutonomyConversation, preserveLegacyAutonomyConversation, saveAutonomyConversation, isAutonomyConversationDeleted, listAutonomyConversations, updateAutonomyConversation } from "../features/autonomy/conversationStore";
 import { acquireAutonomyPlanning, useAutonomyPlanning, useAutonomyProgress, publishAutonomyProgress } from "../features/autonomy/conversationActivity";
 import { PreparationProgress } from "../features/autonomy/PreparationProgress";
-import { InlineMissionMap } from "../features/autonomy/MissionMap";
+import { FlightView } from "../features/autonomy/FlightView";
+import { hasObserver, useCameraFrame } from "../features/autonomy/live";
 import { MissionPlanCard } from "../features/autonomy/PlanCard";
 import { conversationUsesChinese, taskUsesChinese } from "../features/autonomy/missionPresentation";
 import {
@@ -1100,43 +1100,6 @@ function AutonomyTemplateIcon({ index }: { index: number }) {
   return <Icon className="assistant-example-icon" aria-hidden="true" strokeWidth={1.8} />;
 }
 
-function AutonomyCloudTerminalIcon() {
-  return (
-    <svg
-      className="assistant-cloud-terminal-icon"
-      viewBox="0 0 112 80"
-      role="presentation"
-      focusable="false"
-    >
-      <path
-        d="M34 65h48c14.4 0 26-10.8 26-24.2 0-12.5-10.2-22.9-23.3-24.1C79.2 7.3 68.5 2 57.2 4.2 43.8 6.8 34.4 17 32.9 29.4 17.7 29.9 5.5 40.2 5.5 47.8 5.5 57.4 18.3 65 34 65Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        className="assistant-terminal-chevron"
-        d="m38 39 10 8-10 8"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="5.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        className="assistant-terminal-underscore"
-        d="M55 55h17"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="5.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
 function normalizedAssetReference(value: string): string {
   return value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
@@ -2162,12 +2125,13 @@ export function AutonomyOverview() {
               {conversationMessages.map((message) => (
                 <article className={`autonomy-conversation-message is-${message.role}`} key={message.id}>
                   {message.role === "assistant" ? (
-                    <span className="autonomy-conversation-avatar" aria-hidden="true"><Sparkles /></span>
+                    <span className="autonomy-conversation-avatar" aria-hidden="true"><QuadcopterIcon /></span>
                   ) : null}
                   <div className="autonomy-conversation-body">
                     {/* Preserve the conversation while presenting internal clarification fields in the user's language. */}
                     {message.id === executionMessageId && workspace.mission.conversationId ? (
                       <InlineSimulationViewer
+                        key={message.id}
                         chinese={conversationUsesChinese(workspace)}
                         conversationId={workspace.mission.conversationId}
                         accountId={auth?.account?.id ?? null}
@@ -2259,7 +2223,7 @@ export function AutonomyOverview() {
               ))}
               {generating ? (
                 <article className="autonomy-conversation-message is-assistant is-generating" aria-label={conversationUsesChinese(workspace) ? "正在生成任务计划" : "Generating mission plan"}>
-                  <span className="autonomy-conversation-avatar" aria-hidden="true"><Sparkles /></span>
+                  <span className="autonomy-conversation-avatar" aria-hidden="true"><QuadcopterIcon /></span>
                   <PreparationProgress events={preparationEvents} chinese={conversationUsesChinese(workspace)} />
                 </article>
               ) : null}
@@ -2268,7 +2232,7 @@ export function AutonomyOverview() {
         ) : (
           <>
             <div className="assistant-hero-icon autonomy-command-hero-icon" aria-hidden="true">
-              <AutonomyCloudTerminalIcon />
+              <QuadcopterIcon />
             </div>
             <h2>{copy.question}</h2>
             <div className="assistant-examples autonomy-command-examples">
@@ -2276,6 +2240,7 @@ export function AutonomyOverview() {
                 <button
                   type="button"
                   key={example.title}
+                  title={example.body}
                   aria-label={example.title}
                   onClick={() => setComposer(example.body)}
                 >
@@ -3115,7 +3080,7 @@ function RepositoryDetailsDialog({
   );
 }
 
-// 将当前 Gazebo 摄像机帧嵌入执行回执；电源键只控制画面拉取，不启动或停止任务。
+// 仿真开始后跟随受控机体。电源键只控制观察画面。
 function InlineSimulationViewer({
   chinese,
   conversationId,
@@ -3129,18 +3094,20 @@ function InlineSimulationViewer({
   viewState: { conversationId: string; state: string; sourceId: string | null } | null;
   workspace: AutonomyWorkspaceState;
 }) {
-  const [powered, setPowered] = useState(false);
+  const viewer = useRef<HTMLElement>(null);
+  const [override, setOverride] = useState<boolean | null>(null);
   const [threadId, setThreadId] = useState("");
   const [sources, setSources] = useState<AgentCoreLiveSource[]>([]);
-  const [activeView, setActiveView] = useState("map");
-  const [telemetry, setTelemetry] = useState<AgentCoreLiveTelemetry | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [follow, setFollow] = useState(false);
   const binding = useMemo(() => ({
     edition: "autonomy" as const,
     accountId,
     conversationId,
   }), [accountId, conversationId]);
-  const sourceId = viewState?.conversationId === conversationId ? viewState.sourceId : null;
+  const state = viewState?.conversationId === conversationId ? viewState.state.toLowerCase() : "";
+  const stopped = ["failed", "aborted", "cancelled", "canceled"].includes(state);
+  const powered = override ?? follow;
+  const sourceId = hasObserver(sources) ? "observer" : viewState?.conversationId === conversationId ? viewState.sourceId : null;
   const executionComplete = viewState?.conversationId === conversationId
     && ["complete", "completed", "verified"].includes(viewState.state.toLowerCase());
 
@@ -3163,136 +3130,52 @@ function InlineSimulationViewer({
   }, [binding]);
 
   useEffect(() => {
-    if (!threadId) {
-      setSources([]);
-      return undefined;
-    }
+    setSources([]);
+    setFollow(false);
+    if (!threadId) return;
     let cancelled = false;
+    let timer = 0;
     const refresh = async () => {
       try {
         const catalog = await getAgentCoreLiveSources(threadId);
-        if (!cancelled) setSources(catalog.sources.filter((source) => source.ready && (source.kind === "simulation" || source.kind === "camera")));
-      } catch {
-        if (!cancelled) setSources([]);
-      }
+        if (cancelled) return;
+        setSources(catalog.sources);
+        // Open the observer while Gazebo starts. Manual power-off takes
+        // precedence, and an idle or hardware-only thread never autoplays.
+        if (catalog.mode === "simulation" || hasObserver(catalog.sources)) setFollow(true);
+      } catch { /* Keep the current view during a transient bridge outage. */ }
+      if (!cancelled) timer = window.setTimeout(refresh, 950);
     };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 1_200);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [threadId]);
 
   useEffect(() => {
-    if (activeView !== "map" && !sources.some((source) => source.id === activeView)) setActiveView("map");
-  }, [activeView, sources]);
-
-  useEffect(() => {
-    if (!powered || !threadId) {
-      setTelemetry(null);
-      return undefined;
-    }
-    setTelemetry(null);
-    let cancelled = false;
-    const refresh = async () => {
-      try {
-        const value = await getAgentCoreLiveTelemetry(threadId);
-        if (!cancelled) setTelemetry(value);
-      } catch {
-        // Keep the latest measured altitude visible while a completed run is being archived.
-      }
-    };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 400);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
+    if (powered && threadId) viewer.current?.scrollIntoView?.({ block: "nearest" });
   }, [powered, threadId]);
 
-  const selectedSource = sources.find((source) => source.id === activeView) ?? null;
-
-  useEffect(() => {
-    if (!powered || !threadId || selectedSource?.transport !== "agent-core-frame") return undefined;
-    let cancelled = false;
-    let drawing = false;
-    const draw = async () => {
-      if (drawing) return;
-      drawing = true;
-      try {
-        const frame = await getAgentCoreLiveFrame(threadId, selectedSource.id);
-        const bitmap = await createImageBitmap(frame);
-        const canvas = canvasRef.current;
-        if (canvas && !cancelled) {
-          if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-            canvas.width = bitmap.width;
-            canvas.height = bitmap.height;
-          }
-          canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-        }
-        bitmap.close();
-      } catch {
-        // Gazebo may need a moment before the next camera frame is available.
-      } finally {
-        drawing = false;
-      }
-    };
-    void draw();
-    const timer = window.setInterval(() => void draw(), 120);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [powered, selectedSource?.id, selectedSource?.transport, threadId]);
-
-  const sourceLabel = (source: AgentCoreLiveSource) => {
-    const identity = `${source.id} ${source.label}`.toLowerCase();
-    if (identity.includes("gimbal")) return chinese ? "云台" : "Gimbal";
-    if (identity.includes("front") || identity.includes("forward")) return chinese ? "前视" : "Forward";
-    return source.kind === "simulation" ? (chinese ? "仿真" : "Simulation") : source.label;
-  };
-  const previewUrl = workspace.mapPack.agentCoreAssetId === "dronedream.school-map.v1" || workspace.mapPack.id === "map-school"
-    ? "/assets/maps/images/kumpula-campus-orthophoto.jpg"
-    : null;
-
-  const livePath = sourceId
+  const livePath = !stopped && !executionComplete && sourceId
     ? `/autonomy/conversations/${encodeURIComponent(conversationId)}/live?source=${encodeURIComponent(sourceId)}&autoplay=1`
     : null;
-  return <section className="autonomy-inline-simulation" data-state={viewState?.state ?? "unbound"}>
+  return <section ref={viewer} className="autonomy-inline-simulation" data-state={viewState?.state ?? "unbound"}>
     <header>
       <span>{executionComplete
         ? (chinese ? "任务已完成。" : "Mission completed.")
+        : stopped ? (chinese ? "本次任务已停止。" : "Mission stopped.")
+        : state === "landing" ? (chinese ? "正在降落…" : "Landing…")
+        : state === "holding" ? (chinese ? "正在悬停。" : "Holding position.")
         : (chinese ? "已收到你的开始指令，仿真正在运行。" : "Start command received. Simulation is running.")}</span>
-      {livePath
-        ? <Link className="autonomy-inline-simulation-live" to={livePath} aria-label={chinese ? "在 Live 中查看" : "Open in Live"}><Video aria-hidden="true" /></Link>
-        : <button className="autonomy-inline-simulation-live" type="button" disabled aria-label={chinese ? "Live 画面尚未就绪" : "Live view is not ready"}><Video aria-hidden="true" /></button>}
-    </header>
-    <div className="autonomy-inline-television">
-      <div className="autonomy-inline-television-screen" data-powered={powered}>
-        {powered && activeView === "map" ? <InlineMissionMap
-          chinese={chinese}
-          routePositions={workspace.mission.compiledPlan?.routePositionsM ?? []}
-          telemetry={telemetry}
-          bounds={workspace.mapPack.boundsM}
-          previewUrl={previewUrl}
-        /> : null}
-        {powered && selectedSource?.transport === "agent-core-frame" ? <canvas ref={canvasRef} aria-label={sourceLabel(selectedSource)} /> : null}
-        {powered && selectedSource?.transport === "video" && selectedSource.url ? <video src={selectedSource.url} autoPlay playsInline muted /> : null}
-        {powered && selectedSource?.transport === "image" && selectedSource.url ? <img src={selectedSource.url} alt={sourceLabel(selectedSource)} /> : null}
-        <button
-          className="autonomy-inline-television-power"
-          type="button"
-          aria-pressed={powered}
+      <div className="flight-tools">
+        <button type="button" aria-pressed={powered}
           aria-label={powered ? (chinese ? "关闭运行画面" : "Turn off simulation view") : (chinese ? "打开运行画面" : "Turn on simulation view")}
-          onClick={() => setPowered((current) => !current)}
-        ><Power aria-hidden="true" /></button>
-        <div className="autonomy-inline-view-switch" role="group" aria-label={chinese ? "切换运行视角" : "Switch live view"}>
-          <button type="button" data-active={activeView === "map"} aria-pressed={activeView === "map"} onClick={() => setActiveView("map")}><MapPin aria-hidden="true" /><span>{chinese ? "二维" : "2D"}</span></button>
-          {sources.map((source) => <button key={source.id} type="button" data-active={activeView === source.id} aria-pressed={activeView === source.id} onClick={() => setActiveView(source.id)}><Camera aria-hidden="true" /><span>{sourceLabel(source)}</span></button>)}
-        </div>
+          onClick={() => setOverride(!powered)}><Power aria-hidden="true" /></button>
+        {livePath
+          ? <Link to={livePath} aria-label={chinese ? "在 Live 中查看" : "Open in Live"}><Video aria-hidden="true" /></Link>
+          : <button type="button" disabled aria-label={chinese ? "Live 画面尚未就绪" : "Live view is not ready"}><Video aria-hidden="true" /></button>}
       </div>
-    </div>
+    </header>
+    {powered && threadId && <FlightView key={threadId} threadId={threadId} workspace={workspace}
+      chinese={chinese} sources={sources} follow={follow} ended={stopped || executionComplete} />}
   </section>;
 }
 
@@ -3379,7 +3262,7 @@ export function AgentCoreLiveMission({
             try {
               const catalog = await getAgentCoreLiveSources(nextThread.thread_id);
               const source = catalog.sources.find((item) => item.mode === "simulation" && item.ready && item.transport === "agent-core-frame");
-              if (source) {
+              if (source && !hasObserver(catalog.sources)) {
                 const frame = await getAgentCoreLiveFrame(nextThread.thread_id, source.id);
                 const bitmap = await createImageBitmap(frame);
                 if (bitmap.width > 0 && bitmap.height > 0) sourceId = source.id;
@@ -3585,6 +3468,13 @@ export function AgentCoreLiveMission({
 }
 
 type LiveSource = AgentCoreLiveSource | {
+  id: "observer";
+  kind: "simulation";
+  label: string;
+  transport: "observer";
+  mode: "simulation";
+  ready: true;
+} | {
   id: string;
   kind: "camera";
   label: string;
@@ -3657,7 +3547,15 @@ export function AutonomyLive() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recorderStreamRef = useRef<MediaStream | null>(null);
-  const sources = useMemo<LiveSource[]>(() => [...coreSources, ...deviceSources], [coreSources, deviceSources]);
+  const observerReady = hasObserver(coreSources);
+  const sources = useMemo<LiveSource[]>(() => {
+    const list: LiveSource[] = [...coreSources, ...deviceSources];
+    if (threadId && (observerReady || (playing && sourceId === "observer"))) {
+      list.unshift({ id: "observer", label: chinese ? "飞行视角" : "Flight view",
+        kind: "simulation", mode: "simulation", ready: true, transport: "observer" });
+    }
+    return list;
+  }, [chinese, coreSources, deviceSources, observerReady, playing, sourceId, threadId]);
 
   useEffect(() => {
     if (!conversationId) {
@@ -3739,11 +3637,10 @@ export function AutonomyLive() {
   }, [threadId]);
 
   useEffect(() => {
-    setSourceId((current) => sources.some((source) => source.id === current)
-      ? current
-      : sources[0]?.id ?? "");
-    if (!sources.length) setPlaying(false);
-  }, [sources]);
+    if (sources.some(source => source.id === sourceId)) return;
+    setPlaying(false);
+    setSourceId(sources.find(item => item.ready)?.id ?? sources[0]?.id ?? "");
+  }, [sourceId, sources]);
 
   const stop = useCallback(() => {
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
@@ -3759,16 +3656,22 @@ export function AutonomyLive() {
   }, [stream]);
 
   const selectedSource = sources.find((source) => source.id === sourceId) ?? null;
-  // 仅自动打开经过真实帧就绪检查的仿真来源，绝不自动启用用户摄像头或启动飞行。
+  // 自动播放仅限就绪的仿真位置或相机。用户选择其他来源或停止后保持选择。
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     const requestKey = location.pathname + location.search;
     if (autoplayedRequest.current === requestKey) return;
     const requested = query.get("source");
-    if (query.get("autoplay") !== "1" || !requested) return;
+    if (playing || (requested ? query.get("autoplay") !== "1" : query.has("autoplay"))) return;
+    if ((!requested || requested === "observer") && observerReady) {
+      autoplayedRequest.current = requestKey;
+      setSourceId("observer");
+      setPlaying(true);
+      return;
+    }
     const source = coreSources.find((item) => item.id === requested && item.ready && item.mode === "simulation" && item.transport === "agent-core-frame");
     if (source) { autoplayedRequest.current = requestKey; setSourceId(source.id); setPlaying(true); }
-  }, [location.pathname, location.search, coreSources]);
+  }, [location.pathname, location.search, coreSources, observerReady, playing]);
   const play = async () => {
     if (!selectedSource) return;
     if (selectedSource.transport === "media-device") {
@@ -3784,38 +3687,7 @@ export function AutonomyLive() {
     setPlaying(true);
   };
 
-  useEffect(() => {
-    if (!playing || selectedSource?.transport !== "agent-core-frame" || !threadId) return undefined;
-    let cancelled = false;
-    let busy = false;
-    const draw = async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        const frame = await getAgentCoreLiveFrame(threadId, selectedSource.id);
-        const bitmap = await createImageBitmap(frame);
-        const canvas = canvasRef.current;
-        if (canvas && !cancelled) {
-          if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-            canvas.width = bitmap.width;
-            canvas.height = bitmap.height;
-          }
-          canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-        }
-        bitmap.close();
-      } catch {
-        // The camera sensor may need a short warm-up after Gazebo starts.
-      } finally {
-        busy = false;
-      }
-    };
-    void draw();
-    const timer = window.setInterval(() => void draw(), 120);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [playing, selectedSource?.transport, selectedSource?.id, threadId]);
+  useCameraFrame(threadId, playing && selectedSource?.transport === "agent-core-frame" ? selectedSource.id : null, canvasRef);
 
   useEffect(() => {
     if (!playing || selectedSource?.kind !== "gps") {
@@ -3869,11 +3741,14 @@ export function AutonomyLive() {
     let capture: MediaStream | null = null;
     let ownsCapture = false;
     if (selectedSource.transport === "media-device") capture = stream;
-    if (selectedSource.transport === "agent-core-frame") capture = canvasRef.current?.captureStream(15) ?? null;
+    if (selectedSource.transport === "agent-core-frame" || selectedSource.transport === "observer") {
+      capture = canvasRef.current?.captureStream?.(selectedSource.transport === "observer" ? 30 : 15) ?? null;
+      ownsCapture = Boolean(capture);
+    }
     if (!capture && videoRef.current) {
       capture = (videoRef.current as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream?.() ?? null;
     }
-    if (!capture && navigator.mediaDevices?.getDisplayMedia) {
+    if (!capture && selectedSource.transport !== "observer" && navigator.mediaDevices?.getDisplayMedia) {
       capture = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
       ownsCapture = true;
     }
@@ -3916,6 +3791,9 @@ export function AutonomyLive() {
       <h1 className="sr-only">{chinese ? "实时画面" : "Live"}</h1>
       <div className="autonomy-live-player">
         <div className="autonomy-live-screen" data-playing={playing}>
+          {playing && selectedSource?.transport === "observer" && <FlightView key={threadId}
+            threadId={threadId} workspace={workspace} sources={coreSources.filter(item => item.mode === "simulation")}
+            chinese={chinese} follow canvasRef={canvasRef} recording={recording} ended={!observerReady} />}
           {playing && selectedSource?.transport === "agent-core-frame" ? <canvas ref={canvasRef} aria-label={selectedSource.label} /> : null}
           {playing && selectedSource?.kind === "gps" ? (
             <div className="autonomy-live-map" data-ready={Boolean(telemetry)}>
@@ -3936,7 +3814,7 @@ export function AutonomyLive() {
           {!playing ? <div className="autonomy-live-off"><VideoOff aria-hidden="true" /><span>{chinese ? "无画面" : "No signal"}</span></div> : null}
         </div>
         <div className="autonomy-live-controls">
-          <button className="autonomy-live-play" type="button" onClick={() => playing ? stop() : void play()} disabled={!selectedSource} aria-label={playing ? (chinese ? "停止" : "Stop") : (chinese ? "播放" : "Play")}>
+          <button className="autonomy-live-play" type="button" onClick={() => playing ? stop() : void play()} disabled={!playing && !selectedSource?.ready} aria-label={playing ? (chinese ? "停止" : "Stop") : (chinese ? "播放" : "Play")}>
             {playing ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
           </button>
           <button className="autonomy-live-record" type="button" onClick={() => void toggleRecording()} disabled={!playing} data-recording={recording} aria-label={recording ? (chinese ? "停止录制" : "Stop recording") : (chinese ? "开始录制" : "Record")}>
@@ -3947,6 +3825,7 @@ export function AutonomyLive() {
             disabled={sources.length <= 1}
             aria-label={chinese ? "画面来源" : "Video source"}
             onChange={(event) => {
+              autoplayedRequest.current = location.pathname + location.search;
               stop();
               setSourceId(event.target.value);
             }}

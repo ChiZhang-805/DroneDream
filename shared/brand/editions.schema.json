@@ -1,10 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dronedream.local/schemas/editions.json",
+  "$defs": {"color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}},
   "title": "DroneDream edition brand system",
   "type": "object",
   "required": ["schemaVersion", "kind", "separator", "safety", "editions"],
   "properties": {
+    "$schema": {"type": "string"},
     "schemaVersion": {"const": 1},
     "kind": {"const": "dronedream-edition-brand-system"},
     "separator": {"const": "·"},
@@ -21,7 +23,21 @@
       "type": "object",
       "required": ["universal", "sim", "lab", "field", "autonomy"],
       "minProperties": 5,
-      "maxProperties": 5
+      "maxProperties": 5,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["productName", "editionLabel", "gradientStops", "lightSurface", "darkSurface", "mark", "lockup"],
+        "properties": {
+          "lightSurface": {"$ref": "#/$defs/color"},
+          "darkSurface": {"$ref": "#/$defs/color"},
+          "gradientStops": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {"$ref": "#/$defs/color"}
+          }
+        }
+      }
     }
   },
   "additionalProperties": false

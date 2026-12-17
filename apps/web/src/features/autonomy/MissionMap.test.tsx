@@ -1,8 +1,30 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { getLiveMap } from "./agentCore";
 import { InlineMissionMap } from "./MissionMap";
 
 describe("InlineMissionMap", () => {
+  it("uses the running map registration and rejects a different map revision", async () => {
+    const digest = "a".repeat(64);
+    const registration = { map_id: "campus", map_content_sha256: digest,
+      coordinate_frame: "gazebo-enu", width_px: 640, height_px: 400,
+      world_to_image: [2, 0, 320, 0, -2, 200] };
+    const invoke = vi.fn(async (_command, { request }) => ({
+      status: 200, contentType: "application/json",
+      bodyBase64: btoa(request.path.endsWith("live-map") ? JSON.stringify(registration) : "pixels"),
+    }));
+    vi.stubGlobal("__TAURI__", { core: { invoke } });
+    try {
+      expect(await getLiveMap("thread", "campus", "b".repeat(64))).toBeNull();
+      expect(invoke).toHaveBeenCalledTimes(1);
+      const image = await getLiveMap("thread", "campus", digest);
+      expect(image?.transform).toBe("matrix(0.5 0 0 0.5 -160 -100)");
+      expect(invoke.mock.calls.at(-1)?.[1].request.path).toBe(
+        "/v1/threads/thread/live-map-image?map_content_sha256=" + digest,
+      );
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("projects a round trip onto the map and places the aircraft from live telemetry", () => {
     const { container } = render(<InlineMissionMap
       chinese

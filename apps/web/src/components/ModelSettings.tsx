@@ -1,7 +1,7 @@
 import { Eye, EyeOff, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { BrandEditionId } from "../brand/edition-brand.generated";
+import type { BrandEditionId } from "../brand/tokens";
 import { ModelProviderLogo } from "./ModelPicker";
 import {
   createAgentCoreCustomModel,

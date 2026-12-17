@@ -99,7 +99,7 @@ wsl -d DroneDreamRuntime --cd /mnt/q/DroneDream-Workspace/Build/PhotoScenes/tum-
 慕尼黑的高斯相机另做了三米横移对照。将实拍墙面的 443 万个表面高斯叠在原有测绘高斯上，同一条路径在 Gazebo 读回五个不同的机位。第一个机位与标定留出照片重合。在相机 1280 × 720 输出的有效区域内，PSNR 从 16.77 升至 17.19 dB，灰度 SSIM 从 0.346 升至 0.376；对应原片中心立面的 SSIM 从 0.377 升至 0.424。单独使用新表面时此处 SSIM 为 0.294，因此保留叠加方式做后续实验。墙面线条有所恢复，接缝和模糊仍可见。相机动图及与原片的并排裁切位于 `TestRuns/scenes/photos/tum-downtown/facade-review/consensus/layered-gaussian/`；该次检查没有驱动飞行器。
 
 - **慕尼黑大礼堂**。用 10 张标定原片对照同一墙面，依据多机位可见性和颜色一致性为 19,397 个近垂直三角面重贴纹理。开发样区可直接打开 `Build/PhotoScenes/tum-downtown/photo-texture/scene/world.sdf`。在 26 张没有参与本次选纹理的照片上做了对照。一个侧视机位的 1920 × 1080 中央裁切由原图集的 16.79 升至 19.35 dB，俯视机位保持 13.49 dB。侧视图中横向遮阳板的边线可辨，部分接缝仍可见。另在 Gazebo 实测了两个机位；开发样区沿用原碰撞网格。逐张指标、原片对照和原生相机结果在 `TestRuns/scenes/photos/tum-downtown/facade-review/consensus/`。这些数字只衡量本轮外观修订，发布方的原始几何可能使用过评测照片。[TUM 航拍原片](https://tum2t.win/datasets/im-uas)
-- **ETH3D Facade**。76 个标定机位拍摄了这处建筑群。使用 66 张去畸变照片训练外观，留出 10 张比较。基础高斯模型在 `Build/PhotoScenes/eth3d-facade/scene.ply`，坐标由同目录的 `scene.json` 归一化。三次实地扫描与相机标定共用测量坐标。用 PyMeshLab 从扫描重建立面和碰撞网格，用照片给网格赋色。可打开 `scene/world.sdf` 查看；`surface/scene.ply` 是在实测表面采样的另一层高斯，使用米制坐标。仓库中的 `build-laser.py` 支持用 `--display-cell 0` 保留细网格供采样，交互查看时使用较轻的网格。`sample-photos.py` 读取原始尺寸照片。原片与三份扫描受 CC BY-NC-SA 4.0 约束，本样区用于本地研究。[数据](https://www.eth3d.net/datasets) · [标定说明](https://www.eth3d.net/documentation) · [许可证](https://www.eth3d.net/)
+- **ETH3D Facade**。76 个标定机位拍摄了这处建筑群。使用 66 张去畸变照片训练外观，留出 10 张比较。基础高斯模型在 `Build/PhotoScenes/eth3d-facade/scene.ply`，坐标由同目录的 `scene.json` 归一化。三次实地扫描与相机标定共用测量坐标。用 PyMeshLab 从扫描重建立面和碰撞网格，用照片给网格赋色。可打开 `scene/world.sdf` 查看；`surface/scene.ply` 是在实测表面采样的另一层高斯，使用米制坐标。仓库中的 `tools/photos/build-laser.py` 支持用 `--display-cell 0` 保留细网格供采样，交互查看时使用较轻的网格。`tools/photos/sample-photos.py` 读取原始尺寸照片。原片与三份扫描受 CC BY-NC-SA 4.0 约束，本样区用于本地研究。[数据](https://www.eth3d.net/datasets) · [标定说明](https://www.eth3d.net/documentation) · [许可证](https://www.eth3d.net/)
 - **ETH3D 相机与物理证据**。同一 Gazebo 相机沿约 7.06 米的路径实测 13 个机位，网格与高斯结果在 `TestRuns/scenes/photos/eth3d-facade/gazebo/motion/comparison.webp`。高斯画面由实时读回的 Gazebo 位姿生成，并经独立的图像话题收回校验。碰撞试块从 3 米高处落下，最终底面与这一点预期地面的高度差约 4 毫米。这个数值只描述该次物理测试。10 个预留机位在四分之一宽高上，纯照片高斯与加入实测表面后的平均 PSNR 为 19.73、19.83 dB，灰度 SSIM 为 0.625、0.629。原尺寸中央 1024 × 1024 裁切的 PSNR 为 17.23、17.50 dB，SSIM 为 0.628、0.622。测试机位参与发布方相机标定，这组对照用于开发选型。树冠、反光窗和缺少邻近照片的侧面仍有缺损。
 - **Horizon-GS Road**。本地原始包含 1,545 张空中照片和 973 张街面照片。选取一段实景上重叠的 96 张街面图，使用 84 张训练和 12 张对照；`Build/PhotoScenes/horizon-road/scene.ply` 是 379,099 个高斯的街区样段。全尺寸留出图平均 19.75 dB。这个阶段只评估街面外观，空地衔接、米制碰撞和发布授权尚待验证。[原始数据与研究](https://city-super.github.io/horizon-gs/)
 
@@ -267,6 +267,6 @@ Physicum 原点 `(54.629, 35.294, 2)` 和 Exactum 原点 `(-75.122, -43.307, 2)`
 
 没有来源入口时，只生成几何支持的室外立面交接点，不称为测绘入口。图书馆与同一市政记录内的其他设施独立关联；重复地址保留多栋身份，不能直接默认其中一栋。
 
-离线生成器是 Agent Core 的 `scripts/build_map_handoffs.py`，输入沿用固定哈希的市政建筑、OSM 和赫尔辛基入口资料。运行期读取生成结果，不反复解析或增加飞行循环检查；该次复核没有改变参考飞行路线、世界碰撞几何、传感器或控制参数。
+当前[校园地图构建器](../../tools/maps/build-kumpula.py)读取已离线生成的[建筑与交接点绑定](../../tools/maps/data/kumpula/bindings.json)。原始依据包括固定哈希的市政建筑、OSM 和赫尔辛基入口资料。运行期读取生成结果，不反复解析或增加飞行循环检查；该次复核没有改变参考飞行路线、世界碰撞几何、传感器或控制参数。
 
 历史证据记录的位置为 `Q:/DroneDream-Workspace/TestRuns/Natural-Language-E2E-20261013`，文件名包括 `handoff-geographic-audit.json`、`existing-facility-relations.json`、`handoff-index-qualified.json` 及逐点路线检查。此处保留原记录，不宣称旧路径今天仍存在；新点的桌面实飞证据需单独核对。

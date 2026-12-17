@@ -39,17 +39,17 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--corpus",
         type=Path,
-        default=FIXTURES / "harness_routing_policy_holdout_v1.jsonl",
+        default=FIXTURES / "holdout.jsonl",
     )
     parser.add_argument(
         "--manifest",
         type=Path,
-        default=FIXTURES / "harness_routing_policy_holdout_v3.manifest.json",
+        default=FIXTURES / "holdout.json",
     )
     parser.add_argument(
         "--development-corpus",
         type=Path,
-        default=FIXTURES / "harness_routing_eval_v1.jsonl",
+        default=FIXTURES / "routing.jsonl",
     )
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--output", type=Path)

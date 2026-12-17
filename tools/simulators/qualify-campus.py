@@ -954,7 +954,7 @@ def run_user_task(
                 subprocess.run(  # noqa: S603 - explicit tool argv; no shell.
                     [
                         sys.executable,
-                        CORE / "scripts/accept_planning.py",
+                        CORE / "scripts/mission/accept_planning.py",
                         plan,
                         base,
                         resources / "official-plugins",

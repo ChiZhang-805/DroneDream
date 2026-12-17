@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
+from app.json_boundaries import canonical_json as _canonical_json
 from app.optimization.outcome_contract import selection_order_key
 
 WINNER_SELECTION_EVIDENCE_SCHEMA = "dronedream.winner-selection-evidence/v1"
@@ -74,16 +74,6 @@ class WinnerSelectionEvidenceV1(_FrozenModel):
 
 class WinnerSelectionEvidenceError(ValueError):
     """Raised when the final winner cannot be proven from current evidence."""
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_id(value: object) -> str:

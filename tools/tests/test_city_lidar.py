@@ -11,7 +11,7 @@ import numpy as np
 from pyproj import CRS
 
 spec = importlib.util.spec_from_file_location(
-    "city_lidar", Path(__file__).resolve().parents[1] / "import-lidar.py"
+    "city_lidar", Path(__file__).resolve().parents[1] / "maps/import-lidar.py"
 )
 city_lidar = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(city_lidar)

@@ -14,7 +14,6 @@ or causal benefit from the Harness.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import shutil
@@ -27,6 +26,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app import models, schemas
+from app.json_boundaries import json_digest as _sha256
 from app.orchestration import aggregation, job_manager, trial_executor
 from app.orchestration.decision_harness import (
     _generation_plan_history,
@@ -69,20 +69,6 @@ HARNESS_MULTI_TOOL_BUDGET_EVAL_ARMS = (
 )
 
 _TERMINAL_JOBS = {"COMPLETED", "FAILED", "CANCELLED"}
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def _verify_provenance(source_commit: str, generated_at: str) -> None:

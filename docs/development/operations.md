@@ -57,7 +57,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb x11vnc fluxbox novnc webs
 
 ```bash
 export VNC_PASSWORD='<strong-password>'
-./tools/gazebo-vnc.sh
+bash tools/simulators/vnc.sh
 ```
 
 Expected output:

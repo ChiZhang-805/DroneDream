@@ -62,7 +62,7 @@ def export(p):
         e(
             src,
             "float_array",
-            " ".join(f"{x:.6f}" for x in arr.ravel()),
+            " ".join(f"{x:.6f}".rstrip("0").rstrip(".") for x in arr.ravel()),
             id=key + "-data",
             count=str(arr.size),
         )
@@ -120,7 +120,130 @@ def export(p):
     d.write(file, encoding="utf-8", xml_declaration=True)
 
 
+def observer(package, output):
+    """Create a local, tiled ENU observer from the exact packaged Gazebo surface."""
+    import hashlib
+    import json
+    import struct
+    import zipfile
+
+    with zipfile.ZipFile(package) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        if manifest["asset_id"] != "dronedream.haining":
+            raise ValueError("Expected the Haining map")
+        files = {entry["path"]: entry["sha256"] for entry in manifest["files"]}
+
+        def member(name):
+            path = "normalized/map/gazebo/" + name
+            data = archive.read(path)
+            if hashlib.sha256(data).hexdigest() != files[path]:
+                raise ValueError(f"Modified map component: {name}")
+            return data
+
+        mesh = E.fromstring(member("surface.dae")).find(".//{*}mesh")
+        photo = member("texture.jpg")
+
+    def values(key, size):
+        node = mesh.find(f"{{*}}source[@id='{key}']/{{*}}float_array")
+        return np.fromstring(node.text, dtype="<f4", sep=" ").reshape(-1, size)
+
+    vertices = values("pos", 3)[:, [0, 2, 1]]
+    vertices[:, 2] *= -1  # ENU to glTF: east, up, south
+    uv = values("uv", 2)
+    uv[:, 1] = 1 - uv[:, 1]
+    indices = np.fromstring(mesh.findtext("{*}triangles/{*}p"), dtype="<u4", sep=" ").reshape(-1, 3)
+    if not np.all(indices == indices[:, :1]) or len(vertices) != len(uv):
+        raise ValueError("Expected shared position and texture indices")
+    triangles = indices[:, 0].reshape(-1, 3)
+    tiles = np.floor(vertices[triangles].mean(axis=1)[:, [0, 2]] / 64)
+    _, ids = np.unique(tiles, axis=0, return_inverse=True)
+    ids = ids.ravel()
+    binary = bytearray()
+    views, accessors, meshes = [], [], []
+
+    def chunk(data):
+        views.append(dict(buffer=0, byteOffset=len(binary), byteLength=len(data)))
+        binary.extend(data)
+        binary.extend(bytes(-len(binary) % 4))
+        return len(views) - 1
+
+    def array(data, kind):
+        spec = dict(
+            bufferView=chunk(data.tobytes()),
+            type=kind,
+            count=len(data),
+            componentType=5125 if kind == "SCALAR" else 5126,
+        )
+        if kind == "VEC3":
+            spec.update(min=data.min(axis=0).tolist(), max=data.max(axis=0).tolist())
+        accessors.append(spec)
+        return len(accessors) - 1
+
+    for block in np.split(np.argsort(ids), np.cumsum(np.bincount(ids))[:-1]):
+        unique, local = np.unique(triangles[block], return_inverse=True)
+        attrs = dict(POSITION=array(vertices[unique], "VEC3"), TEXCOORD_0=array(uv[unique], "VEC2"))
+        meshes.append(
+            dict(
+                primitives=[
+                    dict(
+                        attributes=attrs,
+                        material=0,
+                        indices=array(local.ravel().astype("<u4"), "SCALAR"),
+                    )
+                ]
+            )
+        )
+    texture = chunk(photo)
+    model = dict(
+        asset={"version": "2.0"},
+        buffers=[dict(byteLength=len(binary))],
+        bufferViews=views,
+        accessors=accessors,
+        meshes=meshes,
+        images=[dict(bufferView=texture, mimeType="image/jpeg")],
+        textures=[dict(source=0)],
+        materials=[
+            dict(
+                doubleSided=True,
+                pbrMetallicRoughness=dict(
+                    metallicFactor=0, roughnessFactor=1, baseColorTexture=dict(index=0)
+                ),
+            )
+        ],
+        nodes=[dict(mesh=i) for i in range(len(meshes))],
+        scene=0,
+        scenes=[
+            dict(
+                nodes=list(range(len(meshes))),
+                extras=dict(contentSha256=manifest["content_sha256"]),
+            )
+        ],
+    )
+    header = json.dumps(model, separators=(",", ":")).encode("ascii")
+    header += b" " * (-len(header) % 4)
+    with output.open("wb") as file:
+        file.write(
+            struct.pack(
+                "<4sIII4s", b"glTF", 2, 28 + len(header) + len(binary), len(header), b"JSON"
+            )
+        )
+        file.write(header)
+        file.write(struct.pack("<I4s", len(binary), b"BIN\0"))
+        file.write(binary)
+
+
 if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--observer", type=Path, help="Pack only this local Haining ddpkg for the viewer"
+    )
+    args = parser.parse_args()
+    if args.observer:
+        observer(args.observer, args.observer.with_name("observer.glb"))
+        raise SystemExit
     for p in (root / "gazebo").iterdir():
         if (p / "surface.obj").is_file():
             export(p)

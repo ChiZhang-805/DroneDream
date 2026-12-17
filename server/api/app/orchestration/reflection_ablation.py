@@ -8,11 +8,10 @@ optimizer benchmark and not evidence of general performance benefit.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from app.json_boundaries import json_digest as _sha256
 from app.orchestration.harness_context import (
     HarnessBatchPolicy,
     HarnessEvidenceSnapshot,
@@ -68,20 +67,6 @@ class _TriggerCase:
     steps: tuple[_TriggerStep, ...]
     expected_full_phases: tuple[str, ...]
     expected_no_reflection_phases: tuple[str, ...]
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def _verified_execution(

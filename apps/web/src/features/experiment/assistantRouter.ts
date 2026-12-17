@@ -1,4 +1,4 @@
-import type { BrandEditionId } from "../../brand/edition-brand.generated";
+import type { BrandEditionId } from "../../brand/tokens";
 import type { InterfaceLocale } from "../../i18n/I18nProvider";
 
 export type AssistantTaskType =

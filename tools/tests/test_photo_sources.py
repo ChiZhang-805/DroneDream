@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 spec = importlib.util.spec_from_file_location(
-    "photo_sources", Path(__file__).resolve().parents[1] / "acquire-photos.py"
+    "photo_sources", Path(__file__).resolve().parents[1] / "photos/acquire-photos.py"
 )
 photo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(photo)

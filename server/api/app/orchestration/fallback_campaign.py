@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from app import models, schemas
+from app.json_boundaries import json_digest
 from app.orchestration.outcome_campaign import (
     HARNESS_OUTCOME_CAMPAIGN_MAX_ITERATIONS,
     HARNESS_OUTCOME_CAMPAIGN_MAX_TOTAL_TRIALS,
@@ -27,7 +28,6 @@ from app.orchestration.outcome_campaign import (
     _network_connect_guard,
     _ProviderErrorClient,
     _scenario_suite,
-    _sha256,
 )
 from app.services import jobs as job_services
 
@@ -184,9 +184,9 @@ def _run_arm(seed_block: int, arm: str) -> dict[str, Any]:
         "network_connect_guard_enforced": True,
         "real_credentials_used": False,
         "fallback_trace": trace,
-        "outcome_sha256": _sha256(outcome),
+        "outcome_sha256": json_digest(outcome),
         "component_sha256": {
-            component: _sha256(outcome[component]) for component in _OUTCOME_COMPONENTS
+            component: json_digest(outcome[component]) for component in _OUTCOME_COMPONENTS
         },
         "outcome": outcome,
     }
@@ -368,7 +368,7 @@ def build_harness_fallback_contract_campaign() -> dict[str, Any]:
         "comparison_rows": comparison_rows,
         "block_rows": block_rows,
     }
-    return {**unsigned, "artifact_sha256": _sha256(unsigned)}
+    return {**unsigned, "artifact_sha256": json_digest(unsigned)}
 
 
 def verify_harness_fallback_contract_campaign(payload: object) -> dict[str, Any]:
@@ -378,7 +378,7 @@ def verify_harness_fallback_contract_campaign(payload: object) -> dict[str, Any]
         raise ValueError("Harness fallback contract campaign must be an object")
     artifact = dict(payload)
     declared_hash = artifact.pop("artifact_sha256", None)
-    if not isinstance(declared_hash, str) or declared_hash != _sha256(artifact):
+    if not isinstance(declared_hash, str) or declared_hash != json_digest(artifact):
         raise ValueError("Harness fallback contract artifact hash does not recompute")
     if (
         artifact.get("schema_version") != HARNESS_FALLBACK_CONTRACT_SCHEMA_VERSION
@@ -425,13 +425,13 @@ def verify_harness_fallback_contract_campaign(payload: object) -> dict[str, Any]
             component_hashes = arm.get("component_sha256")
             if (
                 not isinstance(outcome, dict)
-                or arm.get("outcome_sha256") != _sha256(outcome)
+                or arm.get("outcome_sha256") != json_digest(outcome)
                 or arm.get("network_calls") != 0
                 or arm.get("network_connect_guard_enforced") is not True
                 or arm.get("real_credentials_used") is not False
                 or not isinstance(component_hashes, dict)
                 or any(
-                    component_hashes.get(component) != _sha256(outcome.get(component))
+                    component_hashes.get(component) != json_digest(outcome.get(component))
                     for component in _OUTCOME_COMPONENTS
                 )
             ):

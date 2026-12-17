@@ -1,90 +1,77 @@
 #!/usr/bin/env bash
-# Aggregate quality gate: run linters, type-checkers, tests, and builds.
-#
-# Modes:
-#   (default)  — local developer mode. Individual checks are skipped if their
-#                toolchain isn't installed, so this script is safe to run in
-#                minimal environments.
-#   CHECK_STRICT=1 (or --strict) — CI mode. Any missing toolchain is a hard
-#                failure, so CI never silently passes on a partially-installed
-#                environment.
+# No target runs the available checks. An explicit target requires its toolchain.
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT_DIR"
-
+usage() { echo "Usage: bash tools/check.sh [--strict] [all|repository|backend|worker|frontend]"; }
 strict="${CHECK_STRICT:-0}"
+target=
 for arg in "$@"; do
   case "$arg" in
+    -h|--help) usage; exit 0 ;;
     --strict) strict=1 ;;
+    all|repository|backend|worker|frontend)
+      if [[ -n "$target" ]]; then usage >&2; exit 2; fi
+      target="$arg"
+      strict=1
+      ;;
+    *) usage >&2; exit 2 ;;
   esac
 done
 
 status=0
-section() { echo; echo "==> $*"; }
-
-run_or_skip() {
+selected() { [[ "${target:-all}" == all || "$target" == "$1" ]]; }
+run() {
   local label="$1"
   shift
-  if "$@"; then
-    echo "[check] $label: OK"
-  else
-    echo "[check] $label: FAILED" >&2
-    status=1
-  fi
+  echo "==> $label"
+  if ! "$@"; then echo "$label failed" >&2; status=1; fi
 }
-
 missing() {
-  local label="$1"
-  local advice="$2"
-  if [[ "$strict" == "1" ]]; then
-    echo "[check] $label: MISSING (strict mode) — $advice" >&2
+  if [[ "$strict" == 1 ]]; then
+    echo "Missing $1. $2" >&2
     status=1
   else
-    echo "[check] $label: skipped — $advice"
+    echo "Skipped $1. $2"
   fi
 }
 
-# ---- Repository-owned source and documentation ----
-if command -v python3 >/dev/null 2>&1; then
-  section "Repository: encoding, JSON, and Markdown links"
-  run_or_skip "repository hygiene" python3 tools/check-repository.py
-else
-  missing "repository hygiene" "install Python 3"
+backend="${BACKEND_PYTHON:-server/api/.venv/bin/python}"
+worker="${WORKER_PYTHON:-server/worker/.venv/bin/python}"
+if selected repository || [[ "$target" == backend ]]; then
+  if [[ -x "$backend" ]]; then
+    run repository "$backend" -B tools/check-repository.py
+  elif command -v python3 >/dev/null; then
+    run repository python3 -B tools/check-repository.py
+  else
+    missing Python "Install Python 3.11 or newer."
+  fi
 fi
-
-# ---- Backend ----
-if [[ -x server/api/.venv/bin/python ]]; then
-  section "Backend: ruff"
-  run_or_skip "ruff" server/api/.venv/bin/ruff check server/api
-  section "Backend: mypy"
-  run_or_skip "mypy" server/api/.venv/bin/mypy server/api/app
-  section "Backend: pytest"
-  run_or_skip "pytest" server/api/.venv/bin/pytest server/api
-else
-  missing "backend" "run 'python3 -m venv server/api/.venv && server/api/.venv/bin/pip install -e server/api[dev]'"
+if selected backend; then
+  if [[ -x "$backend" ]]; then
+    run "Managed plugins and contracts" "$backend" -B server/api/scripts/contracts.py --check
+    run "API lint" "$backend" -m ruff check --no-cache --config server/api/pyproject.toml server/api tools/simulators
+    run "API types" "$backend" -m mypy --config-file server/api/pyproject.toml server/api/app
+    run "API tests" "$backend" -B -m pytest -p no:cacheprovider server/api
+  else
+    missing backend "Set BACKEND_PYTHON or install server/api[dev] in server/api/.venv."
+  fi
 fi
-
-# ---- Worker ----
-if [[ -x server/worker/.venv/bin/ruff ]]; then
-  section "Worker: ruff"
-  run_or_skip "ruff" server/worker/.venv/bin/ruff check server/worker
-else
-  missing "worker ruff" "run 'python3 -m venv server/worker/.venv && server/worker/.venv/bin/pip install -e server/api && server/worker/.venv/bin/pip install -e server/worker[dev]'"
+if selected worker; then
+  if [[ -x "$worker" ]]; then
+    run "Worker lint" "$worker" -m ruff check --no-cache server/worker
+    run "Worker tests" "$worker" -B -m pytest -p no:cacheprovider server/worker/tests
+  else
+    missing worker "Set WORKER_PYTHON or install server/api and server/worker[dev] in server/worker/.venv."
+  fi
 fi
-
-# ---- Frontend ----
-if [[ -d apps/web/node_modules ]]; then
-  section "Frontend: typecheck"
-  run_or_skip "typecheck" npm --prefix apps/web run -s typecheck
-  section "Frontend: lint"
-  run_or_skip "lint" npm --prefix apps/web run -s lint
-  section "Frontend: build"
-  run_or_skip "build" npm --prefix apps/web run -s build
-  section "Frontend: test"
-  run_or_skip "test" npm --prefix apps/web run -s test
-else
-  missing "frontend" "run 'cd apps/web && npm install'"
+if selected frontend; then
+  if command -v npm >/dev/null && [[ -d apps/web/node_modules ]]; then
+    for task in typecheck lint build test; do
+      run "Web $task" npm --prefix apps/web run -s "$task"
+    done
+  else
+    missing frontend "Install Node.js and run npm ci in apps/web."
+  fi
 fi
-
 exit "$status"

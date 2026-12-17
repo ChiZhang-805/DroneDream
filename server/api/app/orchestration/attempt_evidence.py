@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -21,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models
+from app.json_boundaries import canonical_json as _canonical_json
 from app.storage.evidence import TRIAL_ARTIFACT_EVIDENCE_SCHEMA
 from app.time_utils import canonical_utc_iso
 
@@ -264,16 +264,6 @@ class TrialAcceptedAttemptEvidenceV1(_FrozenModel):
         if (self.terminal_status == "COMPLETED") != (self.metric_sha256 is not None):
             raise ValueError("accepted attempt metric is inconsistent with terminal status")
         return self
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_id(value: object) -> str:

@@ -10,11 +10,11 @@ import numpy as np
 from defusedxml.common import EntitiesForbidden
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "photos"))
 from city_gaussians import texture_rgb
 
 spec = importlib.util.spec_from_file_location(
-    "city_obj", Path(__file__).resolve().parents[1] / "import-obj.py"
+    "city_obj", Path(__file__).resolve().parents[1] / "maps/import-obj.py"
 )
 city_obj = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(city_obj)

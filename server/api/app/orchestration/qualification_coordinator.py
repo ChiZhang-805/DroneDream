@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -11,6 +10,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app import models
+from app.json_boundaries import canonical_json as _canonical_json
 from app.optimization.scenarios import ScenarioRun, scenario_execution_payload
 from app.orchestration.events import record_event
 from app.orchestration.qualification import (
@@ -70,16 +70,6 @@ def _utc(value: datetime) -> datetime:
 
 def _iso_utc(value: datetime) -> str:
     return _utc(value).isoformat(timespec="microseconds").replace("+00:00", "Z")
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _candidate_order_key(

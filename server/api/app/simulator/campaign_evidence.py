@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from app.json_boundaries import json_digest as _sha256_value
+from app.json_boundaries import pretty_bytes as _pretty_bytes
 from app.simulator.telemetry_evidence import verify_telemetry_semantic_contract
 
 PHYSICAL_CAMPAIGN_SCHEMA_VERSION = "dronedream.px4-physical-campaign-evidence.v1"
@@ -159,35 +161,8 @@ DEFAULT_TRIAL_SPECS = (
 )
 
 
-def _canonical_bytes(value: object) -> bytes:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
-
-
-def _pretty_bytes(value: object) -> bytes:
-    return (
-        json.dumps(
-            value,
-            ensure_ascii=False,
-            allow_nan=False,
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n"
-    ).encode("utf-8")
-
-
 def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
-
-
-def _sha256_value(value: object) -> str:
-    return _sha256_bytes(_canonical_bytes(value))
 
 
 def _sha256_file(path: Path) -> str:

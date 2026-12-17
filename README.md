@@ -21,3 +21,18 @@ Parameter Tuning turns an objective and bounded PX4 parameter space into an evid
 <p align="center">
   <img src="shared/brand/readme/parameter-tuning.png" alt="DroneDream Parameter Tuning framework" width="100%" />
 </p>
+
+## Source map
+
+| Feature | Entry points |
+| --- | --- |
+| Workbench | [React entry](apps/web/src/main.tsx) → [routes](apps/web/src/router.tsx) → [pages and feature modules](apps/web/README.md) |
+| Mission | [Task page](apps/web/src/pages/AutonomyPlatform.tsx) → [plan and confirm](apps/web/src/features/autonomy/corePlanning.ts) → [Core client](apps/web/src/features/autonomy/agentCore.ts) → [Tauri bridge](apps/desktop/src/src/agent_core.rs). The [architecture guide](docs/product/architecture.md#核心代码阅读入口) follows the request into the separate Agent Core repository. |
+| Tuning | [Experiment page](apps/web/src/pages/NewJob.tsx) → [experiment options](apps/web/src/features/experiment/) → [API](server/api/app/main.py) → [jobs](server/api/app/routers/jobs.py) → [worker](server/worker/drone_dream_worker/main.py) |
+| Assets | [Aircraft](tools/aircraft/) · [city maps](tools/maps/) · [photo reconstruction](tools/photos/) · [Haining campus](tools/haining/) · [simulation tools](tools/simulators/) |
+| Desktop | [Executable](apps/desktop/src/src/main.rs) → [command registration](apps/desktop/src/src/lib.rs) · [Runtime manager](apps/desktop/src/src/runtime_installer.rs) · [Runtime image](runtime/installer/README.md) · [edition profiles](release/desktop/config/editions/) · [names, colors and icons](shared/brand/README.md) |
+| Website | [Page entry](apps/web/src/site/main.tsx) → [site app](apps/web/src/site/SiteApp.tsx) · [build and distribution](apps/website/README.md) |
+
+See the [development guide](docs/development/development.md) for setup. From the repository root, use
+`bash tools/dev.sh frontend`, `bash tools/dev.sh backend` or `bash tools/dev.sh worker`.
+Run `bash tools/check.sh all` for the product checks or `bash tools/check.sh repository` for the source check alone.

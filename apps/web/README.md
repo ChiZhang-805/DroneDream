@@ -1,35 +1,27 @@
 # DroneDream Frontend
 
-React, TypeScript, and Vite provide three related surfaces from one source
-tree: the browser application, the Tauri desktop UI, and the public product
-website. TanStack Query owns server state; local drafts and desktop readiness
-are kept behind dedicated adapters rather than mixed into API models.
+The [workbench](src/main.tsx) and [public website](src/site/main.tsx) have separate
+Vite entries. The browser console and the desktop WebView share the workbench.
+[Routes](src/router.tsx) select the edition and load each page on demand.
 
 ## Application routes
 
-- `/` — runtime-aware overview and recent experiments.
-- `/jobs/new` — the gated five-step **Optimization Experiment** wizard:
-  Flight Task, Parameters, Scenarios, Constraints & Budget, and Review & Run.
-- `/jobs/:id` — live experiment progress, candidates, metrics, reports, replay,
-  and artifacts.
-- `/trials/:id` — one trial's execution evidence and artifacts.
-- `/history` and `/compare` — history, reports, and experiment comparison.
-- `/desktop/setup` — desktop-only prerequisite, Runtime install/repair, and
-  readiness flow.
-- `ECE498BH` sidebar entry — opens Professor Bin Hu's official Spring 2025
-  course website in the system browser; the console does not maintain a
-  separate course-content route.
+- `/` opens the edition landing page in a browser. The desktop router first
+  selects `/desktop/setup`, which handles prerequisites and Runtime readiness.
+- `/assistant` opens the experiment assistant or redirects to `/autonomy` for AGENT.
+- `/autonomy` and `/autonomy/conversations/:conversationId` host the
+  [mission page](src/pages/AutonomyPlatform.tsx). Follow `submitMission` into
+  [planning and confirmation](src/features/autonomy/corePlanning.ts) and
+  [Core requests](src/features/autonomy/agentCore.ts). The `live` child shows
+  execution. Aircraft, maps and plugins are sibling routes under `/autonomy`.
+- `/dashboard`, `/jobs/new` and `/jobs/:jobId` cover experiment overview,
+  [setup](src/pages/NewJob.tsx), progress and results. Use `/trials/:trialId`
+  for a single run, or `/history` and `/compare` for previous results.
+- `/lab` and `/field` load [lab](src/lab/) and [field](src/field/) workspaces
+  in editions that include them.
 
-The retired batch pages redirect to the overview. Batch HTTP endpoints remain
-available only as an API compatibility surface; the desktop product creates and
-runs one optimization experiment at a time.
-
-Browser builds use history routing. The packaged desktop uses hash routing so
-navigation continues to work from bundled files. A desktop cold start opens the
-same edition landing surface as the browser console. Runtime-backed actions stay
-closed until the user completes the explicit install, repair, or full re-check
-flow in Settings; the retained `/desktop/setup` route owns that flow without
-replacing the product workspace at every launch.
+Browser builds use history routing. The desktop uses hash routing for bundled
+files. Retired batch pages redirect to `/dashboard`.
 
 ## Source layout
 

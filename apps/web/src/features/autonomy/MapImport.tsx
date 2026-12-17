@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Check, CircleDashed, FolderOpen, LoaderCircle, MapPin, Route, Upload, X } from "lucide-react";
-import type { BrandEditionId } from "../../brand/edition-brand.generated";
+import type { BrandEditionId } from "../../brand/tokens";
 import { AssetInterpretButton } from "./AssetInterpret";
 import {
   createMapUploadImport, getAgentCoreBootstrap, pickMapUpload, processAgentCoreAssetImportJob,

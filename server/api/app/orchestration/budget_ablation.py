@@ -8,14 +8,13 @@ network provider or simulator.  It is not optimizer-performance evidence.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from statistics import median
 from types import SimpleNamespace
 from typing import Any, Literal, cast
 
 from app import models
+from app.json_boundaries import json_digest as _sha256
 from app.orchestration.cognitive_budget import (
     COGNITIVE_POLICY_VERSION,
     COGNITIVE_TRIGGER_POLICY_VERSION,
@@ -74,20 +73,6 @@ class _Case:
     tool_direction_conflict: bool = False
     hard_boundary_candidate: bool = False
     cooldown_reasons: tuple[str, ...] = ()
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def _observed_execution(

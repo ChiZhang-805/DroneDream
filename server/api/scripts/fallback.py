@@ -15,6 +15,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.json_boundaries import pretty_bytes as _json_bytes  # noqa: E402
 from app.orchestration.fallback_campaign import (  # noqa: E402
     HARNESS_FALLBACK_CONTRACT_REFERENCE_ARM,
     build_harness_fallback_contract_campaign,
@@ -56,19 +57,6 @@ CSV_FIELDS = (
 
 def _sha256(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
-
-
-def _json_bytes(artifact: dict[str, Any]) -> bytes:
-    return (
-        json.dumps(
-            artifact,
-            ensure_ascii=False,
-            allow_nan=False,
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n"
-    ).encode("utf-8")
 
 
 def _csv_bytes(artifact: dict[str, Any]) -> bytes:

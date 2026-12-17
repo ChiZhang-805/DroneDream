@@ -94,7 +94,7 @@ import type {
   ExperimentAssistantDocumentContext,
   ExperimentAssistantTurnResponse,
 } from "../types/api";
-import type { BrandEditionId } from "../brand/edition-brand.generated";
+import type { BrandEditionId } from "../brand/tokens";
 
 const TASK_ICON_BY_TYPE: Record<AssistantTaskType, LucideIcon> = {
   control_tuning: SlidersHorizontal,

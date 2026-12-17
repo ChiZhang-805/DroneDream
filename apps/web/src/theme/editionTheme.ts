@@ -3,7 +3,7 @@ import {
   BRAND_PRESENTATION_ONLY,
   EDITION_BRAND_TOKENS,
   type BrandEditionId,
-} from "../brand/edition-brand.generated";
+} from "../brand/tokens";
 
 export type EditionTheme3D = Readonly<{
   primary: number;

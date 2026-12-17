@@ -18,6 +18,7 @@ while str(BACKEND_ROOT) in sys.path:
     sys.path.remove(str(BACKEND_ROOT))
 sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.json_boundaries import canonical_json as _canonical_json  # noqa: E402
 from app.orchestration.budget_evaluation import (  # noqa: E402
     HARNESS_MULTI_TOOL_BUDGET_EVAL_CLAIM_BOUNDARY,
     HARNESS_MULTI_TOOL_BUDGET_EVAL_MANIFEST_SCHEMA_VERSION,
@@ -45,16 +46,6 @@ _TIMING_FIELDS = frozenset(
     }
 )
 _HASH_FIELDS = frozenset({"artifact_sha256", "manifest_sha256"})
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
 
 
 def _sha256_bytes(value: bytes) -> str:

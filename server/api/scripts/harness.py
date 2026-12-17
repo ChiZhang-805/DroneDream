@@ -14,6 +14,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.json_boundaries import pretty_bytes as _json_bytes  # noqa: E402
 from app.orchestration.harness_ablation import (  # noqa: E402
     build_harness_ablation_artifact,
 )
@@ -34,19 +35,6 @@ CSV_FIELDS = (
     "full_contract_correct",
     "ablated_contract_correct",
 )
-
-
-def _json_bytes(artifact: dict[str, Any]) -> bytes:
-    return (
-        json.dumps(
-            artifact,
-            ensure_ascii=False,
-            allow_nan=False,
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n"
-    ).encode("utf-8")
 
 
 def _csv_bytes(artifact: dict[str, Any]) -> bytes:

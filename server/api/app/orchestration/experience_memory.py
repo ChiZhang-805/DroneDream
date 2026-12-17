@@ -10,7 +10,6 @@ parameter values, holdout details, credentials, or simulator output.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from datetime import datetime, timedelta, timezone
 
@@ -18,6 +17,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app import models
+from app.json_boundaries import ascii_json as _canonical_json
 from app.model_harness.domains import (
     MODEL_HARNESS_DOMAIN_VALUES,
     OPTIMIZATION_CONTROL_TUNING_DOMAIN,
@@ -60,16 +60,6 @@ def _memory_is_enabled(db: Session, *, user_id: str) -> bool:
 def _utc(value: datetime | None = None) -> datetime:
     resolved = value or datetime.now(timezone.utc)
     return resolved if resolved.tzinfo is not None else resolved.replace(tzinfo=timezone.utc)
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=True,
-        allow_nan=False,
-    )
 
 
 def _sha256_json(value: object) -> str:

@@ -81,7 +81,7 @@ import { UniversalModeSwitch } from "./components/ModeSwitch";
 import {
   EDITION_BRAND_TOKENS,
   type BrandEditionId,
-} from "./brand/edition-brand.generated";
+} from "./brand/tokens";
 import {
   getDesktopWindowHandle,
   isDesktopRuntime,

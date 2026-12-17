@@ -21,7 +21,7 @@ import {
   ADOPT_DESKTOP_AUTH_EVENT,
   DESKTOP_AUTH_REFRESH_FAILED_EVENT,
 } from "./desktopActivation";
-import { clearBrowserAuthSessionRefresh } from "./browserAuth";
+import { clearBrowserAuthSessionRefresh, providerRedirectUrl } from "./browserAuth";
 import { getAuthAccessToken, setAuthAccessToken } from "./tokenStore";
 import {
   appleAuthEnabled,
@@ -291,39 +291,6 @@ function requireClient() {
     throw new Error("Cloud account access is not configured for this build.");
   }
   return supabaseClient;
-}
-
-const PUBLIC_AUTH_RETURN_PATHS = new Set([
-  "/",
-  "/product/",
-  "/pricing/",
-  "/manual/",
-  "/community/",
-  "/organization/",
-]);
-
-export function providerRedirectUrl(currentHref = window.location.href): string {
-  // Keep only a known same-origin destination. Desktop authorization must
-  // preserve its one-time request ID so social sign-in can resume consent.
-  const current = new URL(currentHref);
-  const redirect = new URL("/", current.origin);
-  const normalizedPath = current.pathname === "/"
-    ? "/"
-    : `${current.pathname.replace(/\/+$/u, "")}/`;
-
-  if (current.pathname === "/console" || current.pathname.startsWith("/console/")) {
-    redirect.pathname = "/console/assistant";
-  } else if (normalizedPath === "/oauth/consent/") {
-    const authorizationId = current.searchParams.get("authorization_id")?.trim() ?? "";
-    redirect.pathname = "/oauth/consent";
-    if (/^[A-Za-z0-9._~-]{8,512}$/u.test(authorizationId)) {
-      redirect.searchParams.set("authorization_id", authorizationId);
-    }
-  } else if (PUBLIC_AUTH_RETURN_PATHS.has(normalizedPath)) {
-    redirect.pathname = normalizedPath;
-  }
-
-  return redirect.toString();
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

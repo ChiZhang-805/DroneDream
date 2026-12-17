@@ -3,7 +3,7 @@ import fieldLockup from "../../../../shared/brand/icons/field-lockup.png";
 import labLockup from "../../../../shared/brand/icons/lab-lockup.png";
 import simLockup from "../../../../shared/brand/icons/sim-lockup.png";
 import universalLockup from "../../../../shared/brand/icons/universal-lockup.png";
-import type { BrandEditionId } from "../brand/edition-brand.generated";
+import type { BrandEditionId } from "../brand/tokens";
 
 const LOCKUPS = {
   universal: universalLockup,

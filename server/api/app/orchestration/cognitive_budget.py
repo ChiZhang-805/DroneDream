@@ -31,6 +31,8 @@ from app.benchmarking.adaptive_triggers import (
     BENCHMARK_ADAPTIVE_DIAGNOSIS_REASONS,
     BENCHMARK_ADAPTIVE_TRIGGER_POLICY_VERSION,
 )
+from app.json_boundaries import canonical_json as canonical_json
+from app.json_boundaries import json_digest as sha256_json
 from app.optimization.outcome_taxonomy import (
     classify_trial_outcome,
     is_optimizer_learning_failure,
@@ -212,20 +214,6 @@ class CognitiveTriggerEvaluation:
     @property
     def critic_required(self) -> bool:
         return bool(self.critic_reasons)
-
-
-def canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-
-
-def sha256_json(value: object) -> str:
-    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def sha256_text(value: str) -> str:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Any
 from uuid import uuid4
 
@@ -11,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app import models, schemas
+from app.json_boundaries import json_digest as _sha256
 from app.optimization.scenarios import ScenarioRun
 from app.orchestration.qualification import (
     QUALIFICATION_CONTRACT_SCHEMA,
@@ -34,20 +33,6 @@ _LEGACY_HOLDOUT_POLICIES = frozenset(
 
 class QualificationDispatchError(QualificationContractError):
     """Raised when a Job/Candidate cannot enter the sealed screening gate."""
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def sealed_contract_for_job(

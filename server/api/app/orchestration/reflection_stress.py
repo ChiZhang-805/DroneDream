@@ -8,11 +8,10 @@ the pilot-informed synthetic protocol is not a confirmatory benchmark.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import statistics
 from typing import Any, cast
 
+from app.json_boundaries import json_digest as _sha256
 from app.orchestration.component_ablation import (
     HARNESS_COMPONENT_ABLATION_ARMS,
     HARNESS_COMPONENT_ABLATION_SEED_BLOCKS,
@@ -55,20 +54,6 @@ _RESULT_METRICS = (
     "recovered_trials",
     "evidence_completeness_rate",
 )
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def build_harness_reflection_outcome_stress_manifest() -> dict[str, Any]:

@@ -1,11 +1,44 @@
 import { fileURLToPath } from "node:url";
 
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 const serializedRelease = process.env.DRONEDREAM_RELEASE_JSON;
 if (serializedRelease) JSON.parse(serializedRelease);
+
+// The classic client chooses the view from the browser URL. Serve one shell
+// in development and emit static entry points for hosts without rewrites.
+function classicPages(): Plugin {
+  const pages = ["cli", "community", "manual", "organization", "pricing", "product"];
+  return {
+    name: "classic-pages",
+    configureServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        const url = new URL(request.url ?? "/", "http://localhost");
+        const route = url.pathname.replace(/\/(index\.html)?$/, "");
+        if (pages.some((page) => route === "/classic/" + page)) {
+          request.url = "/classic/index.html" + url.search;
+        }
+        next();
+      });
+    },
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        const shell = bundle["classic/index.html"];
+        if (shell?.type !== "asset") this.error("Missing classic site entry");
+        for (const page of pages) {
+          this.emitFile({
+            type: "asset",
+            fileName: "classic/" + page + "/index.html",
+            source: shell.source,
+          });
+        }
+      },
+    },
+  };
+}
 
 export default defineConfig(({ mode, isPreview }) => {
   const env = loadEnv(mode, projectRoot, "");
@@ -18,7 +51,7 @@ export default defineConfig(({ mode, isPreview }) => {
   }
 
   return {
-    plugins: [react()],
+    plugins: [react(), classicPages()],
     define: {
       // The public website uses the shared/universal product surface. Defining
       // the edition here keeps shared brand and capability modules safe when
@@ -45,12 +78,6 @@ export default defineConfig(({ mode, isPreview }) => {
           community: `${projectRoot}community/index.html`,
           cli: `${projectRoot}cli/index.html`,
           classic: `${projectRoot}classic/index.html`,
-          classicProduct: `${projectRoot}classic/product/index.html`,
-          classicPricing: `${projectRoot}classic/pricing/index.html`,
-          classicManual: `${projectRoot}classic/manual/index.html`,
-          classicCommunity: `${projectRoot}classic/community/index.html`,
-          classicCli: `${projectRoot}classic/cli/index.html`,
-          classicOrganization: `${projectRoot}classic/organization/index.html`,
           privacy: `${projectRoot}privacy/index.html`,
           terms: `${projectRoot}terms/index.html`,
           organization: `${projectRoot}organization/index.html`,

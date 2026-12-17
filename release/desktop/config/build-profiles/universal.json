@@ -39,11 +39,11 @@
     "sourceFiles": [
       {
         "path": "apps/web/src/AppShell.tsx",
-        "sha256": "4fc0738fcc158b445a9e44d9f22674ef7c7a084577b7aca4c5711fac8230df14"
+        "sha256": "25eae2e0656371dadc0b1f5b4853f7baa23448a9413e6a4493d403a94d4039b9"
       },
       {
         "path": "apps/web/src/components/EditionSettings.tsx",
-        "sha256": "691d89a78f561a3a188c22d480dfcac84cfe9e53c82efe90fe1a2cc3d0e080ef"
+        "sha256": "900af6f705dd6281e52934ca0741a610bd0a65ef58a9ab6380e7ccd523d9c44e"
       },
       {
         "path": "apps/web/src/components/Updates.tsx",
@@ -55,15 +55,15 @@
       },
       {
         "path": "apps/web/src/features/distribution/universalMode.ts",
-        "sha256": "cb2065eb7bcaf5fa72945580445f32536754c805a98ef3efb6e0ce31c50cd2e8"
+        "sha256": "e058bf3a3c85b2cd69aadda7c0c27e7bc92ef108a6a45c6c4f875f52365f1e6b"
       },
       {
         "path": "apps/web/src/styles.css",
-        "sha256": "988420e0c388efda0ab4ce3cda9a083edd5b92d7b6f70882d13f5c69ace417e2"
+        "sha256": "421570112271ae85467fc8cdab660ffd0c3ac2f92c593d4a7f65ec3ed58bc87b"
       },
       {
         "path": "apps/web/src/theme/ThemeProvider.tsx",
-        "sha256": "984387455300c2de90daafd55c49a5ac78d9cb4a2b625a914423541f1d3fc0e2"
+        "sha256": "671f8de200b3f8d1a533840b9190df98fba02928047a3495088cd1f592f1beb8"
       },
       {
         "path": "apps/web/src/theme/desktop-frame.css",
@@ -71,7 +71,7 @@
       },
       {
         "path": "apps/web/src/theme/editionTheme.ts",
-        "sha256": "1eee917aa087c8fe99261a69c96823c50a9992b2c415c8a81373fbe9d88ecf07"
+        "sha256": "3141be058279c49f748d6e3f00d829a7386341935093f9489887ae3ecaf02ebe"
       },
       {
         "path": "apps/web/src/desktop/captionMenu.ts",
@@ -112,7 +112,7 @@
   "integratedWorkspaceUiContract": {
     "contractId": "dronedream-universal-integrated-workspaces/v2",
     "manifest": "release/desktop/config/universal/workspaces.json",
-    "sha256": "cb413f6e299c8d22a511ecd40ad110ea2a20dbe03615a3df441c0749eabc8e03",
+    "sha256": "38f18cbe5db41177ce870a68919a685bb83f5d98d5906869ab2fe2b51a69fa92",
     "sourceFileCount": 12,
     "workspaceModes": [
       "sim",
@@ -168,23 +168,23 @@
       "sourceFiles": [
         {
           "path": "apps/web/src/pages/AutonomyPlatform.tsx",
-          "sha256": "39f469e908446ff76e69ed6d75ad4d06522b5c866a8166b4527c66dbdbc8f883"
+          "sha256": "18a6617de994b937eb4289f8cc8c36db705500eea4ff68de3262f06aa376e723"
         },
         {
           "path": "apps/web/src/features/autonomy/agentCore.ts",
-          "sha256": "966ccce0d82cbac005d60af1363e0eb8660a9ba0f0e5ceb42bb321838404e35c"
+          "sha256": "7994fe5042250182c5c916dfec210406215ecc0359b9a66bcd900b814645424d"
         },
         {
           "path": "apps/web/src/features/autonomy/corePlanning.ts",
-          "sha256": "9e3d9695bcc9109bb2ef9aa163d83763b4fc7ee8da40712e6553748c505f1bed"
+          "sha256": "34aa12b03177acf76d21dce07659a3eb1b475ecf8b3b7962bcc8c5e6830f31f0"
         },
         {
           "path": "apps/web/src/features/autonomy/assetLibrary.ts",
-          "sha256": "f171a175c21b74007bb7d440c5bfc92bf46b4df2405207c04600369fd25f51f6"
+          "sha256": "2715f8d61d2bdcd9306da77df69efacddb85f138533f2f205144c74fdfb03e80"
         },
         {
           "path": "apps/web/src/features/autonomy/autonomyPlanning.ts",
-          "sha256": "3bb710852c3a96f0ae35558212794acba5cb617eca876a121e74cd4940622e8a"
+          "sha256": "ae654d30f5c39891b4c09793e2aa41d3ee0731da08959b6730a844573c7fa35c"
         },
         {
           "path": "server/api/app/task_workflows.py",

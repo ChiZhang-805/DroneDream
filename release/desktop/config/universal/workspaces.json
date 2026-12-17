@@ -58,8 +58,8 @@
       "integration": "semantic-universal-profile-and-final-field-adaptation"
     },
     {
-      "path": "apps/web/tests/Assistant.test.tsx",
-      "sha256": "86185157fec9155f55f55d164acf6ad3d337d5797a1292a40d77a4dea29b17b3",
+      "path": "apps/web/tests/mission/Assistant.test.tsx",
+      "sha256": "7957af0a0d3b50d8ac8cf07e39c29f4e86947d5e2fc1d1745070e3e305d30fd7",
       "donorEdition": "field",
       "donorBlob": "1311d713f1b5909e8731d99946706e069b83f93c",
       "integration": "semantic-universal-auth-and-workflow-adaptation"
@@ -108,14 +108,14 @@
     },
     {
       "path": "apps/web/src/pages/ExperimentAssistant.tsx",
-      "sha256": "89878b94f50b94c6d353b11180707a0f659340da7aebcb25ecd446fd40aaca78",
+      "sha256": "0ddce04c0c9b7d4573e7023984900308f5169a51728017a4c4d2c1aa27235f19",
       "donorEdition": "lab",
       "donorBlob": "c0bcfc6042582014a35e28ce2ff1f01bde3f44ad",
       "integration": "semantic-active-universal-workspace-theme"
     },
     {
       "path": "apps/web/src/styles.css",
-      "sha256": "988420e0c388efda0ab4ce3cda9a083edd5b92d7b6f70882d13f5c69ace417e2",
+      "sha256": "421570112271ae85467fc8cdab660ffd0c3ac2f92c593d4a7f65ec3ed58bc87b",
       "donorEdition": "lab",
       "donorBlob": "96deedb311f92dc2b7a058f9a61324509f9dd702",
       "integration": "semantic-universal-workspaces-and-canonical-navigation-theme"

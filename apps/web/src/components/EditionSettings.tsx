@@ -17,7 +17,7 @@ import {
   type RefObject,
 } from "react";
 
-import type { BrandEditionId } from "../brand/edition-brand.generated";
+import type { BrandEditionId } from "../brand/tokens";
 
 export type SettingsSurfaceTabId = "general" | "memory" | "model" | "course" | "runtime" | "administration";
 

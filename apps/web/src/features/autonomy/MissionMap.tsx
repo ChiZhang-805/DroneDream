@@ -1,4 +1,5 @@
-import type { AgentCoreLiveTelemetry } from "./agentCore";
+import { useEffect, useState } from "react";
+import { getLiveMap, type AgentCoreLiveTelemetry } from "./agentCore";
 import type { AutonomyVector3 } from "./workspaceStore";
 
 type PlanarPoint = { x: number; y: number };
@@ -48,15 +49,50 @@ export function InlineMissionMap({
   telemetry,
   bounds,
   previewUrl,
+  catalogKey,
+  threadId,
 }: {
+  threadId?: string;
   chinese: boolean;
   routePositions: AutonomyVector3[];
   telemetry: AgentCoreLiveTelemetry | null;
   bounds: AutonomyVector3;
-  previewUrl: string | null;
+  catalogKey?: string | null;
+  previewUrl?: string | null;
 }) {
+  const mapId = telemetry?.map_id;
+  const digest = telemetry?.map_content_sha256;
+  const [registered, setRegistered] = useState<{
+    url: string; transform: string; width: number; height: number;
+  } | null>(null);
+  useEffect(() => {
+    setRegistered(null);
+    const abort = new AbortController();
+    let url: string | undefined;
+    async function load() {
+      if (threadId && mapId && digest) {
+        const asset = await getLiveMap(threadId, mapId, digest).catch(() => null);
+        if (abort.signal.aborted) return;
+        if (asset) {
+          url = URL.createObjectURL(asset.image);
+          setRegistered({ url, width: asset.width, height: asset.height, transform: asset.transform });
+          return;
+        }
+      }
+      if (!catalogKey) return;
+      const { loadGeometry } = await import("./scene");
+      const geometry = await loadGeometry(catalogKey, abort.signal);
+      const ground = geometry.primitives.find(p => p.semantic === "terrain");
+      if (!ground || !geometry.texture_url || abort.signal.aborted) return;
+      const x = ground.center_x - ground.size_x / 2;
+      const y = -ground.center_y - ground.size_y / 2;
+      setRegistered({ url: import.meta.env.BASE_URL + geometry.texture_url,
+        width: ground.size_x, height: ground.size_y, transform: "translate(" + x + " " + y + ")" });
+    }
+    void load().catch(() => { /* The measured route remains usable without imagery. */ });
+    return () => { abort.abort(); if (url) URL.revokeObjectURL(url); };
+  }, [catalogKey, digest, mapId, threadId]);
   const route = planarRoute(routePositions);
-  const view = routeViewBox(route, bounds);
   const start = route[0] ?? null;
   const roundTrip = Boolean(start && route.length > 2 && pointDistance(start, route.at(-1)!) < 2);
   const destinationIndex = start && roundTrip
@@ -68,6 +104,7 @@ export function InlineMissionMap({
   const aircraft = telemetry && typeof telemetry.east_m === "number" && typeof telemetry.north_m === "number"
     ? { x: telemetry.east_m, y: -telemetry.north_m }
     : null;
+  const view = routeViewBox(aircraft ? [...route, aircraft] : route, bounds);
   const fontSize = Math.max(2.4, Math.min(4.2, view.width * 0.022));
   const heading = telemetry?.mode === "simulation" ? telemetry.body_heading_deg : null;
   const markerRadius = Math.max(1.35, Math.min(2.4, view.width * 0.014));
@@ -88,10 +125,13 @@ export function InlineMissionMap({
     <svg
       className="autonomy-inline-mission-map"
       viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
-      preserveAspectRatio="xMidYMid slice"
+      preserveAspectRatio="xMidYMid meet"
       aria-hidden="true"
     >
-      {previewUrl ? (
+      {registered ? (
+        <image href={registered.url} width={registered.width} height={registered.height}
+          transform={registered.transform} preserveAspectRatio="none" />
+      ) : previewUrl ? (
         <image
           href={previewUrl}
           x={-bounds.x / 2}

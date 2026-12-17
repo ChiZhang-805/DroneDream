@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.json_boundaries import canonical_json as _canonical_json
 from app.optimization.scenarios import ScenarioRun, holdout_matrix, training_matrix
 from app.schemas import ScenarioSuiteConfig
 
@@ -177,16 +178,6 @@ class QualificationRuleV1:
 
 
 RULE_V1 = QualificationRuleV1()
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def qualification_rule_sha256(rule: QualificationRuleV1 = RULE_V1) -> str:

@@ -6,7 +6,7 @@ import { AppUpdaterProvider } from "../desktop/updaterContext";
 import { EditionThemeProvider } from "../theme/ThemeProvider";
 import { FieldLocaleProvider } from "./LocaleProvider";
 import { FieldRoot } from "./FieldRoot";
-import "../brand/edition-brand.generated.css";
+import "../brand/tokens.css";
 import "../styles.css";
 import "./field.css";
 import "../desktop/launcher.css";

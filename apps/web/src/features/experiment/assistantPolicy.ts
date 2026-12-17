@@ -1,4 +1,4 @@
-import type { BrandEditionId } from "../../brand/edition-brand.generated";
+import type { BrandEditionId } from "../../brand/tokens";
 
 export const ASSISTANT_ARTIFACT_KINDS = [
   "autonomy_mission_plan",

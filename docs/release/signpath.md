@@ -47,7 +47,7 @@ user numbers, student eligibility, reputation, or a guaranteed acceptance decisi
    private incubation history, real session exports, and account data remain
    excluded. The release must bind the exact public Core commit it builds.
 2. The author explicitly granted MIT rights to School Map and My Drone on
-   2026-09-16. Core's `docs/asset-license.md` and hash-scoped
+   2026-09-16. Core's `docs/assets/license.md` and hash-scoped
    `runtime/asset-licenses.json` supply the later grant without changing
    the historical `NOASSERTION` metadata or qualification-bound archive bytes.
    Third-party dependencies, weights, and datasets still need their own verified

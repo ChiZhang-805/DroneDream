@@ -31,29 +31,6 @@ IGNORED_PARTS = {
     "site-dist",
     "target",
 }
-TEXT_SUFFIXES = {
-    ".cjs",
-    ".conf",
-    ".css",
-    ".html",
-    ".ini",
-    ".js",
-    ".json",
-    ".md",
-    ".mjs",
-    ".nsh",
-    ".ps1",
-    ".py",
-    ".rs",
-    ".service",
-    ".sh",
-    ".toml",
-    ".ts",
-    ".tsx",
-    ".txt",
-    ".yaml",
-    ".yml",
-}
 TEXT_NAMES = {
     ".dockerignore",
     ".env.example",
@@ -74,6 +51,92 @@ SECRET_PATTERNS = {
     "OpenAI API key": re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b"),
 }
 SECRET_SENTINELS = ("sk-contract-persistence-test",)
+
+
+PUBLIC_TEXT_SUFFIXES = {
+    ".css",
+    ".html",
+    ".ini",
+    ".js",
+    ".json",
+    ".jsx",
+    ".md",
+    ".ps1",
+    ".py",
+    ".sdf",
+    ".sh",
+    ".toml",
+    ".ts",
+    ".tsx",
+    ".txt",
+    ".xml",
+    ".yaml",
+    ".yml",
+}
+TEXT_SUFFIXES = PUBLIC_TEXT_SUFFIXES | {
+    ".cjs",
+    ".conf",
+    ".mjs",
+    ".nsh",
+    ".rs",
+    ".service",
+}
+EXPERIMENT_SEQUENCE_LABEL = re.compile(r"(?i)(?<![a-z0-9$])r[0-9]{1,3}(?![a-z0-9])")
+VISIBLE_REVISION_LABEL = re.compile(r"R\{[^}\n]*revision")
+VISIBLE_INTERNAL_VERSION_EXPRESSION = re.compile(
+    r"(?i)(?:>\s*|·\s*)v\{[^}\n]*(?:plugin|template|aircraft|mapPack|generated_files|catalog)"
+    r"[^}\n]*version[^}\n]*\}"
+)
+VISIBLE_INTERNAL_VERSION_ROW = re.compile(
+    r'(?i)(?:"Version"|"版本")[^\n]*`v\$\{'
+    r"(?:aircraft|mapPack|plugin|template|catalog)[^}\n]*version\}"
+)
+VISIBLE_INTERNAL_VERSION_COPY = re.compile(
+    r"(?i)(?:template|scenario|plugin|map|aircraft|vehicle|harness|artifact|catalog)"
+    r"[^\n]{0,60}\bv\{\{?version"
+)
+
+# These files bind literal names owned by third parties or installer-language
+# register syntax. Their numeric tokens are not DroneDream experiment labels.
+EXTERNAL_LITERAL_FILES = {
+    "tools/check-repository.py",
+    "server/api/app/benchmarking/method_inventory.py",
+    "server/api/app/benchmarking/pycma.py",
+    "apps/desktop/scripts/verify-removal.ps1",
+    "apps/desktop/scripts/verify-template.ps1",
+    "apps/web/src/features/settings/providers.ts",
+}
+
+
+def _documented_external_reference(relative: str, line: str) -> bool:
+    if relative == "docs/product/PROJECT_MEMORY.md":
+        # The naming prohibition quotes examples; R2 is also Cloudflare's product name.
+        return line.startswith("- 普通代码、文档、图片和目录更新") or (
+            line.startswith("- 下载加速") and "Cloudflare R2" in line
+        )
+    return relative == "docs/development/development-and-release.md" and line.startswith(
+        "- 核心收据：`TestRuns/"
+    )
+
+
+def public_label_errors(path: Path, text: str) -> list[str]:
+    relative = path.as_posix()
+    if relative in EXTERNAL_LITERAL_FILES or path.suffix.lower() not in PUBLIC_TEXT_SUFFIXES:
+        return []
+    frontend = relative.startswith("apps/web/src/") and path.suffix.lower() in {".ts", ".tsx"}
+    violations: list[str] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        experiment = EXPERIMENT_SEQUENCE_LABEL.search(line) and not _documented_external_reference(
+            relative, line
+        )
+        visible_version = frontend and (
+            VISIBLE_INTERNAL_VERSION_EXPRESSION.search(line)
+            or VISIBLE_INTERNAL_VERSION_ROW.search(line)
+            or VISIBLE_INTERNAL_VERSION_COPY.search(line)
+        )
+        if experiment or VISIBLE_REVISION_LABEL.search(line) or visible_version:
+            violations.append(f"{relative}:{number}: internal experiment or component label")
+    return violations
 
 
 def project_files() -> list[Path]:
@@ -157,6 +220,12 @@ def main() -> int:
         except UnicodeDecodeError as exc:
             errors.append(f"{relative_path}: invalid UTF-8 ({exc})")
             continue
+        errors.extend(public_label_errors(relative_path, text))
+        if relative_path.suffix == ".py":
+            try:
+                compile(text, str(relative_path), "exec", dont_inherit=True)
+            except SyntaxError as exc:
+                errors.append(f"{relative_path}:{exc.lineno}: {exc.msg}")
         if "\ufffd" in text:
             errors.append(f"{relative_path}: contains a Unicode replacement character")
         if "\x00" in text:

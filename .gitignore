@@ -14,7 +14,7 @@ dist/
 .vite/
 *.tsbuildinfo
 *.log
-!server/api/tests/fixtures/test_run_receipt_v1.log
+!server/api/tests/fixtures/receipt.txt
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -52,3 +52,4 @@ tmp/
 /server/database/.temp/
 /runtime/installer/out/
 /output/
+/supabase/.temp/

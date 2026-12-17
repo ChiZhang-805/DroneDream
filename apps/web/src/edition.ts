@@ -1,4 +1,4 @@
-import type { BrandEditionId } from "./brand/edition-brand.generated";
+import type { BrandEditionId } from "./brand/tokens";
 import type { UniversalWorkspaceId } from "./features/distribution/universalMode";
 
 export const BUILD_EDITION: BrandEditionId = __DRONEDREAM_BUILD_EDITION__;

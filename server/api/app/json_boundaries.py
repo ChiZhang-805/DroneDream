@@ -1,6 +1,37 @@
-"""Small parser-independent bounds for JSON accepted from untrusted sources."""
+"""Bound JSON inputs and preserve the byte formats used by evidence and receipts."""
 
 from __future__ import annotations
+
+import hashlib
+import json
+
+
+def canonical_json(value: object) -> str:
+    """Compact, sorted JSON for UTF-8 receipts and deterministic comparisons."""
+    return json.dumps(
+        value, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True
+    )
+
+
+def ascii_json(value: object) -> str:
+    """Preserve the ASCII escapes used by experience memory identities."""
+    return json.dumps(
+        value, ensure_ascii=True, allow_nan=False, separators=(",", ":"), sort_keys=True
+    )
+
+
+def canonical_bytes(value: object) -> bytes:
+    return canonical_json(value).encode("utf-8")
+
+
+def json_digest(value: object) -> str:
+    return hashlib.sha256(canonical_bytes(value)).hexdigest()
+
+
+def pretty_bytes(value: object) -> bytes:
+    """Readable experiment exports use two spaces and exactly one trailing newline."""
+    text = json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True)
+    return (text + "\n").encode("utf-8")
 
 
 def json_nesting_within_limit(raw: bytes, maximum_depth: int = 128) -> bool:

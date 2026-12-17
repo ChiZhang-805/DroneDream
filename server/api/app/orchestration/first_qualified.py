@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
@@ -13,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models
+from app.json_boundaries import json_digest as _sha256
 from app.optimization.outcome_contract import selection_order_key
 from app.orchestration.acceptance import AcceptanceResult
 from app.orchestration.events import record_event
@@ -49,20 +48,6 @@ _TIMEOUT_CODES = frozenset({FAILURE_TIMEOUT, FAILURE_EXECUTION_TIMEOUT})
 
 class FirstQualifiedFreezeError(ValueError):
     """Raised when first-qualified ordering or evidence is not trustworthy."""
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def _utc(value: datetime) -> datetime:

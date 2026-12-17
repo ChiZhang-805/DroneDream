@@ -11,7 +11,7 @@ import torch
 from PIL import Image
 
 spec = importlib.util.spec_from_file_location(
-    "photo_gaussians", Path(__file__).resolve().parents[1] / "train-gaussians.py"
+    "photo_gaussians", Path(__file__).resolve().parents[1] / "photos/train-gaussians.py"
 )
 photo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(photo)
@@ -88,7 +88,7 @@ class PhotoScaleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location(
-            "photo_scale", Path(__file__).resolve().parents[1] / "measure-scale.py"
+            "photo_scale", Path(__file__).resolve().parents[1] / "photos/measure-scale.py"
         )
         cls.scale = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.scale)

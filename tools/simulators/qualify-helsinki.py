@@ -283,7 +283,7 @@ def route_contract(
     nodes[start_id]["position_m"]["z"] = altitude_m
     nodes[goal_id]["position_m"]["z"] = altitude_m
     from dronedream_agent_core.contracts import MapAsset, RouteQuery
-    from dronedream_agent_core.map_planner import KnownMapMetricPlanner, MetricPlannerPolicy
+    from dronedream_agent_core.maps.planner import KnownMapMetricPlanner, MetricPlannerPolicy
 
     planner = KnownMapMetricPlanner(
         graph=MapAsset.model_validate(graph),
@@ -434,8 +434,8 @@ def main() -> int:
     route, track, spawn, points = route_contract(
         map_root, args.cruise_altitude_m, velocity_m_s, vehicle
     )
-    from dronedream_agent_core.collision import validate_route_clearance
     from dronedream_agent_core.contracts import GraphRoute
+    from dronedream_agent_core.maps.collision import validate_route_clearance
 
     clearance = validate_route_clearance(
         GraphRoute.model_validate(route),

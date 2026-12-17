@@ -12,13 +12,14 @@ seeds, execution, qualification, holdout, and the frozen budget.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from app.json_boundaries import canonical_json as _canonical_json
+from app.json_boundaries import json_digest as _sha256
 from app.orchestration.harness_context import HarnessToolId
 
 HARNESS_BUDGET_PLAN_SCHEMA_VERSION = "1.0"
@@ -463,20 +464,6 @@ class HarnessRevisionValidation(_ClosedModel):
         if not self.accepted and self.model_candidate is not None:
             raise ValueError("rejected revisions cannot carry a model candidate")
         return self
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def build_budget_opportunity(

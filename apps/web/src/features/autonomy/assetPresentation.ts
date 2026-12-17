@@ -174,3 +174,17 @@ export function unrepresentedExternalAssets(
     return true;
   });
 }
+
+export type CatalogGraphNode = {
+  node_id: string;
+  position_m: [number, number, number] | { x: number; y: number; z: number };
+  semantic: string;
+};
+
+export function catalogGraphNodePosition(node: CatalogGraphNode): [number, number, number] | null {
+  const position = node.position_m;
+  const values: [number, number, number] = Array.isArray(position)
+    ? [position[0], position[1], position[2]]
+    : [position.x, position.y, position.z];
+  return values.every(Number.isFinite) ? values : null;
+}

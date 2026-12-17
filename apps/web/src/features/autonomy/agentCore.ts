@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import type { BrandEditionId } from "../../brand/edition-brand.generated";
+import type { BrandEditionId } from "../../brand/tokens";
 import { getAuthAccessToken } from "../auth/tokenStore";
 import type { AutonomyPlannerArtifact } from "./missionHarness";
 import type { AutonomyClarification } from "./workspaceStore";
@@ -745,11 +745,48 @@ export interface AgentCoreLiveSourceCatalog {
   sources: AgentCoreLiveSource[];
 }
 
+export interface FlightPerception {
+  stamp: number;
+  source: string;
+  depth_stamp: number | null;
+  healthy: boolean;
+  velocity: number[];
+  action: string | null;
+  until: number;
+  prediction: number[][];
+  hits: number[][];
+  tracks: number[][];
+  motion?: {origin: number[]; velocity: number[]; until: number}[];
+  looking?: "geometry" | "subject";
+  optical?: "motion" | "direction";
+}
+
 export interface AgentCoreLiveTelemetry {
+  simulation_time_ns?: number;
+  phase?: string;
+  review?: { stage: string; stamp: number };
+  perception?: FlightPerception;
+  fusion?: {
+    readback_ms: number | null;
+    navigation_ms?: number;
+    degraded: boolean;
+    aid?: { stamp: number } & Record<"xy" | "z", "fused" | "rejected" | "waiting">;
+    partial?: { stamp: number; rank: number };
+  };
+  rgb_mount?: { position_m:number[]; orientation_wxyz:number[]; fov:number };
   schema_version: "dronedream.live-telemetry.v1";
   mode: "simulation" | "hardware";
   coordinate_frame: "gazebo-enu" | "wgs84";
+  execution_id?: string;
+  map_id?: string;
+  map_content_sha256?: string;
+  map_source_content_sha256?: string;
+  vehicle_id?: string;
+  vehicle_content_sha256?: string;
   body_heading_deg?: number | null;
+  body_rotation_enu?: number[][];
+  collision_center_model_m?: number[];
+  route_points_m?: number[][];
   elapsed_s?: number;
   east_m?: number;
   north_m?: number;
@@ -1276,6 +1313,26 @@ export async function getAgentCoreLiveFrame(threadId: string, sourceId = "gazebo
 
 export function getAgentCoreLiveTelemetry(threadId: string): Promise<AgentCoreLiveTelemetry> {
   return requestJson(`/v1/threads/${encodeURIComponent(threadId)}/live-telemetry`);
+}
+
+export async function getLiveMap(threadId: string, mapId: string, digest: string) {
+  const path = "/v1/threads/" + encodeURIComponent(threadId) + "/live-map";
+  const map = await requestJson<{
+    map_id: string; map_content_sha256: string; coordinate_frame: string;
+    width_px: number; height_px: number; world_to_image: number[];
+  }>(path);
+  if (map.map_id !== mapId || map.map_content_sha256 !== digest || map.coordinate_frame !== "gazebo-enu"
+      || !Array.isArray(map.world_to_image) || map.world_to_image.length !== 6 || !map.world_to_image.every(Number.isFinite)
+      || ![map.width_px, map.height_px].every(n => Number.isInteger(n) && n > 0 && n <= 16384)) return null;
+  const [a, b, c, d, e, f] = map.world_to_image;
+  const det = a * e - b * d;
+  if (Math.abs(det) < 1e-12) return null;
+  // SVG has east right, north up. Invert the registered pixel transform,
+  // including skew, image rotation and a non-centred origin.
+  const transform = [e, d, -b, -a, b * f - e * c, a * f - d * c].map(n => n / det);
+  const bytes = await requestBytes(path + "-image?map_content_sha256=" + encodeURIComponent(digest));
+  const image = new Blob([new Uint8Array(bytes)]);
+  return { image, transform: "matrix(" + transform.join(" ") + ")", width: map.width_px, height: map.height_px };
 }
 
 export async function uploadAgentCoreAttachment(

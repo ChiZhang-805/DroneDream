@@ -10,7 +10,6 @@ migration can move the same payload into an append-only relational ledger.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal
@@ -24,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.json_boundaries import canonical_json as _canonical_json
 from app.optimization.outcome_taxonomy import (
     TRIAL_OUTCOME_CLASSES,
     TRIAL_OUTCOME_TAXONOMY_SCHEMA,
@@ -389,16 +389,6 @@ class CandidateReportEvidenceV3(_FrozenModel):
 
 class CandidateReportEvidenceError(ValueError):
     """Raised when a required Candidate report projection does not verify."""
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_id(value: object) -> str:

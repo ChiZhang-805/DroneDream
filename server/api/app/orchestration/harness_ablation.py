@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from app.json_boundaries import canonical_json as _canonical_json
 from app.optimization.outcome_taxonomy import TRIAL_OUTCOME_TAXONOMY_SCHEMA
 from app.orchestration.decision_harness import (
     HARNESS_FALLBACK_TOOL,
@@ -49,16 +50,6 @@ HARNESS_ABLATION_CLAIM_BOUNDARY = (
 HARNESS_ABLATION_LEGACY_ARTIFACT_SHA256 = (
     "f91a848c84d1766fd728968f4d82d49a9bc3af7fc2cc036da5b99efed62bb8f2"
 )
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
 
 
 def _probe_row(

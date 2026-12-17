@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 
-import { catalogGraphNodePosition, prepareCatalogVehicleMeshes } from "./AssetPreview";
+import { catalogGraphNodePosition } from "./assetPresentation";
+import { prepareCatalogVehicleMeshes } from "./droneModel";
 
 it("keeps shared propeller materials independent during selection and preserves textures", () => {
   const texture = new THREE.Texture();

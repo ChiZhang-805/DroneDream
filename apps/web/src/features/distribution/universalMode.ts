@@ -1,6 +1,6 @@
 import {
   type BrandEditionId,
-} from "../../brand/edition-brand.generated";
+} from "../../brand/tokens";
 
 export const UNIVERSAL_WORKSPACE_IDS = [
   "universal",

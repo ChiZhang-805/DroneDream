@@ -166,11 +166,10 @@ echo $DISPLAY
 
 ```bash
 cd ~/DroneDream
-chmod +x tools/gazebo-vnc.sh
 
 export VNC_PASSWORD='你自己的临时强密码'
 export GEOMETRY='1600x900x24'
-./tools/gazebo-vnc.sh
+bash tools/simulators/vnc.sh
 ```
 
 浏览器打开：
@@ -400,7 +399,7 @@ cd ~/DroneDream
 set -a
 source .env
 set +a
-./tools/dev-backend.sh
+bash tools/dev.sh backend
 ```
 
 Worker：
@@ -410,7 +409,7 @@ cd ~/DroneDream
 set -a
 source .env
 set +a
-./tools/dev-worker.sh
+bash tools/dev.sh worker
 ```
 
 Frontend：

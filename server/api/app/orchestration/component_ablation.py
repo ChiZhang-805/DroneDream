@@ -21,7 +21,6 @@ model, or general causal-performance evidence.
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 import json
 from collections.abc import Callable
@@ -30,6 +29,7 @@ from typing import Any, Literal, cast
 from unittest.mock import patch
 
 from app import models, schemas
+from app.json_boundaries import json_digest
 from app.orchestration import aggregation
 from app.orchestration.harness_context import (
     HARNESS_EVIDENCE_SCHEMA_VERSION,
@@ -43,7 +43,7 @@ from app.orchestration.outcome_campaign import (
     _isolated_session_factory,
     _network_connect_guard,
     _normalized_json,
-    _sha256,
+    _scenario_suite,
 )
 from app.services import jobs as job_services
 
@@ -90,20 +90,6 @@ _RESULT_METRICS = (
     "recovered_trials",
     "evidence_completeness_rate",
 )
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
-def _manifest_sha256(value: dict[str, Any]) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def build_harness_component_ablation_manifest() -> dict[str, Any]:
@@ -225,7 +211,7 @@ def build_harness_component_ablation_manifest() -> dict[str, Any]:
     }
     return {
         **unsigned,
-        "manifest_sha256": _manifest_sha256(unsigned),
+        "manifest_sha256": json_digest(unsigned),
     }
 
 
@@ -238,7 +224,7 @@ def verify_harness_component_ablation_manifest(payload: object) -> dict[str, Any
     declared_hash = manifest.pop("manifest_sha256", None)
     if not isinstance(declared_hash, str) or len(declared_hash) != 64:
         raise ValueError("Harness component-ablation manifest hash is invalid")
-    if declared_hash != _manifest_sha256(manifest):
+    if declared_hash != json_digest(manifest):
         raise ValueError("Harness component-ablation manifest hash does not recompute")
     runtime = payload.get("runtime_contract")
     legacy = (
@@ -251,35 +237,6 @@ def verify_harness_component_ablation_manifest(payload: object) -> dict[str, Any
     if payload != current and not legacy:
         raise ValueError("Harness component-ablation manifest drifted")
     return payload
-
-
-def _scenario_suite(seed_block: int) -> schemas.ScenarioSuiteConfig:
-    return schemas.ScenarioSuiteConfig(
-        common_random_numbers=True,
-        cases=[
-            schemas.ScenarioCaseConfig(
-                id="nominal-training",
-                scenario_type="nominal",
-                seeds=[seed_block + 1],
-            ),
-            schemas.ScenarioCaseConfig(
-                id="wind-training",
-                scenario_type="wind_perturbed",
-                seeds=[seed_block + 2],
-            ),
-            schemas.ScenarioCaseConfig(
-                id="noise-training",
-                scenario_type="noise_perturbed",
-                seeds=[seed_block + 3],
-            ),
-            schemas.ScenarioCaseConfig(
-                id="combined-holdout",
-                scenario_type="combined_perturbed",
-                seeds=[seed_block + 99],
-                holdout=True,
-            ),
-        ],
-    )
 
 
 def _job_request(
@@ -762,8 +719,8 @@ def _run_arm(
         "decision_trace": decision_trace,
         "tool_sequence": tool_sequence,
         "result_metrics": result_metrics,
-        "result_metrics_sha256": _sha256(result_metrics),
-        "outcome_sha256": _sha256(outcome),
+        "result_metrics_sha256": json_digest(result_metrics),
+        "outcome_sha256": json_digest(outcome),
         "outcome": outcome,
     }
 
@@ -972,7 +929,7 @@ def build_harness_component_ablation_artifact() -> dict[str, Any]:
     }
     return {
         **unsigned,
-        "artifact_sha256": _sha256(unsigned),
+        "artifact_sha256": json_digest(unsigned),
     }
 
 
@@ -991,8 +948,8 @@ def _verify_arm(
     if (
         not isinstance(outcome, dict)
         or not isinstance(metrics, dict)
-        or arm.get("outcome_sha256") != _sha256(outcome)
-        or arm.get("result_metrics_sha256") != _sha256(metrics)
+        or arm.get("outcome_sha256") != json_digest(outcome)
+        or arm.get("result_metrics_sha256") != json_digest(metrics)
         or metrics != _result_metrics(outcome)
         or arm.get("network_calls") != 0
         or arm.get("network_connect_guard_enforced") is not True
@@ -1094,7 +1051,7 @@ def verify_harness_component_ablation_artifact(
     declared_hash = artifact.pop("artifact_sha256", None)
     if not isinstance(declared_hash, str) or len(declared_hash) != 64:
         raise ValueError("Harness component-ablation artifact hash is invalid")
-    if declared_hash != _sha256(artifact):
+    if declared_hash != json_digest(artifact):
         raise ValueError("Harness component-ablation artifact hash does not recompute")
     if (
         artifact.get("schema_version") != HARNESS_COMPONENT_ABLATION_SCHEMA_VERSION

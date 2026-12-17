@@ -22,45 +22,64 @@ server/worker/.venv/bin/pip install -e "server/worker[dev]"
 ### Frontend
 
 ```bash
-cd apps/web
-npm ci
+npm ci --prefix apps/web
 ```
 
 ## Run services
 
 ```bash
 # terminal 1
-./tools/dev-backend.sh
+bash tools/dev.sh backend
 
 # terminal 2
-./tools/dev-worker.sh
+bash tools/dev.sh worker
 
 # terminal 3
-./tools/dev-frontend.sh
+bash tools/dev.sh frontend
 ```
 
 Launch all three commands from the repository root. The backend and worker
 helpers load the same root `.env` and pin the fallback SQLite URL to the same
 database file.
 
+## Asset tools
+
+Use the tool for the source you have. Read `--help` before choosing input and
+output directories. Keep build products separate from the original data.
+
+| Input | Entry | Output and environment |
+| --- | --- | --- |
+| PX4 models | [Aircraft builder](../../tools/aircraft/build-aircraft.py) | Resolve SDF with `--resolve-sdf` under Gazebo's system Python. Use the [preview dependencies](../../tools/aircraft/requirements.txt) to export GLB. |
+| Map imagery | [Package map](../../tools/maps/package-map.py) · [Helsinki builder](../../tools/maps/build-helsinki.py) | Prepare a local Gazebo map or rebuild city assets with the [map dependencies](../../tools/maps/requirements.txt). |
+| 3D Tiles | [City mesh builder](../../tools/maps/build-city.py) | Run `blender --background --factory-startup --python tools/maps/build-city.py -- --help`. Blender supplies the mesh libraries for aligned visual and collision geometry. |
+| Photographs | [Reconstruction](../../tools/photos/reconstruct-photos.py) · [scale](../../tools/photos/measure-scale.py) · [Gaussian training](../../tools/photos/train-gaussians.py) | The sparse reconstruction needs scale verification. Keep [CUDA training dependencies](../../tools/photos/requirements.txt) in their own environment. |
+| Simulation display | [Virtual desktop](../../tools/simulators/vnc.sh) | See [setup](setup.md) for Xvfb and noVNC on a headless host. |
+
 ## Quality gates
 
-Use existing scripts (recommended):
+Run `bash tools/check.sh all` to check the repository, API, worker and workbench. Choose `repository`, `backend`,
+`worker` or `frontend` to run one group. A named group fails if its tools are
+missing. With no arguments the script checks available tools and reports skips.
+Use `--strict` or `CHECK_STRICT=1` to require all tools in that mode.
 
-- `./tools/check-backend.sh`
-- `./tools/check-worker.sh`
-- `./tools/check-frontend.sh`
-- `./tools/check-all.sh`
+`BACKEND_PYTHON` and `WORKER_PYTHON` override the virtual environment paths.
+The repository check validates Python syntax, public labels, links, encodings,
+configuration files and potential secrets in a single pass. It uses Python 3.11
+or newer and Git. The API group also checks [contracts](../../server/api/scripts/contracts.py)
+and the source digests for managed plugins. After an intentional plugin change,
+review the source, run `python server/api/scripts/contracts.py` and check the
+manifest diff. The worker group runs both lint and entry point tests.
 
-Equivalent manual commands:
+The [API test fixtures](../../server/api/tests/conftest.py) start collection
+with an in-memory SQLite database. Job tests bind their own temporary databases.
+Both direct calls and HTTP tests write reports and simulator output under
+`tmp_path`. Use the configured artifact roots in tests so a run leaves the
+developer's database and job history untouched.
 
-```bash
-server/api/.venv/bin/python -m ruff check server/api
-server/api/.venv/bin/python -m mypy server/api/app
-server/api/.venv/bin/python -m pytest server/api
-server/worker/.venv/bin/python -m ruff check server/worker
-cd apps/web && npm run typecheck && npm run lint && npm run build && npm test
-```
+[JSON helpers](../../server/api/app/json_boundaries.py) keep compact receipt
+bytes, ASCII-escaped memory keys and formatted exports distinct. Use
+`json_digest` for compact UTF-8 receipts. Preserve the original encoding when
+verifying historical records.
 
 ### Build verification lessons
 

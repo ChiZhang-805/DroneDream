@@ -31,9 +31,9 @@ from pydantic import BaseModel, ConfigDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "Agent-Core" / "src"))
 
-from dronedream_agent_core.image_cache import ModelImageCache
 from dronedream_agent_core.model_harness.model_port import ProviderSettings, StructuredModelPort
-from dronedream_agent_core.rgb_tensor import forward_rgb_tensor
+from dronedream_agent_core.vision.image_cache import ModelImageCache
+from dronedream_agent_core.vision.rgb_tensor import forward_rgb_tensor
 
 PRODUCT = Path(__file__).resolve().parents[2]
 WORKSPACE = PRODUCT.parent

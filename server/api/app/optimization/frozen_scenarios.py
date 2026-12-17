@@ -9,12 +9,11 @@ the final thresholds and runtime inventory in a successor registry.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
+from app.json_boundaries import json_digest as _sha256
 from app.optimization.scenarios import scenario_matrix
 from app.schemas import (
     AcceptanceCriteria,
@@ -86,20 +85,6 @@ class _ProblemSpec:
     scenario_config: dict[str, Any] | None = None
     reference_track: tuple[tuple[float, float, float], ...] = ()
     tags: tuple[str, ...] = ()
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 _RECTANGLE_TRACK = (

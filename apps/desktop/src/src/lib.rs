@@ -2,7 +2,7 @@
 mod agent_core;
 mod api_bridge;
 mod app_update;
-mod auth_audit;
+mod auth_receipts;
 mod auth_vault;
 mod browser_auth;
 #[cfg(target_os = "windows")]

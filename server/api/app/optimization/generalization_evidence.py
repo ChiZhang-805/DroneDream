@@ -8,8 +8,6 @@ claiming real-flight or open-world generalization.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 from collections.abc import Mapping
 from typing import Literal, cast
@@ -17,6 +15,7 @@ from typing import Literal, cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app import schemas
+from app.json_boundaries import json_digest as _sha256
 
 GENERALIZATION_EVIDENCE_SCHEMA = "dronedream.validation-generalization-evidence/v1"
 
@@ -276,20 +275,6 @@ class CandidateGeneralizationEvidence(_FrozenModel):
         ):
             raise ValueError("scalar-loss relative degradation is inconsistent")
         return self
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def _finite_number(value: object, *, field_name: str) -> float:

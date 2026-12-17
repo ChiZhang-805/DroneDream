@@ -9,7 +9,6 @@ request identifiers, raw prompts, raw chat, or raw responses.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -22,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models, schemas
+from app.json_boundaries import canonical_json as canonical_json
 
 PROVIDER_REQUEST_ATTEMPT_SCHEMA = (
     "dronedream.provider-network-request-attempt/v1"
@@ -179,16 +179,6 @@ class BoundProviderRequestAccountant:
             latency_ms=latency_ms,
             error_code=error_code,
         )
-
-
-def canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def sha256_text(value: str) -> str:

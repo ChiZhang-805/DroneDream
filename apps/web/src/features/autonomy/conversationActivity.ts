@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { BrandEditionId } from "../../brand/edition-brand.generated";
+import type { BrandEditionId } from "../../brand/tokens";
 
 const pending = new Set<string>();
 const listeners = new Set<() => void>();

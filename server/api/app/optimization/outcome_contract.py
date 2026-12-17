@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 from decimal import Decimal
 from typing import Literal
@@ -11,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app import schemas
+from app.json_boundaries import json_digest as _sha256
 from app.optimization.outcome_evidence import (
     authoritative_outcome_projection,
     candidate_outcome_evidence_required,
@@ -316,20 +315,6 @@ class OptimizationOutcomeContractV1(_FrozenModel):
     domain_failure_policy: OutcomeFailurePolicy
     selection_policy: OutcomeSelectionPolicy
     final_promotion_policy: OutcomePromotionPolicy
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def _decimal(value: float | int) -> str:

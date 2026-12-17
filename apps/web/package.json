@@ -22,7 +22,7 @@
     "test:desktop-browser-auth": "node scripts/verify-auth.mjs",
     "test:admin-layout": "node scripts/verify-admin.mjs",
     "test:software-ui-layout": "node scripts/verify-software.mjs",
-    "test:lab-ui": "vitest run src/lab tests/router.test.ts",
+    "test:lab-ui": "vitest run src/lab tests/shared/router.test.ts",
     "test:lab-ui-layout": "node scripts/verify-lab.mjs",
     "test:sim-startup-layout": "node scripts/verify-startup.mjs",
     "test:desktop-startup-layout": "node scripts/verify-startup.mjs",

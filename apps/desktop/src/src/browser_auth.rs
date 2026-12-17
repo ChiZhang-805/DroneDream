@@ -26,7 +26,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
-use crate::{auth_audit, auth_vault};
+use crate::{auth_receipts, auth_vault};
 
 const AUTH_RESULT_TEMPLATE: &str = include_str!("../browser-auth.html");
 const UNIVERSAL_BRAND_LOCKUP: &[u8] =
@@ -332,7 +332,7 @@ pub fn clear_browser_auth_vault() -> Result<bool, String> {
         Ok(false) => ("local_logout_no_saved_session", None),
         Err(_) => ("local_logout_failed", Some("credential_vault_failed")),
     };
-    let receipt = auth_audit::BrowserAuthAuditReceipt::new(
+    let receipt = auth_receipts::BrowserAuthAuditReceipt::new(
         identity.edition_id,
         identity.auth_client_id,
         &attempt_id_hash,
@@ -344,7 +344,7 @@ pub fn clear_browser_auth_vault() -> Result<bool, String> {
         &completed_at,
         "native-command",
     );
-    auth_audit::append_browser_auth_audit(&receipt)?;
+    auth_receipts::append_browser_auth_audit(&receipt)?;
     outcome
 }
 
@@ -763,7 +763,7 @@ fn run_browser_auth(
     };
     let attempt_id_hash = sha256_hex(attempt_id.as_bytes());
     let state_hash = sha256_hex(state.as_bytes());
-    let receipt = auth_audit::BrowserAuthAuditReceipt::new(
+    let receipt = auth_receipts::BrowserAuthAuditReceipt::new(
         identity.edition_id,
         identity.auth_client_id,
         &attempt_id_hash,
@@ -775,7 +775,7 @@ fn run_browser_auth(
         &completed_at,
         "loopback-http",
     );
-    if let Err(error) = auth_audit::append_browser_auth_audit(&receipt) {
+    if let Err(error) = auth_receipts::append_browser_auth_audit(&receipt) {
         if let Ok((_session, mut stream)) = outcome {
             if let Some(revision) = &committed_revision {
                 let _ = auth_vault::clear_refresh_token_if_current(revision);
@@ -1255,7 +1255,7 @@ fn restore_browser_auth_vault_sync() -> Result<Option<BrowserAuthSession>, Strin
             None,
         ),
     };
-    let receipt = auth_audit::BrowserAuthAuditReceipt::new(
+    let receipt = auth_receipts::BrowserAuthAuditReceipt::new(
         identity.edition_id,
         identity.auth_client_id,
         &attempt_id_hash,
@@ -1267,7 +1267,7 @@ fn restore_browser_auth_vault_sync() -> Result<Option<BrowserAuthSession>, Strin
         &completed_at,
         "credential-vault",
     );
-    if let Err(error) = auth_audit::append_browser_auth_audit(&receipt) {
+    if let Err(error) = auth_receipts::append_browser_auth_audit(&receipt) {
         if matches!(&outcome, Ok(VaultRestoreOutcome::Restored(_))) {
             if let Some(revision) = &committed_revision {
                 let _ = auth_vault::clear_refresh_token_if_current(revision);

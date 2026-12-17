@@ -10,7 +10,6 @@ deterministic orchestration layer can execute a simulation Trial.
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import math
 import uuid
@@ -23,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.config import get_settings
+from app.json_boundaries import canonical_json as _canonical_json
 from app.optimization.experimental_types import ExperimentalOptimizerStrategy
 from app.orchestration.budget_planner import (
     HARNESS_BUDGET_POLICY_VERSION,
@@ -212,16 +212,6 @@ class HarnessDecisionTraceVerification:
     evidence_sha256: str | None = None
     tool_manifest_sha256: str | None = None
     prompt_sha256: str | None = None
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_text(value: str) -> str:

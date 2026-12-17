@@ -47,8 +47,10 @@ jobs:
           python -m pip install --disable-pip-version-check \
             --editable "../worker[dev]"
 
-      - name: Validate repository-owned text, JSON, and Markdown links
-        run: python tools/check-repository.py
+      - name: Check sources, contracts and managed plugin bindings
+        run: |
+          python -B tools/check-repository.py
+          python -B server/api/scripts/contracts.py --check
 
       - name: Lint, type-check, and test backend
         working-directory: server/api
@@ -62,8 +64,6 @@ jobs:
             ../../tools/simulators
           python -m mypy app
           python -m mypy ../../server/worker/drone_dream_worker
-          python -m compileall -q app tests alembic scripts ../worker \
-            ../../tools/check-repository.py ../../tools/simulators
           python -m pytest
 
   frontend:
@@ -90,7 +90,7 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
 
       - name: Validate exact allowance-cycle contract
-        run: node tools/verify-allowance.mjs
+        run: node server/database/tests/allowance.test.mjs
 
       - name: Install frontend dependencies
         run: npm ci --prefix apps/web

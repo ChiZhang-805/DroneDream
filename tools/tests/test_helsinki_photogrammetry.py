@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "maps"))
 from helsinki_photogrammetry import IDENTITY, TileSource, map_region, multiply, unpack_b3dm
 
 
@@ -141,7 +141,7 @@ class PhotogrammetryTest(unittest.TestCase):
 
     def test_existing_map_regions_cover_their_geographic_origin(self):
         catalog = json.loads(
-            (Path(__file__).resolve().parents[1] / "data/helsinki-maps.json").read_text()
+            (Path(__file__).resolve().parents[1] / "maps/data/helsinki-maps.json").read_text()
         )
         for key in ["kumpula-campus", *(item["key"] for item in catalog["maps"])]:
             with self.subTest(map=key):

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal, cast
@@ -13,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from sqlalchemy.orm import Session
 
 from app import models
+from app.json_boundaries import canonical_json as _canonical_json
 from app.orchestration.attempt_evidence import TrialAcceptedAttemptEvidenceV1
 from app.orchestration.qualification import (
     QUALIFICATION_TRIAL_RECEIPT_SCHEMA,
@@ -56,16 +56,6 @@ _TIMEOUT_FAILURE_CODES = frozenset(
 
 class QualificationReceiptError(QualificationContractError):
     """Raised when a terminal Trial cannot be bound to immutable evidence."""
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_id(value: object) -> str:

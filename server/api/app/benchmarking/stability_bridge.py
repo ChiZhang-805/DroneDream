@@ -37,6 +37,7 @@ from app.benchmarking.stability_execution import (
     record_physical_stability_job_observed,
     record_physical_stability_terminal_observation,
 )
+from app.json_boundaries import canonical_json as _canonical_json
 
 PHYSICAL_STABILITY_EXECUTION_BUNDLE_SCHEMA_ID: Final[
     Literal["dronedream.physical-stability-execution-bundle/v1"]
@@ -173,16 +174,6 @@ def _binding(item: PhysicalStabilityTrialPlanItemV1) -> PhysicalStabilityExecuti
         input_contract_sha256=item.input_contract_sha256,
         scenario_effect_request_sha256=item.scenario_effect_request_sha256,
         expected_effect_ids=item.expected_effect_ids,
-    )
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
     )
 
 

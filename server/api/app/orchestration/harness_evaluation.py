@@ -16,6 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.json_boundaries import canonical_json as _canonical_json
 from app.orchestration.decision_harness import (
     HARNESS_PROMPT_TEMPLATE_VERSION,
     build_decision_messages,
@@ -272,16 +273,6 @@ class HarnessRoutingArchivedPredictionArtifact(_ClosedModel):
         default_factory=HarnessRoutingGenerationConfig
     )
     predictions: dict[str, HarnessRoutingPrediction]
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def assert_routing_result_flow(

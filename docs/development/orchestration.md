@@ -8005,25 +8005,25 @@ Current-code validation on 2026-07-24:
 
 ```text
 server/api/.venv/Scripts/python.exe -m pytest \
-  server/api/tests/test_bayesian_optimizers.py \
-  server/api/tests/test_cma_optimizers.py \
-  server/api/tests/test_optimizer_strategy.py -q
+  server/api/tests/optimization/test_bayesian_optimizers.py \
+  server/api/tests/optimization/test_cma_optimizers.py \
+  server/api/tests/optimization/test_optimizer_strategy.py -q
 
 97 passed in 19.75s
 
 server/api/.venv/Scripts/python.exe -m pytest \
-  server/api/tests/test_scenario_effects.py \
-  server/api/tests/test_gazebo_runner.py \
-  server/api/tests/test_launch_wrapper.py \
-  server/api/tests/test_offboard.py -q
+  server/api/tests/benchmarks/test_scenario_effects.py \
+  server/api/tests/simulation/test_gazebo_runner.py \
+  server/api/tests/simulation/test_launch_wrapper.py \
+  server/api/tests/simulation/test_offboard.py -q
 
 131 passed in 46.05s
 
 server/api/.venv/Scripts/python.exe -m pytest \
-  server/api/tests/test_parameter_catalog.py \
-  server/api/tests/test_px4_parameters.py \
-  server/api/tests/test_optimization_core.py \
-  server/api/tests/test_optimizer.py -q
+  server/api/tests/optimization/test_parameter_catalog.py \
+  server/api/tests/optimization/test_px4_parameters.py \
+  server/api/tests/optimization/test_optimization_core.py \
+  server/api/tests/optimization/test_optimizer.py -q
 
 91 passed in 7.07s
 

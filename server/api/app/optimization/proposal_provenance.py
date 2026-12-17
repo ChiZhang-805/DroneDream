@@ -9,13 +9,13 @@ fidelity, and closed generator role into one verifiable evidence envelope.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from app.json_boundaries import canonical_json as _canonical_json
 from app.optimization.domain import SearchSpace
 from app.optimization.experimental_types import (
     EXPERIMENTAL_OPTIMIZER_STRATEGIES,
@@ -161,16 +161,6 @@ class OptimizerSourceEvidenceV2(BaseModel):
         if not expected and self.learning_owner is not None:
             raise ValueError("ineligible optimizer sources cannot own local learning state")
         return self
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_id(value: object) -> str:

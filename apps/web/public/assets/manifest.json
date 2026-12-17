@@ -126,7 +126,7 @@
       "sha256": "5b7c367ef8ea15ed12114a232622f3df6bdb294221577835d2cf78951623a6f5"
     }
   ],
-  "generator": "tools/build-helsinki.py",
+  "generator": "tools/maps/build-helsinki.py",
   "schema_version": "dronedream.assets.v1",
   "sources": {
     "maps": {

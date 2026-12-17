@@ -3,7 +3,7 @@ pub(crate) fn apply(window: &tauri::WebviewWindow, edition: &str) -> Result<(), 
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR};
 
     let brand: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../shared/brand/style.json"))
+        serde_json::from_str(include_str!("../../../../shared/brand/editions.json"))
             .map_err(|error| error.to_string())?;
     let surface = brand["editions"][edition]["lightSurface"]
         .as_str()

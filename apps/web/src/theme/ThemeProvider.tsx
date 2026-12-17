@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-import type { BrandEditionId } from "../brand/edition-brand.generated";
+import type { BrandEditionId } from "../brand/tokens";
 import { isDesktopRuntime, setEditionCaption } from "../desktop/bridge";
 import "./desktop-frame.css";
 import { applyUniversalMode } from "../features/distribution/universalMode";

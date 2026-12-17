@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import statistics
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from app.json_boundaries import canonical_json as _canonical_json
 
 TELEMETRY_SCHEMA_V2 = "dronedream.telemetry.v2"
 TELEMETRY_SEMANTIC_CONTRACT_V1 = "dronedream.telemetry-semantic-contract/v1"
@@ -133,16 +134,6 @@ class TelemetrySemanticContractV1(BaseModel):
         if self.source_kind == "px4_ulog" and self.origin_source_byte_count == 0:
             raise ValueError("PX4 ULog origin cannot be empty")
         return self
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_id(value: object) -> str:

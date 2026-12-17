@@ -1,7 +1,7 @@
 import { ArchiveRestore, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import type { BrandEditionId } from "../brand/edition-brand.generated";
+import type { BrandEditionId } from "../brand/tokens";
 import { clearExperimentDraft } from "../features/experiment/draftStorage";
 import {
   EXPERIMENT_WORKSPACES_CHANGED_EVENT,

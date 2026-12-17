@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.json_boundaries import canonical_json as _canonical_json
 from app.simulator.scenario_effects import (
     ScenarioEffectContractError,
     validate_scenario_effect_evidence,
@@ -453,16 +453,6 @@ class _ScenarioEffectState:
     applied_effects: tuple[str, ...]
     status: str
     ready: bool
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _sha256_id(value: object) -> str:

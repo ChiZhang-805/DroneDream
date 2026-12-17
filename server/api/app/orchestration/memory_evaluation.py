@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from app import models
 from app.db import Base
+from app.json_boundaries import ascii_json as _canonical_json
 from app.orchestration.decision_harness import build_decision_messages
 from app.orchestration.experience_memory import (
     HARNESS_EXPERIENCE_MEMORY_SCHEMA_VERSION,
@@ -63,16 +63,6 @@ HARNESS_CROSS_JOB_EVAL_CASES = (
 )
 
 _NOW = datetime(2026, 7, 28, 16, 0, tzinfo=timezone.utc)
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=True,
-        allow_nan=False,
-    )
 
 
 def _sha256(value: object) -> str:

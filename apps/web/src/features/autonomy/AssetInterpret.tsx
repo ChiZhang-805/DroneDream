@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { Check, LoaderCircle, ScanSearch } from "lucide-react";
-import type { BrandEditionId } from "../../brand/edition-brand.generated";
+import type { BrandEditionId } from "../../brand/tokens";
 import { useOptionalAuth } from "../auth/AuthContext";
 import { ModelAccessContext } from "../settings/AccessContext";
 import { interpretAgentCoreAsset } from "./corePlanning";

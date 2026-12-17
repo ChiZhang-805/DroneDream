@@ -99,27 +99,35 @@ jobs:
           set -euo pipefail
           python3 -m venv artifacts/agent-core-source/.venv
           artifacts/agent-core-source/.venv/bin/python -m pip install setuptools wheel -e ./artifacts/agent-core-source
+          # Pinned Core revisions may predate the functional script layout.
+          scripts=artifacts/agent-core-source/scripts
+          native="$scripts"
+          sensors="$scripts"
+          if [[ -d "$scripts/native" ]]; then
+            native="$scripts/native"
+            sensors="$scripts/sensors"
+          fi
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/build_sensors.py \
+            "$native/build_sensors.py" \
             --px4-root "$GITHUB_WORKSPACE/artifacts/px4-source" \
             --output "$GITHUB_WORKSPACE/artifacts/native-build"
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/stage_sensors.py \
+            "$native/stage_sensors.py" \
             --source "$GITHUB_WORKSPACE/artifacts/native-build" \
             --output "$GITHUB_WORKSPACE/artifacts/native-runtime/native-sensors"
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/build_payload.py \
+            "$native/build_payload.py" \
             --output "$GITHUB_WORKSPACE/artifacts/payload-build"
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/build_payload.py \
+            "$native/build_payload.py" \
             --stage-from "$GITHUB_WORKSPACE/artifacts/payload-build" \
             --output "$GITHUB_WORKSPACE/artifacts/native-runtime/payload-placement"
           cmake -S artifacts/agent-core-source/native/camera_clock -B artifacts/camera-clock-build -DCMAKE_BUILD_TYPE=Release
           cmake --build artifacts/camera-clock-build -j 2
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/record_clock.py --build artifacts/camera-clock-build
+            "$sensors/record_clock.py" --build artifacts/camera-clock-build
           artifacts/agent-core-source/.venv/bin/python \
-            artifacts/agent-core-source/scripts/stage_clock.py \
+            "$native/stage_clock.py" \
             --source artifacts/camera-clock-build --output artifacts/native-runtime/camera-clock
           SOURCE_DATE_EPOCH=946684800 artifacts/agent-core-source/.venv/bin/python -m pip wheel \
             --no-deps --no-build-isolation --wheel-dir artifacts/native-runtime/wheels ./artifacts/agent-core-source

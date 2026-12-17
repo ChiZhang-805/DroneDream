@@ -54,7 +54,7 @@ def _parser() -> argparse.ArgumentParser:
         default=Path(__file__).resolve().parents[1]
         / "tests"
         / "fixtures"
-        / "harness_routing_eval_v1.jsonl",
+        / "routing.jsonl",
     )
     parser.add_argument(
         "--allow-archived-evidence-2-7-prompt-1-6",

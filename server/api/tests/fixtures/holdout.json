@@ -1,0 +1,19 @@
+{
+  "case_count": 16,
+  "case_ids_sha256": "943dfc29d847a91f93740f7ee4d1b968fa54145af7440c07328c5853fdb126cb",
+  "corpus_filename": "holdout.jsonl",
+  "corpus_role": "locked_holdout",
+  "corpus_sha256": "61be87c173407328078e8ddf6332908e13bab4eb1845fe64a3a1deeef06335c5",
+  "development_corpus_sha256": "98b94ae1e32f3df7f5d119cefebe0f949fea5f17c537f8688c7d4c05b1d92f89",
+  "evidence_class": "deterministic_router_policy_holdout",
+  "forbidden_consumers": [
+    "development_case_generation",
+    "model_prompt_examples",
+    "router_training",
+    "runtime_feedback"
+  ],
+  "immutable": true,
+  "policy_input_suite_sha256": "d88d0340a357d92f450eae68a2217d3079c07c2889f6858bdf24b0fdce852c00",
+  "result_policy": "artifact_only_no_writeback",
+  "schema_version": "1.0"
+}

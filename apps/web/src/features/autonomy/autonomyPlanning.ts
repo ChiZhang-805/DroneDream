@@ -1,4 +1,4 @@
-import type { BrandEditionId } from "../../brand/edition-brand.generated";
+import type { BrandEditionId } from "../../brand/tokens";
 import { orchestrateAssistantTurn } from "../experiment/assistantOrchestration";
 import { activeAssistantTenantContext } from "../experiment/workspaceRegistry";
 import type { ManagedModelCatalogEntry } from "../settings/cloudAccess";

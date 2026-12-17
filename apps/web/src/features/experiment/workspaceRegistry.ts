@@ -1,5 +1,5 @@
 import { hasExperimentDraft } from "./draftStorage";
-import type { BrandEditionId } from "../../brand/edition-brand.generated";
+import type { BrandEditionId } from "../../brand/tokens";
 import type { AssistantWorkspaceIndexEntry } from "./assistantOrchestration";
 import {
   assistantArtifactMatchesEdition,

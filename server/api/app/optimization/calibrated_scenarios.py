@@ -8,10 +8,9 @@ calibration; it does not inspect or prune comparative optimizer outcomes.
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 from typing import Any
 
+from app.json_boundaries import json_digest as _sha256
 from app.optimization.frozen_scenarios import build_prefinal_scenario_registry
 from app.optimization.scenarios import scenario_matrix
 from app.schemas import JobCreateRequest
@@ -65,20 +64,6 @@ _CALIBRATED_PROBLEMS = {
         "outcome": "failed_4_of_4_before_flight_global_position_unhealthy",
     },
 }
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        allow_nan=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def _rebuild_effect_contracts(problem: dict[str, Any]) -> list[dict[str, Any]]:

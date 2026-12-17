@@ -16,6 +16,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.json_boundaries import pretty_bytes as _json_bytes  # noqa: E402
 from app.optimization.frozen_scenarios import (  # noqa: E402
     PREFINAL_SCENARIO_REGISTRY_MANIFEST_SCHEMA_VERSION,
     build_prefinal_scenario_registry,
@@ -32,13 +33,6 @@ DEFAULT_SHA256_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.sha256
 
 def _sha256(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
-
-
-def _json_bytes(value: dict[str, Any]) -> bytes:
-    return (
-        json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True)
-        + "\n"
-    ).encode("utf-8")
 
 
 def _csv_bytes(registry: dict[str, Any]) -> bytes:

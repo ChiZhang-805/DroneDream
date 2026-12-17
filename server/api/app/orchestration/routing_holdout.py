@@ -9,13 +9,12 @@ feedback.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.json_boundaries import json_digest as _sha256
 from app.orchestration.harness_context import (
     HARNESS_EVIDENCE_SCHEMA_VERSION,
     HARNESS_TOOL_DEFINITIONS,
@@ -147,20 +146,6 @@ class HarnessRoutingPolicyHoldoutResult(_ClosedModel):
         if self.qualified is not (self.passed_count == self.case_count):
             raise ValueError("qualified must require exact match on every case")
         return self
-
-
-def _canonical_json(value: object) -> str:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-
-
-def _sha256(value: object) -> str:
-    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
 
 
 def _case_ids_sha256(
