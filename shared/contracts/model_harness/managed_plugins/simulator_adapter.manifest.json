@@ -8,7 +8,7 @@
     "entrypoint": "get_simulator_adapter",
     "module": "app.simulator.factory",
     "source_path": "server/api/app/simulator/factory.py",
-    "source_sha256": "9c8f1333557da85387ded102e0675c1b1ed6efcf0e333d816e8a86270a960f88"
+    "source_sha256": "b20c0f89d88b26f006618cdafb397a90847c25cae13efd8c5da55a2e3eebb25a"
   },
   "plugin_id": "dronedream.managed.simulator-adapter",
   "schema_version": "dronedream.managed-plugin-manifest.v1",

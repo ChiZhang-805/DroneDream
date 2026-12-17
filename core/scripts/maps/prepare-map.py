@@ -544,8 +544,7 @@ def footprint(primitive):
 
 def update_candidate_summary(gazebo, semantic):
     """Invalidate inherited proof and bind the candidate's actual files."""
-    (gazebo / "README.md").write_text(
-        "# Kumpula Campus runtime map\n\n"
+    description = (
         "Registered local-ENU exterior model using City of Helsinki building data, "
         "the 2025 campus orthophoto and observed roads and paths. "
         "Adjoining coverage, when present, uses attributed HSY/city building and "
@@ -559,9 +558,7 @@ def update_candidate_summary(gazebo, semantic):
         "derived exterior proxies, not measured roof or branch clearance. This model does "
         "not claim interior, doorway, power-line or dynamic-obstacle coverage. "
         "New map geometry requires a new physical qualification; old flight receipts do "
-        "not qualify it.\n",
-        encoding="utf-8",
-        newline="\n",
+        "not qualify it."
     )
     write(
         gazebo / "qualification-evidence.json",
@@ -576,6 +573,7 @@ def update_candidate_summary(gazebo, semantic):
         },
     )
     summary = read(gazebo / "summary.json")
+    summary["description"] = description
     summary["fidelity"] = semantic["fidelity"]
     if "bounds_m" in semantic:
         summary["bounds_m"] = semantic["bounds_m"]

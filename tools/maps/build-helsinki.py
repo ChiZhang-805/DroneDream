@@ -1488,14 +1488,8 @@ def build_map(config: dict[str, Any], args: argparse.Namespace) -> dict[str, Any
         "resolution_m": config["resolution_m"],
         "fidelity": semantic["fidelity"],
         "sources": sources,
-    }
-    write_json(map_root / "summary.json", summary)
-    write_text(
-        map_root / "README.md",
-        (
-            "# "
-            f"{config['name']}"
-            " runtime map\n\nThis exterior-only local-ENU map is generated from City of "
+        "description": (
+            "This exterior-only local-ENU map is generated from City of "
             "Helsinki building, road, tree, ecological-network, and "
             f"{ORTHOPHOTO_LAYER}"
             " data under CC BY 4.0. Buildings use registered footprints and addresses; "
@@ -1503,9 +1497,10 @@ def build_map(config: dict[str, Any], args: argparse.Namespace) -> dict[str, Any
             "official road network. HSY 2024 ground and canopy data provide additional "
             "geometry; registry-linked Helsinki LoD2 heights are used where available. "
             "Unknown heights remain explicit proxies. No indoor geometry or unverified "
-            "doorway location is claimed.\n"
+            "doorway location is claimed."
         ),
-    )
+    }
+    write_json(map_root / "summary.json", summary)
     geometry_path = args.frontend_public / "assets" / "maps" / "geometry" / f"{config['key']}.json"
     preview_path = args.frontend_public / "assets" / "maps" / "images" / f"{config['key']}.webp"
     source_preview = (

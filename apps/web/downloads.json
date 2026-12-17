@@ -1,0 +1,33 @@
+{
+  "version": "1.0.0",
+  "buildNumber": 2436,
+  "publishedAt": "2026-12-17",
+  "sourceCommit": "1705f2671dd3aaa521c039adc1d9ed09791cd2cf",
+  "installers": {
+    "universal": {
+      "fileName": "DroneDream-Universal_1.0.0_x64-setup.exe",
+      "sizeBytes": 269754595,
+      "sha256": "46be971b11fa5b847aa6d83a53c076e25094caad698d0d5ab27025e267b316a6"
+    },
+    "sim": {
+      "fileName": "DroneDream-Sim_1.0.0_x64-setup.exe",
+      "sizeBytes": 269865314,
+      "sha256": "3b76437b298429431f5d85a7e403423078144a3098456b1a6109435b77b87bd1"
+    },
+    "lab": {
+      "fileName": "DroneDream-Lab_1.0.0_x64-setup.exe",
+      "sizeBytes": 271156558,
+      "sha256": "45c09bd289941c0ef3ef2e0afe1623c2e234ac47cbf3ee9ccc198d18d9b2814d"
+    },
+    "field": {
+      "fileName": "DroneDream-Field_1.0.0_x64-setup.exe",
+      "sizeBytes": 270459927,
+      "sha256": "3c707547cd63f372e157f489c65b74d4fde467adc6e222779d50b6bb4f256faa"
+    },
+    "autonomy": {
+      "fileName": "DroneDream-Agent_1.0.0_x64-setup.exe",
+      "sizeBytes": 270799108,
+      "sha256": "b71b64c46bf862704130842f2feba3cfe1994fa5739a71b6cb43383f2c9f9c00"
+    }
+  }
+}

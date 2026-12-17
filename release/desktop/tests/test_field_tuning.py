@@ -40,7 +40,7 @@ def test_lab_keeps_simulation_and_embeds_the_gated_hardware_domain() -> None:
     assert "simulation.execute" in manifest["capabilities"]["enabledOrConditioned"]
     assert "hardware.parameter.write" in manifest["capabilities"]["enabledOrConditioned"]
     for relative_path in (
-        "release/desktop/config/editions/field/adapters/THIRD_PARTY_NOTICES.md",
+        "NOTICE",
         "release/desktop/config/editions/field/adapters/catalog.json",
         "release/desktop/config/editions/field/adapters/packages",
         "release/desktop/config/editions/field/tuning.json",

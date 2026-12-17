@@ -342,6 +342,11 @@ describe("public website account authentication", () => {
 
     fireEvent.click(within(dialog).getByRole("tab", { name: "Code signing" }));
     expect(within(dialog).getByText(/Status: Foundation eligibility approved/)).toBeVisible();
+    expect(within(dialog).queryByText("Effective date: October 20, 2026")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Privacy policy" })).toHaveAttribute(
+      "href",
+      "https://github.com/ChiZhang-805/DroneDream/blob/main/SECURITY.md#dronedream-privacy-policy",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Close policies" }));
 
     await waitFor(() => {

@@ -1,35 +1,41 @@
-import type { AnchorHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type AnchorHTMLAttributes } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import privacyPolicy from "../../../../docs/legal/privacy.md?raw";
-import termsOfService from "../../../../docs/legal/terms.md?raw";
+import policies from "../../../../SECURITY.md?raw";
 
 export type LegalDocument = "privacy" | "terms";
 
-const GITHUB_DOCUMENT_ROOT = "https://github.com/ChiZhang-805/DroneDream/blob/main/";
+const sections = policies.replace(/\r\n/g, "\n").split(/(?=^# )/mu);
 
-const legalDocuments: Record<LegalDocument, {
-  eyebrow: string;
-  source: string;
-}> = {
+function section(title: string) {
+  const matches = sections.filter((text) => text.startsWith("# " + title + "\n"));
+  if (matches.length !== 1) throw new Error("Expected one section in SECURITY.md for " + title);
+  return matches[0].trim();
+}
+
+const legalDocuments = {
   privacy: {
-    eyebrow: "PRIVACY",
-    source: privacyPolicy,
+    label: "Privacy",
+    source: section("DroneDream Privacy Policy"),
+    sourcePath: "SECURITY.md#dronedream-privacy-policy",
   },
   terms: {
-    eyebrow: "TERMS",
-    source: termsOfService,
+    label: "Terms",
+    source: section("DroneDream Terms of Service"),
+    sourcePath: "SECURITY.md#dronedream-terms-of-service",
+  },
+  "code-signing": {
+    label: "Code signing",
+    source: section("Code signing policy"),
+    sourcePath: "SECURITY.md#code-signing-policy",
   },
 };
 
-function legalHref(href: string | undefined): string | undefined {
-  if (!href || /^(?:https?:|mailto:|#|\/)/iu.test(href)) return href;
-  return `${GITHUB_DOCUMENT_ROOT}${href.replace(/^\.\//u, "")}`;
-}
-
 function LegalLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
-  const href = legalHref(props.href);
+  const href = props.href?.startsWith("#")
+    ? "https://github.com/ChiZhang-805/DroneDream/blob/main/SECURITY.md" + props.href
+    : props.href;
   const external = Boolean(href && /^https?:/iu.test(href));
   return (
     <a
@@ -46,7 +52,7 @@ export function LegalPage({ document }: { document: LegalDocument }) {
   return (
     <div className="site-legal-page">
       <article className="site-legal-document">
-        <p className="site-eyebrow">{selected.eyebrow}</p>
+        <p className="site-eyebrow">{selected.label.toUpperCase()}</p>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: LegalLink }}>
           {selected.source}
         </ReactMarkdown>
@@ -59,6 +65,97 @@ export function LegalPage({ document }: { document: LegalDocument }) {
           </a>
         </nav>
       </article>
+    </div>
+  );
+}
+
+type PolicySection = keyof typeof legalDocuments;
+
+interface PolicyDialogProps {
+  onClose: () => void;
+}
+
+const policySections = (Object.keys(legalDocuments) as PolicySection[]).map((id) => ({
+  id,
+  ...legalDocuments[id],
+}));
+
+function policyBody(source: string): string {
+  return source.replace(/^#\s+[^\r\n]+\r?\n+/u, "");
+}
+
+export function PolicyDialog({ onClose }: PolicyDialogProps) {
+  const [activeSection, setActiveSection] = useState<PolicySection>("privacy");
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const selectedPolicy = policySections.find((section) => section.id === activeSection)
+    ?? policySections[0];
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="site-policy-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="site-policy-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="site-policy-title"
+      >
+        <header className="site-policy-header">
+          <div>
+            <span>DroneDream</span>
+            <h2 id="site-policy-title">Policies</h2>
+          </div>
+          <button ref={closeButtonRef} type="button" aria-label="Close policies" onClick={onClose}>
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
+
+        <div className="site-policy-tabs" role="tablist" aria-label="Policy sections">
+          {policySections.map((section) => (
+            <button
+              key={section.id}
+              id={`site-policy-tab-${section.id}`}
+              type="button"
+              role="tab"
+              aria-selected={section.id === activeSection}
+              aria-controls="site-policy-panel"
+              onClick={() => setActiveSection(section.id)}
+            >
+              {section.label}
+            </button>
+          ))}
+        </div>
+
+        <article
+          id="site-policy-panel"
+          className="site-policy-content"
+          role="tabpanel"
+          aria-labelledby={`site-policy-tab-${selectedPolicy.id}`}
+          data-source-path={selectedPolicy.sourcePath}
+          tabIndex={0}
+        >
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: LegalLink }}>
+            {policyBody(selectedPolicy.source)}
+          </ReactMarkdown>
+        </article>
+      </section>
     </div>
   );
 }

@@ -1,11 +1,10 @@
 # Release trust boundary
 /.github/CODEOWNERS @ChiZhang-805
-/.github/workflows/desktop-installer.yml @ChiZhang-805
+/.github/workflows/release-software.yml @ChiZhang-805
 /.signpath/ @ChiZhang-805
-/docs/release/code-signing.md @ChiZhang-805
-/docs/legal/privacy.md @ChiZhang-805
-/.github/SECURITY.md @ChiZhang-805
-/docs/release/versioning.md @ChiZhang-805
+/SECURITY.md @ChiZhang-805
+/NOTICE @ChiZhang-805
+/runtime/installer/THIRD_PARTY_NOTICES.md @ChiZhang-805
 /apps/desktop/scripts/ @ChiZhang-805
 /apps/desktop/src/ @ChiZhang-805
 /apps/website/scripts/ @ChiZhang-805

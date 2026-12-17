@@ -62,24 +62,3 @@ def test_release_publisher_requires_release_and_tag_set_equality() -> None:
     )
     assert publisher.count("Copy-Item -LiteralPath") == 4
     assert publisher.count("-WhatIf:$false") == 5
-
-
-def test_public_policy_defines_the_exact_eight_entry_topology() -> None:
-    policy = " ".join(read("release/desktop/RELEASE_POLICY.md").split())
-    for statement in (
-        "Release names and remote Tag names must be the same set",
-        "exactly eight entries",
-        "Exactly one permanent branch",
-        "two five-edition builds",
-        "five updater channels",
-        "one Runtime release",
-        "Remote `archive/*`",
-        "exactly its newest successful Deployment",
-    ):
-        assert statement in policy
-
-
-def test_website_routes_retention_to_the_canonical_policy() -> None:
-    readme = read("apps/website/README.md")
-    assert "retains only the newest successful" in readme
-    assert "../../release/desktop/RELEASE_POLICY.md" in readme

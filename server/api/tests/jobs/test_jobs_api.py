@@ -37,7 +37,7 @@ def test_create_job_returns_queued(client: TestClient) -> None:
     assert job["status"] == "QUEUED"
     assert job["id"].startswith("job_")
     # Backward-compatible alias for clients that expected the original
-    # ``{job_id, status}`` wording in ``docs/development/api.md``.
+    # ``{job_id, status}`` response.
     assert job["job_id"] == job["id"]
     assert job["queued_at"] is not None
     assert job["started_at"] is None
@@ -734,8 +734,7 @@ def test_rerun_creates_new_job_preserving_original(client: TestClient) -> None:
     assert resp.status_code == 200
     new_job = resp.json()["data"]
     assert new_job["id"] != original["id"]
-    # Rerun response also advertises the ``job_id`` alias (see
-    # docs/development/api.md §7.4).
+    # Rerun response also advertises the ``job_id`` alias.
     assert new_job["job_id"] == new_job["id"]
     assert new_job["status"] == "QUEUED"
     assert new_job["source_job_id"] == original["id"]

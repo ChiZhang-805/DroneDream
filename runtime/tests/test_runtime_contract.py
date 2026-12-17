@@ -99,10 +99,6 @@ class RuntimeManifestContractTests(unittest.TestCase):
             self.assertIn('"$RUNTIME_PYTHON" -m pytest runtime/tests -q', check_script)
             self.assertNotIn("unittest discover -s runtime/tests", check_script)
 
-        readme = (RUNTIME / "README.md").read_text(encoding="utf-8")
-        self.assertIn("python -m pytest runtime/tests -q", readme)
-        self.assertNotIn("unittest discover -s runtime/tests", readme)
-
     def test_runtime_shell_entrypoints_resolve_the_repository_root(self) -> None:
         expected = 'root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)'
         for script_name in ("build-rootfs.sh", "smoke-image.sh", "export-rootfs.sh"):

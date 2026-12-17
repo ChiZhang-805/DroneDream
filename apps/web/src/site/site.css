@@ -4509,13 +4509,6 @@ body:has(.dd-site[data-page="classic"]) {
   animation: site-dialog-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.site-policy-dialog.site-policy-loading {
-  min-height: 180px;
-  grid-template-rows: 1fr;
-  place-items: center;
-  color: var(--site-policy-muted);
-}
-
 .site-policy-header {
   display: flex;
   align-items: center;

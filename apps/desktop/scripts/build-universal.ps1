@@ -285,7 +285,7 @@ if ($externalAssetQualification.ownerEdition -cne "autonomy" -or
 Invoke-GitText @("merge-base", "--is-ancestor", [string]$externalAssetQualification.productSourceCommit, $sourceCommit) | Out-Null
 $externalAssetQualificationSourceRefs = @()
 foreach ($expectedRef in @($externalAssetQualification.sourceFiles)) {
-    if ($expectedRef.path -cnotmatch "^(apps/web/src/|server/api/app/|apps/desktop/src/src/|docs/|server/database/migrations/|release/desktop/config/shared/)" -or
+    if ($expectedRef.path -cnotmatch "^(apps/web/src/|server/api/app/|apps/desktop/src/src/|core/src/dronedream_agent_app/assets/|server/database/migrations/|release/desktop/config/shared/)" -or
         $expectedRef.sha256 -cnotmatch "^[0-9a-f]{64}$") {
         throw "Shared external asset qualification source binding is malformed."
     }

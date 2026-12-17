@@ -6,7 +6,6 @@ build-backend = "setuptools.build_meta"
 name = "drone-dream-backend"
 version = "0.1.0"
 description = "DroneDream FastAPI backend"
-readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi==0.139.0",

@@ -1,3 +1,82 @@
+# Third-party notices
+
+The root MIT license covers DroneDream's first-party source only. It does not
+relicense any dependency, imported asset, model weight, or dataset. Dependencies
+are obtained from their upstream distributions, which must retain their license
+files and required notices when bundled. A package name alone is not a complete
+license inventory: the release inventory must cover the exact resolved versions,
+transitive dependencies, and native libraries in the final binary.
+
+School Map and My Drone have a separate first-party MIT asset grant below.
+School Map's Helsinki CC BY 4.0 and OpenStreetMap ODbL 1.0 sources retain their
+own licenses and attribution requirements; the grant covers first-party contributions.
+My Drone references the upstream PX4 `x500_depth` model without relicensing it.
+
+## Python and native dependencies
+
+`core/pyproject.toml` declares the supported Python dependencies and optional training
+extras. JavaScript versions are locked in `core/app/*/package-lock.json`; Rust versions
+are locked in `core/app/desktop/src-tauri/Cargo.lock`. The Runtime source contract pins
+the separate DroneDream product sources and their third-party notices. Preserve
+the licenses delivered by cryptography, HTTPX, jsonschema, NumPy, OpenAI's SDK,
+Pydantic, Pillow, pypdf, FastAPI, python-multipart, Uvicorn, ONNX, ONNX Runtime,
+PyTorch, torchvision, and their dependencies. PyInstaller's licensing exception
+must be retained when distributing a frozen application.
+
+Do not present this list as approval of an uninspected binary or model archive.
+The public product's `runtime/installer/THIRD_PARTY_NOTICES.md` covers its pinned PX4,
+Gazebo, ROS, and supporting Runtime components, not all possible user imports.
+
+## Model weights and data
+
+`learning/vision.py` can explicitly request torchvision's
+`MobileNet_V3_Large_Weights.IMAGENET1K_V2`. The code's license does not by itself
+grant rights to that dataset or every derivative checkpoint. Pretrained download
+remains opt-in; no third-party pretrained weights are included in the source-only
+export. Distribution of trained artifacts requires separate data/weight provenance
+and license verification in addition to technical model admission.
+
+## Lobe Icons
+
+AUTONOMY includes selected AI and model-provider SVG marks from
+[`@lobehub/icons-static-svg`](https://github.com/lobehub/lobe-icons), version
+1.94.0, distributed under the MIT License.
+
+Provider names and logos remain trademarks of their respective owners. Their
+display identifies a configured service and does not imply endorsement of
+DroneDream.
+
+# School Map and My Drone — MIT permission
+
+Copyright (c) 2026 Chi Zhang.
+
+On 2026-09-16, the copyright holder confirmed authorship and authorized use,
+copying, modification, distribution, sublicensing, and commercial use of the
+first-party School Map and My Drone assets under the [MIT License](https://github.com/ChiZhang-805/DroneDream/blob/main/core/LICENSE).
+The exact archives covered by this grant are identified by SHA-256 in
+[the asset license manifest](https://github.com/ChiZhang-805/DroneDream/blob/main/core/runtime/asset-licenses.json).
+Include this grant and the full MIT text when redistributing these assets.
+
+The two existing archives retain their original bytes. Their embedded
+`NOASSERTION` metadata records the previous absence of a license declaration;
+this external, later grant supplies that declaration. It does not modify or
+requalify the packages. Qualification receipts describe their recorded asset-pair
+check, not current model admission or real-aircraft flight approval.
+
+The grant covers first-party contributions to geometry, simulation definitions,
+semantic and navigation data, and asset-pair qualification fixtures. The current
+School Map also records City of Helsinki CC BY 4.0 and OpenStreetMap ODbL 1.0
+sources. Their attribution and license obligations remain separate; this grant
+does not relicense those source datasets or declare the entire archive MIT.
+User account databases,
+credentials, conversation histories, and private experiment exports are not
+included in this grant or source publication.
+
+The My Drone definition references PX4's `x500_depth` model. A reference does not
+transfer copyright in upstream PX4/Gazebo components: obtain them from the pinned
+Runtime sources and preserve their separate licenses and notices. Third-party
+model weights, datasets, names, and trademarks are not relicensed by this grant.
+
 # DroneDream Field adapter notices
 
 This notice covers open-source protocol code compiled into DroneDream · FIELD.

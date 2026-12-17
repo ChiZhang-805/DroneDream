@@ -32,8 +32,7 @@ import { localeSafeError, useI18n } from "../i18n/I18nProvider";
 import { issueManagedModelGrant } from "../features/settings/cloudAccess";
 
 // Polling interval for active jobs. The frontend only polls; all state
-// transitions are driven by the backend worker process (Phase 3+). See
-// docs/development/api.md §12.
+// transitions are driven by the backend worker.
 const ACTIVE_POLL_INTERVAL_MS = 4000;
 
 function CandidateCell({

@@ -108,17 +108,6 @@ EXTERNAL_LITERAL_FILES = {
 }
 
 
-def _documented_external_reference(relative: str, line: str) -> bool:
-    if relative == "docs/product/PROJECT_MEMORY.md":
-        # The naming prohibition quotes examples; R2 is also Cloudflare's product name.
-        return line.startswith("- 普通代码、文档、图片和目录更新") or (
-            line.startswith("- 下载加速") and "Cloudflare R2" in line
-        )
-    return relative == "docs/development/development-and-release.md" and line.startswith(
-        "- 核心收据：`TestRuns/"
-    )
-
-
 def public_label_errors(path: Path, text: str) -> list[str]:
     relative = path.as_posix()
     if relative in EXTERNAL_LITERAL_FILES or path.suffix.lower() not in PUBLIC_TEXT_SUFFIXES:
@@ -126,9 +115,7 @@ def public_label_errors(path: Path, text: str) -> list[str]:
     frontend = relative.startswith("apps/web/src/") and path.suffix.lower() in {".ts", ".tsx"}
     violations: list[str] = []
     for number, line in enumerate(text.splitlines(), start=1):
-        experiment = EXPERIMENT_SEQUENCE_LABEL.search(line) and not _documented_external_reference(
-            relative, line
-        )
+        experiment = EXPERIMENT_SEQUENCE_LABEL.search(line)
         visible_version = frontend and (
             VISIBLE_INTERNAL_VERSION_EXPRESSION.search(line)
             or VISIBLE_INTERNAL_VERSION_ROW.search(line)

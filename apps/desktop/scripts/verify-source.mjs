@@ -34,8 +34,14 @@ if (!licenseText.startsWith("MIT License\n") && !licenseText.startsWith("MIT Lic
   fail("the repository LICENSE is not the expected MIT License");
 }
 
-const codeSigningPolicy = readText("docs/release/code-signing.md");
-const privacyPolicy = readText("docs/legal/privacy.md");
+const policies = readText("SECURITY.md").replace(/\r\n/g, "\n").split(/^# /m);
+function policy(title) {
+  const sections = policies.filter((text) => text.startsWith(title + "\n"));
+  if (sections.length !== 1) fail('Expected one section in SECURITY.md for ' + title);
+  return sections[0];
+}
+const codeSigningPolicy = policy("Code signing policy");
+const privacyPolicy = policy("DroneDream Privacy Policy");
 const llvmBuildScript = readText("apps/desktop/scripts/build-llvm.ps1");
 const msvcBuildScript = readText("apps/desktop/scripts/build-msvc.ps1");
 const updaterSignerScript = readText("apps/desktop/scripts/sign-updater.ps1");
@@ -45,10 +51,10 @@ for (const requiredText of [
   "certificate by [SignPath Foundation]",
   "Authors and committers",
   "Approver",
-  "[Privacy policy](../legal/privacy.md)",
+  "[Privacy policy](#dronedream-privacy-policy)",
 ]) {
   if (!codeSigningPolicy.includes(requiredText)) {
-    fail(`docs/release/code-signing.md is missing: ${requiredText}`);
+    fail(`SECURITY.md#code-signing-policy is missing: ${requiredText}`);
   }
 }
 if ([llvmBuildScript, msvcBuildScript, updaterSignerScript, desktopReleaseWorkflow].some((script) =>
@@ -97,7 +103,7 @@ for (const requiredText of [
   "User control and deletion",
 ]) {
   if (!privacyPolicy.includes(requiredText)) {
-    fail(`docs/legal/privacy.md is missing: ${requiredText}`);
+    fail(`SECURITY.md#dronedream-privacy-policy is missing: ${requiredText}`);
   }
 }
 const trackedFiles = execFileSync("git", ["ls-files", "-z"], {

@@ -55,9 +55,6 @@ SUPPORT_FILES = (
     "training/cloud/requirements.txt",
     "training/control/baseline.json",
     "training/control/regularization.json",
-    "docs/training/runbook.md",
-    "docs/training/airspace.md",
-    "docs/training/vertical.md",
     "LICENSE",
 )
 

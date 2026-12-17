@@ -63,11 +63,9 @@ CODE = (
     "tests/maps/test_scene_topology.py",
     "scripts/decisions/prepare_corridor.py",
     "scripts/decisions/prepare_topology.py",
-    "docs/training/laya.md",
     "training/laya/bootstrap.sh",
     "training/laya/requirements.txt",
     "training/laya/run.sh",
-    "training/laya/README.md",
 )
 
 

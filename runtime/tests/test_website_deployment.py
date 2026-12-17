@@ -89,14 +89,7 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
                     configured_names.update(directive.split())
                 self.assertTrue(required_names.issubset(configured_names))
 
-    def test_readme_routes_baota_deployments_through_the_wrapper(self) -> None:
-        readme = self.read("apps/website/README.md")
-
-        self.assertIn("deploy-baota.ps1", readme)
-        self.assertIn('-SshKeyPath "$HOME\\.ssh\\DroneDream-deploy.pem"', readme)
-        self.assertIn("StrictHostKeyChecking=yes", readme)
-        self.assertIn("bare-IP", readme)
-        self.assertIn("HTTPS", readme)
+    def test_legacy_deployment_paths_are_retired(self) -> None:
         self.assertFalse((ROOT / "apps/website/scripts/deploy-static.sh").exists())
         self.assertFalse((ROOT / "apps/website/config/nginx/dronedream.conf").exists())
         self.assertFalse((ROOT / "apps/website/config/nginx/dronedream-bootstrap.conf").exists())
@@ -217,7 +210,8 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
 
     def test_pages_build_verifies_policy_source_and_compiled_policy_links(self) -> None:
         builder = self.read("apps/website/scripts/build-pages.ps1")
-        policy = self.read("docs/release/code-signing.md")
+        policies = self.read("SECURITY.md")
+        policy = policies.split("# Code signing policy\n", 1)[1].split("\n# ", 1)[0]
 
         self.assertIn('"SignPath.io"', builder)
         self.assertIn('"SignPath Foundation"', builder)
@@ -225,8 +219,9 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
             "The code signing policy is missing required attribution",
             builder,
         )
-        self.assertIn('"docs/release/code-signing.md"', builder)
-        self.assertIn('"docs/legal/privacy.md"', builder)
+        self.assertIn('"SECURITY.md#code-signing-policy"', builder)
+        self.assertIn('"SECURITY.md#dronedream-privacy-policy"', builder)
+        self.assertIn('"SECURITY.md#dronedream-terms-of-service"', builder)
         self.assertNotRegex(
             builder,
             re.compile(

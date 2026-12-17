@@ -749,8 +749,7 @@ def _trial_input_payload(ctx: TrialContext, output_path: Path) -> dict[str, Any]
     The canonical grouping for track/configuration fields is ``job_config``.
     The same fields are additionally mirrored as top-level aliases so
     wrapper authors can read either shape without reaching into the nested
-    object. See ``docs/development/px4.md`` for the
-    normative schema.
+    object.
     """
 
     jc = ctx.job_config

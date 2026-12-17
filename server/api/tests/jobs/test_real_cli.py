@@ -2352,15 +2352,5 @@ def test_shared_root_isolation_uses_current_environment_when_settings_reference_
     assert "_simulator_runs" in run_dir.parts
 
 
-def test_real_cli_artifact_schema_doc_exists() -> None:
-    doc = (
-        Path(__file__).resolve().parents[4]
-        / "docs"
-        / "development"
-        / "artifacts.md"
-    )
-    assert doc.exists()
-
-
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(pytest.main([__file__, "-v"]))

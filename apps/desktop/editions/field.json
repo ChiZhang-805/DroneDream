@@ -52,7 +52,7 @@
       "../src/agent-core-resources/dronedream-plugin-isolator.exe": "agent-core/dronedream-plugin-isolator.exe",
       "../../../release/desktop/config/editions/field.json": "distribution/editions/field.json",
       "../../../release/desktop/config/editions/field/tuning.json": "distribution/editions/field/tuning.json",
-      "../../../release/desktop/config/editions/field/adapters/THIRD_PARTY_NOTICES.md": "licenses/Field-Adapter-THIRD-PARTY-NOTICES.md",
+      "../../../NOTICE": "licenses/Field-Adapter-THIRD-PARTY-NOTICES.md",
       "../../../release/desktop/config/capabilities/core.json": "distribution/capabilities/core.json",
       "../../../release/desktop/config/safety/execution.json": "distribution/safety/execution.json",
       "../../../release/desktop/config/vehicle-packs/registry.json": "distribution/vehicle-packs/registry.json",

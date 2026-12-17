@@ -1,3 +1,5 @@
+import preview from "../../downloads.json";
+
 export type WebsiteRelease = {
   edition?: "universal" | "sim" | "lab" | "field" | "autonomy";
   buildNumber?: number;
@@ -12,21 +14,18 @@ export type WebsiteRelease = {
 
 declare const __DRONEDREAM_RELEASE__: WebsiteRelease;
 
-const developmentFallbackRelease: WebsiteRelease = {
-  edition: "universal",
-  buildNumber: 2237,
-  version: "1.0.0",
-  fileName: "DroneDream-Universal_1.0.0_x64-setup.exe",
-  downloadUrl: "https://github.com/ChiZhang-805/DroneDream/releases/download/five-edition-v1.0.0-build-2237/DroneDream-Universal_1.0.0_x64-setup.exe",
-  checksumUrl: "https://github.com/ChiZhang-805/DroneDream/releases/download/five-edition-v1.0.0-build-2237/DroneDream-Universal_1.0.0_x64-setup.exe.sha256",
-  sha256: "8dae30d6e9cc2439ebea8db0b8208853b09ecb0d7359a4c49e21751d2aec6ae4",
-  sizeBytes: 272_166_984,
-  publishedAt: "2026-11-06",
-};
+// Local previews and tests use one synchronized set. Pages injects the published release.
+export function previewInstaller(id: keyof typeof preview.installers) {
+  const { version, buildNumber, publishedAt, installers } = preview;
+  const tag = `five-edition-v${version}-build-${buildNumber}`;
+  const installer = installers[id];
+  const downloadUrl = `https://github.com/ChiZhang-805/DroneDream/releases/download/${tag}/${installer.fileName}`;
+  return { ...installer, version, publishedAt, downloadUrl, checksumUrl: downloadUrl + ".sha256" };
+}
 
 export const fallbackRelease: WebsiteRelease =
   typeof __DRONEDREAM_RELEASE__ === "undefined"
-    ? developmentFallbackRelease
+    ? { ...previewInstaller("universal"), edition: "universal", buildNumber: preview.buildNumber }
     : __DRONEDREAM_RELEASE__;
 
 export function formatBinarySize(sizeBytes: number) {

@@ -154,7 +154,7 @@ class FieldAdapterCatalogTest(unittest.TestCase):
         self.assertNotRegex(source, r"TcpStream|UdpSocket|gazebo|sitl|hitl")
 
     def test_shared_source_carries_adapter_notice_and_ui_stays_non_authoritative(self) -> None:
-        notice_path = ROOT / "release/desktop/config/editions/field/adapters/THIRD_PARTY_NOTICES.md"
+        notice_path = ROOT / "NOTICE"
         self.assertTrue(notice_path.is_file())
         notice = notice_path.read_text(encoding="utf-8")
         self.assertIn("mavlink 0.18.0", notice)

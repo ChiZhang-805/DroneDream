@@ -158,6 +158,9 @@ def test_export_preserves_every_source_byte_and_digest(tmp_path: Path) -> None:
     artifact = get_school_map_gazebo_artifact()
     output = tmp_path / "kumpula-campus"
     hashes = export_school_map_gazebo_artifact(output)
+    bundled = Path(__file__).resolve().parents[2] / "app/autonomy/assets/kumpula-campus/gazebo"
+    source_summary = json.loads((bundled / "summary.json").read_bytes())
+    assert source_summary == json.loads((output / "summary.json").read_bytes())
     assert set(hashes) == set(artifact.package_files) | {"summary.json"}
     for name, content in artifact.package_files.items():
         emitted = output / name

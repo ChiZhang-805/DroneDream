@@ -15,7 +15,7 @@ from app.routers.capabilities import (
     _EXPERIMENTAL_OPTIMIZERS,
     _experimental_optimizer_capabilities,
 )
-from app.schemas import OptimizerStrategy
+from app.schemas import JobCreateRequest, OptimizerStrategy
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 LEGACY_STRATEGIES = ("none", "heuristic", "gpt")
@@ -100,28 +100,8 @@ def test_frontend_optimizer_types_and_presentations_match_backend() -> None:
     assert presentation_keys == ALL_STRATEGIES
 
 
-def test_documented_optimizer_enums_match_backend() -> None:
-    guide = _read("docs/development/optimization.md")
-    guide_strategies = tuple(re.findall(r"^- `([a-z][a-z0-9_]+)`: ", guide, re.MULTILINE))
-    assert len(guide_strategies) == len(ALL_STRATEGIES)
-    assert set(guide_strategies) == set(ALL_STRATEGIES)
-    assert tuple(
-        strategy
-        for strategy in guide_strategies
-        if strategy in EXPECTED_EXPERIMENTAL_STRATEGIES
-    ) == EXPECTED_EXPERIMENTAL_STRATEGIES
-
-    api_reference = _read("docs/development/api.md")
-    documented_values = _quoted_values(
-        _required_match(
-            r"^- `optimizer_strategy`:(.*?)(?=^- )",
-            api_reference,
-        )
-    )
-    assert len(documented_values) == len(ALL_STRATEGIES)
-    assert set(documented_values) == set(ALL_STRATEGIES)
-    assert tuple(
-        strategy
-        for strategy in documented_values
-        if strategy in EXPECTED_EXPERIMENTAL_STRATEGIES
-    ) == EXPECTED_EXPERIMENTAL_STRATEGIES
+def test_job_schema_offers_the_supported_optimizer_strategies() -> None:
+    schema = JobCreateRequest.model_json_schema()
+    strategy = schema["properties"]["optimizer_strategy"]
+    assert tuple(strategy["enum"]) == ALL_STRATEGIES
+    assert strategy["default"] in LEGACY_STRATEGIES

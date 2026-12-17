@@ -3,12 +3,10 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 $frontendRoot = Join-Path $repositoryRoot "apps\web"
-$releaseConfigPath = Join-Path $repositoryRoot "apps\website\config\pages-release.json"
+$releaseConfigPath = Join-Path $frontendRoot "downloads.json"
 $tauriConfigPath = Join-Path $repositoryRoot "apps\desktop\src\tauri.conf.json"
-$codeSigningPolicyPath = Join-Path $repositoryRoot "docs/release/code-signing.md"
-$privacyPolicyPath = Join-Path $repositoryRoot "docs/legal/privacy.md"
-$termsOfServicePath = Join-Path $repositoryRoot "docs/legal/terms.md"
-$release = Get-Content -LiteralPath $releaseConfigPath -Raw | ConvertFrom-Json
+$policyPath = Join-Path $repositoryRoot "SECURITY.md"
+$release = $null
 $releaseEditionsOverride = $null
 $repository = if ($env:GITHUB_REPOSITORY) { [string]$env:GITHUB_REPOSITORY } else { "ChiZhang-805/DroneDream" }
 $releaseTagOverride = ([string]$env:DRONEDREAM_RELEASE_TAG).Trim()
@@ -105,11 +103,30 @@ if ($releaseTagOverride) {
             $releaseEditionsOverride.Add($editionMetadata)
         }
     }
+} else {
+    $preview = Get-Content -LiteralPath $releaseConfigPath -Raw | ConvertFrom-Json
+    $installer = $preview.installers.universal
+    $release = [pscustomobject]@{
+        edition = "universal"
+        buildNumber = $preview.buildNumber
+        version = $preview.version
+        fileName = $installer.fileName
+        releaseTag = "five-edition-v$($preview.version)-build-$($preview.buildNumber)"
+        sha256 = $installer.sha256
+        sizeBytes = $installer.sizeBytes
+        publishedAt = $preview.publishedAt
+    }
 }
 $tauriConfig = Get-Content -LiteralPath $tauriConfigPath -Raw | ConvertFrom-Json
-$codeSigningPolicy = Get-Content -LiteralPath $codeSigningPolicyPath -Raw
-$privacyPolicy = Get-Content -LiteralPath $privacyPolicyPath -Raw
-$termsOfService = Get-Content -LiteralPath $termsOfServicePath -Raw
+$policies = (Get-Content -LiteralPath $policyPath -Encoding UTF8 -Raw) -split '(?m)^# '
+function Get-PolicySection([string]$Title) {
+    $matchesFound = @($policies | Where-Object { ($_ -split '\r?\n', 2)[0] -ceq $Title })
+    if ($matchesFound.Count -ne 1) { throw "Expected one section in SECURITY.md for $Title" }
+    return $matchesFound[0]
+}
+$codeSigningPolicy = Get-PolicySection "Code signing policy"
+$privacyPolicy = Get-PolicySection "DroneDream Privacy Policy"
+$termsOfService = Get-PolicySection "DroneDream Terms of Service"
 
 $version = [string]$release.version
 $fileName = [string]$release.fileName
@@ -272,6 +289,14 @@ $oauthConsentHtml = Join-Path $outputDirectory "oauth\consent\index.html"
 if (-not (Test-Path -LiteralPath $oauthConsentHtml -PathType Leaf)) {
     throw "The site build completed without producing the desktop OAuth consent route."
 }
+foreach ($locale in @("en", "zh-CN")) {
+    foreach ($format in @("md", "pdf")) {
+        $manual = Join-Path $outputDirectory "docs/downloads/DroneDream-Manual-$locale.$format"
+        if (-not (Test-Path -LiteralPath $manual -PathType Leaf) -or (Get-Item -LiteralPath $manual).Length -eq 0) {
+            throw "Missing public manual for $locale ($format)"
+        }
+    }
+}
 $privacyHtml = Join-Path $outputDirectory "privacy\index.html"
 if (-not (Test-Path -LiteralPath $privacyHtml -PathType Leaf)) {
     throw "The site build completed without producing the public privacy route."
@@ -306,9 +331,9 @@ foreach ($marker in @(
     $fileName,
     $sha256,
     $publishedAt,
-    "docs/release/code-signing.md",
-    "docs/legal/privacy.md",
-    "docs/legal/terms.md",
+    "SECURITY.md#code-signing-policy",
+    "SECURITY.md#dronedream-privacy-policy",
+    "SECURITY.md#dronedream-terms-of-service",
     "Google user data",
     "DroneDream Terms of Service"
 )) {

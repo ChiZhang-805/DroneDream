@@ -114,7 +114,6 @@ def main():
     # operator plan without coupling a release bundle to one workstation's logs.
     selected = [
         "src/dronedream_agent_core/decision_shadow.py",
-        "docs/training/laya.md",
     ] + ["scripts/" + name + ".py" for name in scripts]
     target = args.output / "decision-experiment-tools.zip"
     with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as bundle:

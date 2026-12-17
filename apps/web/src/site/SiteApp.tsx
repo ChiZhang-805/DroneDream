@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -35,7 +33,7 @@ import { CommunityPage } from "./CommunityPage";
 import { ClassicHome } from "./ClassicHome";
 import { CliPage } from "./CliPage";
 import { HomeExperience } from "./HomeExperience";
-import { LegalPage } from "./LegalPage";
+import { LegalPage, PolicyDialog } from "./LegalPage";
 import { ManualPage } from "./ManualPage";
 import { OAuthConsentPage } from "./OAuthConsent";
 import { DesktopProviderHandoffPage } from "./HandoffPage";
@@ -65,8 +63,6 @@ import {
   isWebsiteRelease,
   type WebsiteRelease,
 } from "./release";
-
-const PolicyDialog = lazy(() => import("./PolicyDialog"));
 
 type AuthMode =
   | "sign-in"
@@ -1541,17 +1537,7 @@ export function SiteApp() {
         onAccount={() => { setCocoOpen(false); openAccount("sign-in"); }}
         onRecovery={() => { setCocoOpen(false); openAccount("recovery-choice"); }} />
 
-      {policyOpen ? (
-        <Suspense
-          fallback={(
-            <div className="site-policy-backdrop" aria-hidden="true">
-              <div className="site-policy-dialog site-policy-loading">Loading policies…</div>
-            </div>
-          )}
-        >
-          <PolicyDialog onClose={closePolicies} />
-        </Suspense>
-      ) : null}
+      {policyOpen ? <PolicyDialog onClose={closePolicies} /> : null}
 
       {authOpen ? (
         <div

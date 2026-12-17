@@ -53,8 +53,7 @@ def _job_payload_with_alias(job_schema: schemas.Job) -> dict[str, object]:
 
     The canonical field is ``id`` (matches the rest of the API surface and
     what the frontend reads). The ``job_id`` alias is preserved on
-    create/rerun responses for backward compatibility with older clients
-    that expected the original ``04_API_SPEC.md`` wording.
+    create/rerun responses for backward compatibility with older clients.
     """
 
     payload = job_schema.model_dump(mode="json")
@@ -616,7 +615,7 @@ def get_job_report(
 
     # Surface user-readable failure context when the job did not produce a
     # report. These are all 409 (the job exists, the report simply isn't and
-    # will never be available in this form). See docs/development/api.md.
+    # will never be available in this form).
     #
     # FAILED GPT jobs can still have a best-so-far READY report
     # (e.g. MAX_ITERATIONS_REACHED). Prefer returning that report over
@@ -727,7 +726,7 @@ def list_job_artifacts(
     # trial-scoped artifacts (e.g. trajectory_plot / telemetry_json / worker_log
     # written by the real_cli simulator adapter). ``owner_type`` and
     # ``owner_id`` are preserved on the payload so callers can still scope
-    # per-trial. See docs/development/api.md §7.5.
+    # per-trial.
     trial_ids = [t.id for t in job.trials]
     artifacts = (
         db.query(models.Artifact)

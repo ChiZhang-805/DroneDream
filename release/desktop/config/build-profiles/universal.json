@@ -195,8 +195,8 @@
           "sha256": "0dbc443ebf5d4432a67be7d46ded8dd7b8205ea343d85bf57a68a899accf87e8"
         },
         {
-          "path": "docs/development/asset-connectors.md",
-          "sha256": "378c64111fa3009410f95e11e39065da05fb5391c5a354bdafda15331b525fa5"
+          "path": "core/src/dronedream_agent_app/assets/qualification.py",
+          "sha256": "79561d04f9590373d745359fa4c2e49f66a3831e71ba671abdfbedfa575e7441"
         },
         {
           "path": "server/database/migrations/20260822020000_replace_modeling_with_external_asset_qualification.sql",
