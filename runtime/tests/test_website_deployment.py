@@ -160,11 +160,13 @@ class WebsiteDeploymentContractTests(unittest.TestCase):
             workflow,
         )
 
-    def test_pages_deployment_allows_platform_queue_delay(self) -> None:
+    def test_pages_deployment_uses_default_action_timeout(self) -> None:
         workflow = self.read(".github/workflows/pages.yml")
+        deploy = workflow.split("\n  deploy:\n", 1)[1].split("\n  cleanup:\n", 1)[0]
 
-        self.assertIn("timeout-minutes: 20", workflow)
-        self.assertIn("timeout: 1200000", workflow)
+        self.assertIn("timeout-minutes: 20", deploy)
+        self.assertIn("uses: actions/deploy-pages@", deploy)
+        self.assertNotIn("timeout:", deploy)
 
     def test_release_build_and_deploy_accept_edition_scoped_msvc_artifacts(self) -> None:
         pages_builder = self.read("apps/website/scripts/build-pages.ps1")
