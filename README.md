@@ -11,6 +11,12 @@ DroneDream is a unified workspace for natural-language drone missions and PX4 pa
 - **Dec 18, 2026** — All five Windows editions now use the updated simulation Runtime.
 - **Dec 17, 2026** — You can switch between Follow, Perception, Orbit, and Top views during a simulated flight.
 - **Dec 17, 2026** — The flight engine is now open source alongside the desktop apps and Runtime.
+- **Nov 13, 2026** — Runtime upgrades now preserve experiment data and workspace files.
+- **Oct 12, 2026** — The Flight Agent now asks for missing mission details in plain language.
+- **Sep 28, 2026** — The mission planner now shows which aircraft and maps work together.
+- **Aug 26, 2026** — Universal, SIM, LAB, FIELD, and AGENT became available from one download page.
+- **Jul 12, 2026** — The Windows closed beta introduced a setup wizard for the simulation Runtime.
+- **May 2026** — Our project for UIUC’s ECE498BH course, *LLM Reasoning for Engineering*, compared PX4 tuning methods across nine simulated scenarios.
 
 <a href="https://getdronedream.com/" title="Visit the DroneDream website"><img src="shared/brand/icons/website-favicon-64.png" alt="DroneDream website" width="32" height="32" /></a>
 
