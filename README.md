@@ -8,11 +8,11 @@ DroneDream is a unified workspace for natural-language drone missions and PX4 pa
 
 ## News
 
-- **Dec 18, 2026** — [All five Windows editions](https://getdronedream.com/) now use the updated simulation Runtime.
+- **Dec 18, 2026** — All five Windows editions now use the updated simulation Runtime.
 - **Dec 17, 2026** — You can switch between Follow, Perception, Orbit, and Top views during a simulated flight.
-- **Dec 17, 2026** — The [flight engine](core/) is now open source alongside the desktop apps and Runtime.
+- **Dec 17, 2026** — The flight engine is now open source alongside the desktop apps and Runtime.
 
-[Releases](https://github.com/ChiZhang-805/DroneDream/releases) · [Latest commits](https://github.com/ChiZhang-805/DroneDream/commits/main/)
+<a href="https://getdronedream.com/" title="Visit the DroneDream website"><img src="shared/brand/icons/website-favicon-64.png" alt="DroneDream website" width="32" height="32" /></a>
 
 ## Flight Agent
 
