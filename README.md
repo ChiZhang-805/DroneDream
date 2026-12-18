@@ -6,6 +6,14 @@
 
 DroneDream is a unified workspace for natural-language drone missions and PX4 parameter tuning. Its five software editions share one product source while providing the maps, aircraft, Runtime, simulation, evidence, and operational capabilities appropriate to each environment.
 
+## News
+
+- **Dec 18, 2026** — [All five Windows editions](https://getdronedream.com/) now use the updated simulation Runtime.
+- **Dec 17, 2026** — You can switch between Follow, Perception, Orbit, and Top views during a simulated flight.
+- **Dec 17, 2026** — The [flight engine](core/) is now open source alongside the desktop apps and Runtime.
+
+[Releases](https://github.com/ChiZhang-805/DroneDream/releases) · [Latest commits](https://github.com/ChiZhang-805/DroneDream/commits/main/)
+
 ## Flight Agent
 
 The Flight Agent interprets a natural-language command, builds the task, and lets the LLM select one to four route-planning algorithms that are actually available for the current map, aircraft, geometry, risk, and time budget. Dijkstra, A*, Weighted A*, Bidirectional Dijkstra, 3D A*, and 3D Theta* produce candidates; deterministic clearance, collision, trajectory, and execution gates retain final veto authority before mandatory PX4 and Gazebo simulation or flight.
