@@ -18,7 +18,7 @@ DroneDream is a unified workspace for natural-language drone missions and PX4 pa
 - **Jul 12, 2026** — Added the Runtime setup wizard for Windows.
 - **May 2026** — Tested PX4 tuning across nine scenarios for UIUC’s ECE498BH course.
 
-<a href="https://getdronedream.com/" title="Visit the DroneDream website"><img src="shared/brand/icons/website-favicon-64.png" alt="DroneDream website" width="32" height="32" /></a>
+<a href="https://getdronedream.com/" title="Visit the DroneDream website"><img src="shared/brand/icons/website-favicon-64.png" alt="" width="32" height="32" align="middle" />&nbsp; Click to visit our website!</a>
 
 ## Flight Agent
 
