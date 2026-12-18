@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 
 from dronedream_agent_core.contracts import MapAsset, MapEdge, MapNode, RouteQuery, Vector3
+from dronedream_agent_core.maps import planner as planner_module
 from dronedream_agent_core.maps.collision import (
+    _clearance,
     planning_collision_primitives,
     validate_route_clearance,
 )
@@ -13,7 +15,6 @@ from dronedream_agent_core.maps.planner import KnownMapMetricPlanner, MetricPlan
 
 
 def test_large_city_index_coarsens_without_omitting_obstacles(tmp_path, monkeypatch):
-    from dronedream_agent_core.maps.collision import _clearance
     primitives = [{"name": f"tower-{i}", "center_x": i * 3., "center_y": 0.,
                    "center_z": 50., "size_x": 1., "size_y": 1., "size_z": 100.}
                   for i in range(12)]
@@ -29,6 +30,54 @@ def test_large_city_index_coarsens_without_omitting_obstacles(tmp_path, monkeypa
             expected = min(planner._clearance_cap_m, *[
                 _clearance(point, p, radius_m=.38, half_height_m=.3) for p in primitives])
             assert planner.clearance(point) == pytest.approx(expected)
+
+
+def test_remote_outlier_preserves_local_grid(tmp_path, monkeypatch):
+    local = [
+        dict(center_x=x, center_y=y, center_z=10, size_x=1, size_y=1, size_z=1)
+        for x in range(10, 170, 10) for y in range(10, 170, 10)
+    ]
+    remote = dict(center_x=-204800, center_y=-204800, center_z=-204800,
+                  size_x=102400, size_y=102400, size_z=102400)
+    path = tmp_path / "city.json"
+    path.write_text(json.dumps({"collision_primitives": local,
+                                "runtime_collision_primitives": [remote]}))
+    planner = KnownMapMetricPlanner(graph=None, semantic_path=path,
+                                    vehicle_diameter_m=.76, vehicle_height_m=.6)
+    calls = []
+
+    def measure(point, primitive, **kwargs):
+        calls.append(primitive)
+        return _clearance(point, primitive, **kwargs)
+
+    monkeypatch.setattr(planner_module, "_clearance", measure)
+    assert planner.clearance((11.4, 10., 10.)) == pytest.approx(.52)
+    assert len(calls) == 1
+    assert planner._spatial_bin_m == 2
+    assert planner.clearance((-153600., -204800., -204800.)) < 0
+
+
+@pytest.mark.parametrize("budget", [2048, 30000])
+def test_oversized_walls_match_full_clearance(tmp_path, monkeypatch, budget):
+    walls = [
+        dict(center_x=0, center_y=y, center_z=0, size_x=100000, size_y=.2, size_z=12)
+        for y in range(-4096, 4096, 64)
+    ]
+    path = tmp_path / "walls.json"
+    path.write_text(json.dumps({"collision_primitives": walls}))
+    monkeypatch.setattr(KnownMapMetricPlanner, "_MAX_INDEX_CELLS", budget)
+    planner = KnownMapMetricPlanner(graph=None, semantic_path=path,
+                                    vehicle_diameter_m=.76, vehicle_height_m=.6)
+    assert planner._spatial_bin_m <= 64
+    assert sum(map(len, planner._spatial.values())) <= budget
+    for x in (-50000., -64., 0., 50000.5):
+        for y in (-4096., -64.75, -64., -.5, 0., 1., 4032., 4096.):
+            point = (x, y, 0.)
+            expected = min(planner._clearance_cap_m, *[
+                _clearance(point, wall, radius_m=.38, half_height_m=.3) for wall in walls])
+            assert planner.clearance(point) == pytest.approx(expected)
+    assert not planner._segment_is_free((0., -66., 0.), (0., -62., 0.))
+    assert planner._segment_is_free((0., -62., 0.), (0., -60., 0.))
 
 
 # 功能：

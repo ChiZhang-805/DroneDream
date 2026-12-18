@@ -17,7 +17,9 @@ import sys
 import time
 from bisect import bisect_left
 from collections import defaultdict
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -37,6 +39,7 @@ from dronedream_plugin_sdk.protocol import decode_json
 
 GridKey = tuple[int, int, int]
 Point = tuple[float, float, float]
+_Bound = tuple[int, Point, Point]
 
 
 @dataclass
@@ -116,10 +119,40 @@ def _primitive_bounds(primitive: dict[str, Any], expansion_m: float) -> tuple[Po
     return bounds
 
 
+class _BoundsTree:
+    def __init__(self, entries: list[_Bound]) -> None:
+        self.low = tuple(min(low[a] for _, low, _ in entries) for a in range(3))
+        self.high = tuple(max(high[a] for _, _, high in entries) for a in range(3))
+        self.children: tuple[_BoundsTree, ...] = ()
+        self.entries = entries
+        if len(entries) <= 8:
+            return
+
+        def spread(axis: int) -> float:
+            centers = [low[axis] / 2 + high[axis] / 2 for _, low, high in entries]
+            return max(centers) - min(centers)
+
+        axis = max(range(3), key=spread)
+        entries.sort(key=lambda entry: entry[1][axis] / 2 + entry[2][axis] / 2)
+        middle = len(entries) // 2
+        self.children = (_BoundsTree(entries[:middle]), _BoundsTree(entries[middle:]))
+        self.entries = []
+
+    def query(self, point: Point) -> Iterator[int]:
+        if any(point[a] < self.low[a] or point[a] > self.high[a] for a in range(3)):
+            return
+        for child in self.children:
+            yield from child.query(point)
+        for index, low, high in self.entries:
+            if all(low[a] <= point[a] <= high[a] for a in range(3)):
+                yield index
+
+
 class KnownMapMetricPlanner:
     """A* planner whose occupancy source is qualified metric collision geometry."""
 
-    _SPATIAL_BIN_M = 2.0
+    _BIN_SIZES_M = (2., 4., 8., 16., 32., 64.)
+    _MAX_PRIMITIVE_CELLS = 1_000_000
     _MAX_INDEX_CELLS = 2_000_000
 
     # 功能：
@@ -182,27 +215,42 @@ class KnownMapMetricPlanner:
         expansion = math.hypot(self.vehicle_radius_m, self.vehicle_half_height_m)
         expansion += self._clearance_cap_m
         bounds = []
-        for primitive in primitives:
+        for index, primitive in enumerate(primitives):
             low, high = _primitive_bounds(primitive, expansion)
             if any(not math.isfinite(value) for value in (*low, *high)) or any(
                 low[axis] > high[axis] for axis in range(3)
             ):
                 raise ValueError("metric planner primitive bounds invalid")
-            bounds.append((low, high))
-        # Detailed city footprints contain many thin, tall boxes. Coarsen only
-        # the lookup grid to fit them, not their geometry or clearance margin.
-        # Exact primitive distances still decide every candidate's clearance.
-        self._spatial_bin_m = self._SPATIAL_BIN_M
-        while True:
-            counts = [math.prod(self._bin_key(high)[axis] - self._bin_key(low)[axis] + 1
-                                for axis in range(3)) for low, high in bounds]
-            if sum(counts) <= self._MAX_INDEX_CELLS and max(counts, default=0) <= 1_000_000:
-                break
-            self._spatial_bin_m *= 2
-        for index, (low, high) in enumerate(bounds):
-            bins = self._bin_range(low, high)
-            for key in bins:
+            bounds.append((index, low, high))
+        self._large: _BoundsTree | None = None
+        counts = self._select_grid(bounds)
+        if counts:
+            bounds.sort(key=lambda entry: counts[entry[0]])
+            total = sum(counts)
+            large = []
+            while bounds and (total > self._MAX_INDEX_CELLS
+                              or counts[bounds[-1][0]] > self._MAX_PRIMITIVE_CELLS):
+                entry = bounds.pop()
+                total -= counts[entry[0]]
+                large.append(entry)
+            self._large = _BoundsTree(large)
+            self._select_grid(bounds)
+        for index, low, high in bounds:
+            for key in self._bin_range(low, high):
                 self._spatial[key].append(index)
+
+    def _select_grid(self, bounds: list[_Bound]) -> list[int]:
+        for size in self._BIN_SIZES_M:
+            self._spatial_bin_m = size
+            counts = [self._bin_count(low, high) for _, low, high in bounds]
+            if (sum(counts) <= self._MAX_INDEX_CELLS
+                    and max(counts, default=0) <= self._MAX_PRIMITIVE_CELLS):
+                return []
+        return counts
+
+    def _bin_count(self, low: Point, high: Point) -> int:
+        first, last = self._bin_key(low), self._bin_key(high)
+        return math.prod(last[i] - first[i] + 1 for i in range(3))
 
     # 功能：
     #   将世界坐标映射到粗筛网格，负坐标使用向下取整，不能截断到零。
@@ -224,7 +272,7 @@ class KnownMapMetricPlanner:
     def _bin_range(self, low: Point, high: Point) -> list[GridKey]:
         first = self._bin_key(low)
         last = self._bin_key(high)
-        if math.prod(max(0, last[i] - first[i] + 1) for i in range(3)) > 1_000_000:
+        if math.prod(max(0, last[i] - first[i] + 1) for i in range(3)) > self._MAX_PRIMITIVE_CELLS:
             raise ValueError("metric planner primitive index budget exceeded")
         return [
             (x, y, z)
@@ -242,7 +290,9 @@ class KnownMapMetricPlanner:
     #   clearance_m：不超过真实保守净空及饱和值的有限距离，不代表实时障碍感知。
     def clearance(self, point: Point) -> float:
         point = checked_point(point)
-        candidates = self._spatial.get(self._bin_key(point), ())
+        candidates: Iterable[int] = self._spatial.get(self._bin_key(point), ())
+        if self._large is not None:
+            candidates = chain(candidates, self._large.query(point))
         clearance_m = min(self._clearance_cap_m, self.traversability.clearance(point)[0])
         for index in candidates:
             value = _clearance(
