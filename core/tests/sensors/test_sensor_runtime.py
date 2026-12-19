@@ -9,6 +9,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
+from dronedream_agent_core.sensors import runtime as sensors
 from dronedream_agent_core.sensors.runtime import (
     MAGNETIC_SENSOR_CONTRACT_SHA256,
     declared_magnetic_field,
@@ -17,6 +18,10 @@ from dronedream_agent_core.sensors.runtime import (
     verify_magnetic_parameters,
 )
 from dronedream_plugin_sdk.protocol import encode_json
+
+PX4_COMMIT = "6ea3539157ca358c70a515878b77077af7d4611d"
+BRIDGE = b"void Bridge::onField() { publish(convert(field)); }"
+BRIDGE_SHA = hashlib.sha256(BRIDGE).hexdigest()
 
 
 # 功能：
@@ -27,6 +32,7 @@ from dronedream_plugin_sdk.protocol import encode_json
 #   None：不返回业务数据。
 @pytest.fixture(autouse=True)
 def compiled_field_probe(monkeypatch):
+    monkeypatch.setitem(sensors.MAGNETIC_BRIDGES, PX4_COMMIT, BRIDGE_SHA)
     # Parser/packaging unit fixture only. Native CTest and Gazebo exercise the
     # compiled field provider independently; this fixture proves no flight.
     monkeypatch.setattr("dronedream_agent_core.sensors.runtime.subprocess.run",
@@ -50,9 +56,7 @@ def inputs(tmp_path):
     px4 = tmp_path / "px4"
     bridge = px4 / "src/modules/simulation/gz_bridge"
     bridge.mkdir(parents=True)
-    (bridge / "GZBridge.cpp").write_text('void GZBridge::magnetometerCallback() { '
-        'report.x = -msg.field_tesla().y(); report.y = -msg.field_tesla().x(); '
-        'report.z = msg.field_tesla().z(); }')
+    (bridge / "GZBridge.cpp").write_bytes(BRIDGE)
     (bridge / "server.config").write_text('<server_config><plugins>'
         '<plugin name="gz::sim::systems::Physics" filename="physics"/>'
         '<plugin name="gz::sim::systems::Magnetometer" filename="old"/>'
@@ -66,6 +70,12 @@ def inputs(tmp_path):
     (runtime / "magnetic-field-probe").write_bytes(b"unit-probe")
     (runtime / "geo_magnetic_tables.hpp").write_bytes(table.read_bytes())
     (runtime / "native-sensor-runtime.json").write_text(json.dumps({
+        "px4_bridge": {
+            "schema_version": "dronedream.px4-magnetic-wire.v1",
+            "px4_commit": PX4_COMMIT,
+            "source_sha256": BRIDGE_SHA,
+            "decode_FRD_gauss": ["-wire.y", "-wire.x", "wire.z"],
+        },
         "wire_contract": "px4-gz-fimex-gauss", "native_tests_passed": True,
         "sensor_contract_sha256": MAGNETIC_SENSOR_CONTRACT_SHA256,
         "field_probe_sha256": hashlib.sha256(b"unit-probe").hexdigest(),
@@ -95,6 +105,9 @@ def test_magnetic_declination_is_declared_field_not_fitted_pose(tmp_path, direct
     assert declination == pytest.approx(math.degrees(math.atan2(6, 23)))
     old_world = args["world_sdf"].read_bytes()
     result = prepare_sensor_runtime(**args)
+    assert result["px4_bridge_source_sha256"] == BRIDGE_SHA
+    assert result["px4_bridge"]["px4_commit"] == PX4_COMMIT
+    assert result["px4_bridge"]["schema_version"] == "dronedream.px4-magnetic-wire.v1"
     # 内存返回值也会直接嵌入最终严格证据，不能仅验证默认 json.dumps 写盘成功。
     assert json.loads(encode_json(result)) == result
     assert result["truth_heading_fit"] is False
@@ -131,21 +144,118 @@ def test_invalid_physical_field_rejected(tmp_path, field):
 
 
 # 功能：
-#   检查原生文件被改写或 PX4 接线符号变化时不会继续沿用旧校准协议。
+#   检查原生插件被改写后拒绝部署。
 # 输入：
 #   tmp_path：当前测试独占的临时目录。
 # 输出：
 #   None：不返回业务数据。
-def test_unrecognized_bridge_and_tampered_plugin_are_not_silently_used(tmp_path):
+def test_tampered_plugin_is_rejected(tmp_path):
     args = inputs(tmp_path)
     (args["runtime_root"] / "libdronedream-magnetometer.so").write_bytes(b"changed")
     with pytest.raises(ValueError, match="NOT_VERIFIED"):
         prepare_sensor_runtime(**args)
-    bridge = args["px4_root"] / "src/modules/simulation/gz_bridge/GZBridge.cpp"
-    bridge.write_text(bridge.read_text().replace("-msg.field_tesla().x()", "msg.field_tesla().x()"))
+    assert not args["output"].exists()
+
+
+@pytest.mark.parametrize("change", [
+    None, {}, {"schema_version": "unknown"}, {"px4_commit": "a" * 40},
+    {"px4_commit": []}, {"source_sha256": "b" * 64},
+    {"decode_FRD_gauss": ["-wire.y", "wire.x", "wire.z"]},
+])
+def test_invalid_wire_declaration_rejected_before_staging_or_launch(tmp_path, change):
+    args = inputs(tmp_path)
+    path = args["runtime_root"] / "native-sensor-runtime.json"
+    receipt = json.loads(path.read_text())
+    receipt["px4_bridge"] = {**receipt["px4_bridge"], **change} if change else change
+    path.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match="WIRE_CONTRACT_UNSUPPORTED"):
+        validate_native_sensor_runtime(args["runtime_root"])
     with pytest.raises(ValueError, match="WIRE_CONTRACT_UNSUPPORTED"):
         prepare_sensor_runtime(**args)
     assert not args["output"].exists()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_each_wire_requires_the_qualified_bridge_bytes(tmp_path, legacy):
+    args = inputs(tmp_path)
+    if legacy:
+        path = args["runtime_root"] / "native-sensor-runtime.json"
+        receipt = json.loads(path.read_text())
+        del receipt["px4_bridge"]
+        path.write_text(json.dumps(receipt))
+    source = args["px4_root"] / "src/modules/simulation/gz_bridge/GZBridge.cpp"
+    source.write_bytes(BRIDGE + b"changed")
+    with pytest.raises(ValueError, match="WIRE_CONTRACT_UNSUPPORTED"):
+        prepare_sensor_runtime(**args)
+    assert not args["output"].exists()
+    source.write_bytes(BRIDGE)
+    assert prepare_sensor_runtime(**args)["px4_bridge_source_sha256"] == BRIDGE_SHA
+
+
+def test_refactored_bridge_needs_qualification_for_its_revision(tmp_path, monkeypatch):
+    args = inputs(tmp_path)
+    revision = "f" * 40
+    source = args["px4_root"] / "src/modules/simulation/gz_bridge/GZBridge.cpp"
+    source.write_bytes(b"void Sensors::readMagneticField() { convertAndPublish(); }")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    path = args["runtime_root"] / "native-sensor-runtime.json"
+    receipt = json.loads(path.read_text())
+    receipt["px4_bridge"].update(px4_commit=revision, source_sha256=digest)
+    path.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match="WIRE_CONTRACT_UNSUPPORTED"):
+        prepare_sensor_runtime(**args)
+    monkeypatch.setitem(sensors.MAGNETIC_BRIDGES, revision, digest)
+    assert prepare_sensor_runtime(**args)["px4_bridge"] == receipt["px4_bridge"]
+
+
+@pytest.mark.parametrize("change_during_build", [False, True])
+def test_build_and_stage_pinned_bridge(tmp_path, monkeypatch, change_during_build):
+    args = inputs(tmp_path)
+    core = Path(__file__).resolve().parents[2]
+    scripts = core / "scripts/native"
+    source_root = core / "native/gazebo_sensors"
+    build = tmp_path / "build"
+    build.mkdir()
+    for name in ("libdronedream-magnetometer.so", "magnetic-field-probe",
+                 "geo_magnetic_tables.hpp"):
+        (build / name).write_bytes((args["runtime_root"] / name).read_bytes())
+    monkeypatch.setattr("sys.argv", ["build_sensors.py", "--px4-root", str(args["px4_root"]),
+                                     "--output", str(build)])
+    build_sensors = runpy.run_path(str(scripts / "build_sensors.py"))["main"]
+    if change_during_build:
+        def run(command, **kwargs):
+            if command[0] == "ctest":
+                source = args["px4_root"] / "src/modules/simulation/gz_bridge/GZBridge.cpp"
+                source.write_bytes(b"changed")
+
+        monkeypatch.setattr(sensors.subprocess, "run", run)
+        with pytest.raises(ValueError, match="WIRE_CONTRACT_UNSUPPORTED"):
+            build_sensors()
+        assert not (build / "native-sensor-runtime.json").exists()
+        return
+    build_sensors()
+    stage = runpy.run_path(str(scripts / "stage_sensors.py"))["stage_native_sensor_runtime"]
+    args["runtime_root"] = tmp_path / "staged"
+    stage(source=build, output=args["runtime_root"], source_root=source_root)
+    receipt = json.loads((args["runtime_root"] / "native-sensor-runtime.json").read_text())
+    result = prepare_sensor_runtime(**args, source_root=source_root)
+    assert receipt["px4_bridge"] == sensors.magnetic_wire_contract(PX4_COMMIT)
+    assert result["px4_bridge"] == receipt["px4_bridge"]
+
+
+@pytest.mark.parametrize("commit", ["b" * 40, None, PX4_COMMIT])
+def test_runtime_px4_identity_must_match_wire_declaration(tmp_path, commit):
+    args = inputs(tmp_path)
+    manifest = tmp_path / "dronedream/runtime-manifest.json"
+    manifest.parent.mkdir()
+    manifest.write_text(json.dumps({"componentDetails": {"px4": {"commit": commit}}}))
+    if commit == PX4_COMMIT:
+        result = prepare_sensor_runtime(**args)
+        assert result["px4_bridge"]["px4_commit"] == commit
+    else:
+        with pytest.raises(ValueError, match="PX4_COMMIT_MISMATCH"):
+            prepare_sensor_runtime(**args)
+        assert not args["output"].exists()
 
 
 # 功能：
@@ -390,10 +500,16 @@ def test_native_receipt_rejects_duplicate_fields(tmp_path):
 #   target：发生变化的世界、源码、回执、地磁表或原生程序。
 # 输出：
 #   None：不返回业务数据。
-@pytest.mark.parametrize("target", ["world", "bridge", "receipt", "table", "library", "probe"])
+@pytest.mark.parametrize("target", [
+    "world", "bridge", "receipt", "table", "library", "probe", "manifest",
+])
 def test_prepare_rejects_inputs_changed_during_native_probe(tmp_path, monkeypatch, target):
     args = inputs(tmp_path)
+    manifest = tmp_path / "dronedream/runtime-manifest.json"
+    manifest.parent.mkdir()
+    manifest.write_text(json.dumps({"componentDetails": {"px4": {"commit": PX4_COMMIT}}}))
     paths = {
+        "manifest": manifest,
         "world": args["world_sdf"],
         "bridge": args["px4_root"] / "src/modules/simulation/gz_bridge/GZBridge.cpp",
         "receipt": args["runtime_root"] / "native-sensor-runtime.json",
@@ -447,22 +563,10 @@ def test_prepare_rejects_malformed_probe_output(tmp_path, monkeypatch, payload):
     assert not args["output"].exists()
 
 
-# 功能：
-#   检查多个世界或缺少真实磁力计回调时不能靠挑选首个世界、扫描其它源码段通过协议检查。
-# 输入：
-#   tmp_path：当前测试独占的临时目录。
-#   case：双世界或回调缺失场景。
-# 输出：
-#   None：不返回业务数据。
-@pytest.mark.parametrize("case", ["multiple-worlds", "missing-callback"])
-def test_prepare_requires_unique_world_and_actual_bridge_callback(tmp_path, case):
+def test_prepare_requires_unique_world(tmp_path):
     args = inputs(tmp_path)
-    if case == "multiple-worlds":
-        path = args["world_sdf"]
-        path.write_text(path.read_text().replace("</sdf>", "<world/></sdf>"))
-    else:
-        path = args["px4_root"] / "src/modules/simulation/gz_bridge/GZBridge.cpp"
-        path.write_text(path.read_text().replace("magnetometerCallback", "otherCallback"))
-    with pytest.raises(ValueError, match="WORLD_MISSING|WIRE_CONTRACT_UNSUPPORTED"):
+    path = args["world_sdf"]
+    path.write_text(path.read_text().replace("</sdf>", "<world/></sdf>"))
+    with pytest.raises(ValueError, match="WORLD_MISSING"):
         prepare_sensor_runtime(**args)
     assert not args["output"].exists()

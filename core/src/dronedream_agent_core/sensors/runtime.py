@@ -11,7 +11,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 import subprocess
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -26,6 +25,10 @@ from dronedream_plugin_sdk.protocol import decode_json
 MAX_RECEIPT_BYTES = 2 * 1024 * 1024
 MAX_WORLD_BYTES = 32 * 1024 * 1024
 MAX_BRIDGE_SOURCE_BYTES = 8 * 1024 * 1024
+LEGACY_PX4_COMMIT = "6ea3539157ca358c70a515878b77077af7d4611d"
+MAGNETIC_BRIDGES = {
+    LEGACY_PX4_COMMIT: "b1b79452e091f65d1baa6f6d3ad3869bbb86de0a3d2e6f7f17d1758cefca8e42",
+}
 
 MAGNETIC_SENSOR_CONTRACT = {
     "field": "PX4-identical-world-magnetic-model-ENU-tesla",
@@ -38,6 +41,24 @@ MAGNETIC_SENSOR_CONTRACT = {
 MAGNETIC_SENSOR_CONTRACT_SHA256 = hashlib.sha256(json.dumps(
     MAGNETIC_SENSOR_CONTRACT, sort_keys=True, separators=(",", ":")
 ).encode()).hexdigest()
+
+
+def magnetic_wire_contract(commit: str) -> dict:
+    if not isinstance(commit, str) or commit not in MAGNETIC_BRIDGES:
+        raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
+    return {
+        "schema_version": "dronedream.px4-magnetic-wire.v1",
+        "px4_commit": commit,
+        "source_sha256": MAGNETIC_BRIDGES[commit],
+        "decode_FRD_gauss": list(MAGNETIC_SENSOR_CONTRACT["decode_FRD_gauss"]),
+    }
+
+
+def verify_magnetic_bridge(px4_root: Path, contract: dict) -> Path:
+    source = px4_root / "src/modules/simulation/gz_bridge/GZBridge.cpp"
+    if hash_plugin_file(source, limit=MAX_BRIDGE_SOURCE_BYTES) != contract["source_sha256"]:
+        raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
+    return source
 
 
 # 功能：
@@ -66,6 +87,18 @@ def _receipt_snapshot(path: Path) -> tuple[dict, str]:
     return result
 
 
+def _runtime_manifest_digest(path: Path, commit: str) -> str | None:
+    try:
+        manifest, digest = _receipt_snapshot(path)
+    except FileNotFoundError:
+        return None
+    details = manifest.get("componentDetails")
+    px4 = details.get("px4") if isinstance(details, dict) else None
+    if not isinstance(px4, dict) or px4.get("commit") != commit:
+        raise ValueError("SIMULATION_MAGNETIC_PX4_COMMIT_MISMATCH")
+    return digest
+
+
 # 功能：
 #   核对已解析回执的协议、测试标记、运行文件摘要及可选当前源码清单，不运行传感器。
 # 输入：
@@ -73,11 +106,11 @@ def _receipt_snapshot(path: Path) -> tuple[dict, str]:
 #   receipt：已经通过有界、无歧义解析的回执对象。
 #   source_root：可选的当前源码目录，用于拒绝未经重新构建的旧包。
 # 输出：
-#   None：不返回业务数据。
-def _validate_native_receipt(runtime_root: Path, receipt: dict, source_root: Path | None) -> None:
+#   bridge：已核准的 PX4 磁力计接线协议。
+def _validate_native_receipt(runtime_root: Path, receipt: dict, source_root: Path | None) -> dict:
     library = runtime_root / "libdronedream-magnetometer.so"
     if (not isinstance(receipt, dict)
-            or receipt.get("wire_contract") != "px4-gz-fimex-gauss"
+            or receipt.get("wire_contract") != MAGNETIC_SENSOR_CONTRACT["wire"]
             or receipt.get("sensor_contract_sha256") != MAGNETIC_SENSOR_CONTRACT_SHA256
             or receipt.get("library_sha256") != _sha(library)
             or receipt.get("field_probe_sha256") != _sha(runtime_root / "magnetic-field-probe")
@@ -90,6 +123,12 @@ def _validate_native_receipt(runtime_root: Path, receipt: dict, source_root: Pat
                    for path in sorted(source_root.iterdir()) if path.is_file()}
         if receipt.get("sources") != sources:
             raise ValueError("SIMULATION_NATIVE_SENSOR_SOURCE_MISMATCH")
+    if "px4_bridge" not in receipt:
+        return magnetic_wire_contract(LEGACY_PX4_COMMIT)
+    bridge = receipt["px4_bridge"]
+    if not isinstance(bridge, dict) or bridge != magnetic_wire_contract(bridge.get("px4_commit")):
+        raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
+    return bridge
 
 
 # 功能：
@@ -154,7 +193,7 @@ def declared_magnetic_field(world_sdf: Path) -> tuple[tuple[float, ...], float]:
 
 
 # 功能：
-#   1. 绑定当前世界、PX4 桥接源码、原生插件和相同地磁表，生成本次运行专用配置。
+#   1. 绑定当前世界、PX4 接线协议、原生插件和相同地磁表，生成本次运行专用配置。
 #   2. 仅替换唯一磁力计发布系统；核对探针结果及准备期间的文件变化，不覆盖已安装资产。
 # 输入：
 #   world_sdf：本次仿真使用的世界文件。
@@ -172,22 +211,12 @@ def prepare_sensor_runtime(
         raise FileExistsError(output)
     world, world_digest = _world_snapshot(world_sdf)
     declared_field, _ = _declared_field(world)
-    source = px4_root / "src/modules/simulation/gz_bridge/GZBridge.cpp"
-    bridge_raw = read_plugin_file(source, limit=MAX_BRIDGE_SOURCE_BYTES)
-    bridge = bridge_raw.decode("utf-8")
-    if bridge.count("void GZBridge::magnetometerCallback(") != 1:
-        raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
-    body = bridge.split("void GZBridge::magnetometerCallback(", 1)[-1].split(
-        "void GZBridge::", 1)[0]
-    assignments = {axis: re.findall(rf"report\.{axis}\s*=\s*([^;]+);", body)
-                   for axis in "xyz"}
-    expected = {"x": ["-msg.field_tesla().y()"], "y": ["-msg.field_tesla().x()"],
-                "z": ["msg.field_tesla().z()"]}
-    if assignments != expected:
-        raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
     receipt_path = runtime_root / "native-sensor-runtime.json"
     runtime_receipt, receipt_digest = _receipt_snapshot(receipt_path)
-    _validate_native_receipt(runtime_root, runtime_receipt, source_root)
+    bridge = _validate_native_receipt(runtime_root, runtime_receipt, source_root)
+    bridge_source = verify_magnetic_bridge(px4_root, bridge)
+    manifest_path = px4_root.parent / "dronedream/runtime-manifest.json"
+    manifest_digest = _runtime_manifest_digest(manifest_path, bridge["px4_commit"])
     table = px4_root / "src/lib/world_magnetic_model/geo_magnetic_tables.hpp"
     if runtime_receipt.get("px4_magnetic_table_sha256") != _sha(table):
         raise ValueError("SIMULATION_NATIVE_MAGNETIC_MODEL_MISMATCH")
@@ -221,15 +250,15 @@ def prepare_sensor_runtime(
     plugin.clear()
     plugin.attrib.update(entity_name="*", entity_type="world", filename=str(library.resolve()),
                          name="dronedream::Magnetometer")
-    ET.SubElement(plugin, "wire_contract").text = "px4-gz-fimex-gauss"
+    ET.SubElement(plugin, "wire_contract").text = runtime_receipt["wire_contract"]
     ET.SubElement(plugin, "source_noise_units").text = "gauss"
     ET.SubElement(plugin, "field_provider").text = "px4-world-magnetic-model"
     # 摘要来自真正参与解析的字节；准备期间输入变化则拒绝，而不是事后散列新文件冒充旧输入。
     if any(_sha(path) != expected_digest for path, expected_digest in (
-        (world_sdf, world_digest), (source, hashlib.sha256(bridge_raw).hexdigest()),
+        (world_sdf, world_digest), (bridge_source, bridge["source_sha256"]),
         (receipt_path, receipt_digest), (config_source, hashlib.sha256(config_raw).hexdigest()),
         (table, runtime_receipt["px4_magnetic_table_sha256"]),
-    )):
+    )) or _runtime_manifest_digest(manifest_path, bridge["px4_commit"]) != manifest_digest:
         raise ValueError("SIMULATION_SENSOR_INPUT_CHANGED")
     _validate_native_receipt(runtime_root, runtime_receipt, source_root)
     output.mkdir(parents=True)
@@ -242,7 +271,8 @@ def prepare_sensor_runtime(
         "world_field_enu_tesla": magnetic["field_enu_tesla"],
         "px4_magnetic_table_sha256": runtime_receipt["px4_magnetic_table_sha256"],
         "declination_deg": declination,
-        "px4_bridge_source_sha256": hashlib.sha256(bridge_raw).hexdigest(),
+        "px4_bridge": bridge,
+        "px4_bridge_source_sha256": bridge["source_sha256"],
         "native_runtime_receipt_sha256": receipt_digest,
         "native_library_sha256": runtime_receipt["library_sha256"],
         "server_config_sha256": _sha(config),

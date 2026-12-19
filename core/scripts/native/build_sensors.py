@@ -7,7 +7,23 @@ import json
 import subprocess
 from pathlib import Path
 
-from dronedream_agent_core.sensors.runtime import MAGNETIC_SENSOR_CONTRACT_SHA256
+from dronedream_agent_core.sensors.runtime import (
+    MAGNETIC_SENSOR_CONTRACT,
+    MAGNETIC_SENSOR_CONTRACT_SHA256,
+    magnetic_wire_contract,
+    verify_magnetic_bridge,
+)
+
+
+def pinned_bridge(pins: Path) -> dict:
+    commits = [
+        line.removeprefix("PX4_GIT_COMMIT=")
+        for line in pins.read_text(encoding="utf-8").splitlines()
+        if line.startswith("PX4_GIT_COMMIT=")
+    ]
+    if len(commits) != 1:
+        raise ValueError("Expected one pinned PX4 commit")
+    return magnetic_wire_contract(commits[0])
 
 
 # 功能：
@@ -39,6 +55,9 @@ def main() -> None:
         return hashes
 
     original_sources = source_hashes()
+    pins = root.parent / "runtime/installer/pins.env"
+    bridge = pinned_bridge(pins)
+    verify_magnetic_bridge(args.px4_root, bridge)
     table = args.px4_root / "src/lib/world_magnetic_model/geo_magnetic_tables.hpp"
     original_table = hashlib.sha256(table.read_bytes()).hexdigest()
     subprocess.run(["cmake", "-S", str(source), "-B", str(output),
@@ -47,11 +66,13 @@ def main() -> None:
     subprocess.run(["cmake", "--build", str(output), "-j", "2"], check=True)
     subprocess.run(["ctest", "--test-dir", str(output), "--output-on-failure"], check=True)
     library = output / "libdronedream-magnetometer.so"
-    if (source_hashes() != original_sources or hashlib.sha256(table.read_bytes()).hexdigest()
-            != original_table or hashlib.sha256(
-                (output / "geo_magnetic_tables.hpp").read_bytes()).hexdigest() != original_table):
+    verify_magnetic_bridge(args.px4_root, bridge)
+    if (pinned_bridge(pins) != bridge or source_hashes() != original_sources
+            or hashlib.sha256(table.read_bytes()).hexdigest() != original_table
+            or hashlib.sha256((output / table.name).read_bytes()).hexdigest() != original_table):
         raise RuntimeError("native sensor build inputs changed; rebuild in a new directory")
-    result = {"wire_contract": "px4-gz-fimex-gauss", "native_tests_passed": True,
+    result = {"wire_contract": MAGNETIC_SENSOR_CONTRACT["wire"], "px4_bridge": bridge,
+              "native_tests_passed": True,
               "sensor_contract_sha256": MAGNETIC_SENSOR_CONTRACT_SHA256,
               "px4_magnetic_table_sha256": original_table,
               "field_probe_sha256": hashlib.sha256(
