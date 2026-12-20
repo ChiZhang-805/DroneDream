@@ -28,6 +28,10 @@ The Flight Agent interprets a natural-language command, builds the task, and let
   <img src="shared/brand/readme/flight-agent.png" alt="DroneDream Flight Agent framework" width="100%" />
 </p>
 
+**How clearances are proven**
+
+A thin wall can sit between two clear waypoints. The planner uses the aircraft’s full dimensions to measure clearance from mapped obstacles. Clearance can drop by at most the distance traveled (the 1-Lipschitz property). On an 80 cm segment, every point is within 40 cm of an endpoint, so 40 cm of extra clearance at each end covers the whole segment. If that bound is inconclusive, the planner splits the segment in half and repeats the check. It rejects any segment it cannot verify within the subdivision limit.
+
 ## Parameter Tuning
 
 Parameter Tuning turns an objective and bounded PX4 parameter space into an evidence-driven search. The LLM Harness selects eligible optimizer tools, each candidate runs through PX4 and Gazebo, telemetry is scored against tracking, speed, smoothness, and robustness objectives, and the resulting evidence updates the search until a profile satisfies the validation contract.
