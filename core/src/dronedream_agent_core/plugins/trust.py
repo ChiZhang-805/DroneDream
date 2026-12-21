@@ -348,8 +348,7 @@ class PluginTrustStore:
             raise TrustStoreError("PLUGIN_PACKAGE_HASH_INVALID")
 
     # 功能：
-    #   1. 基于同一快照先检查包与发布者撤销，再检查精确本地批准或 Ed25519 签名。
-    #   2. 仅判断本次读取时的信任状态，不代替包字节核验或之后的撤销复查。
+    #   在同一把锁内读取信任库，先检查撤销，再判断本地批准或 Ed25519 签名。
     # 输入：
     #   manifest：待判断的插件清单。
     #   package_sha256：调用方从实际安装包字节计算的摘要。
@@ -357,9 +356,23 @@ class PluginTrustStore:
     #   decision：信任状态、问题代码及绑定的清单和包摘要。
     def verify(self, manifest: PluginManifest, package_sha256: str) -> PluginTrustDecision:
         self._validate_package_hash(package_sha256)
-        with self._locked():
-            value = self._load()
         manifest_sha256 = unsigned_manifest_sha256(manifest)
+        with self._locked():
+            return self._decide(
+                self._load(),
+                manifest,
+                manifest_sha256=manifest_sha256,
+                package_sha256=package_sha256,
+            )
+
+    @staticmethod
+    def _decide(
+        value: dict[str, Any],
+        manifest: PluginManifest,
+        *,
+        manifest_sha256: str,
+        package_sha256: str,
+    ) -> PluginTrustDecision:
         plugin_coordinate = f"{manifest.plugin_id}@{manifest.version}"
         if package_sha256 in value.get("revoked_packages", []) or plugin_coordinate in value.get(
             "revoked_plugins", []

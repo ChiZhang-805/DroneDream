@@ -6,6 +6,7 @@ import json
 import os
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -18,6 +19,7 @@ from dronedream_agent_core.plugin_sdk import (
     scaffold_plugin,
     validate_plugin_source,
 )
+from dronedream_agent_core.plugins import trust as trust_module
 from dronedream_agent_core.plugins.contracts import PluginManifest
 from dronedream_agent_core.plugins.panels import materialize_panel, validate_panel_document
 from dronedream_agent_core.plugins.trust import PluginTrustStore, TrustStoreError
@@ -313,6 +315,42 @@ def test_trust_store_read_modify_write_does_not_lose_parallel_revocations(tmp_pa
     persisted = json.loads(path.read_text(encoding="utf-8"))
     assert set(persisted["revoked_packages"]) == set(digests)
     assert path.with_name("trust.json.lock").is_file()
+
+
+@pytest.mark.parametrize("before, after", [
+    ("unverified", "local-approved"),
+    ("local-approved", "revoked"),
+])
+def test_verify_holds_lock_until_decision(tmp_path, monkeypatch, before, after):
+    source = source_fixture(tmp_path)
+    manifest = PluginManifest.model_validate_json((source / "plugin.json").read_bytes())
+    reader = PluginTrustStore(tmp_path / "trust.json")
+    writer = PluginTrustStore(reader.path)
+    digest = "a" * 64
+    if before == "local-approved":
+        writer.approve_local(manifest, digest)
+
+    def update():
+        if after == "revoked":
+            writer.revoke_package(digest)
+        else:
+            writer.approve_local(manifest, digest)
+
+    decision = trust_module.PluginTrustDecision
+
+    def check_lock(**fields):
+        ticks = iter((0., 6.))
+        with monkeypatch.context() as patch:
+            patch.setattr(trust_module, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+            with pytest.raises(TrustStoreError, match="PLUGIN_TRUST_STORE_BUSY"):
+                update()
+        return decision(**fields)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(trust_module, "PluginTrustDecision", check_lock)
+        assert reader.verify(manifest, digest).status == before
+    update()
+    assert reader.verify(manifest, digest).status == after
 
 
 # 功能：
