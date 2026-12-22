@@ -26,6 +26,8 @@ MAX_RECEIPT_BYTES = 2 * 1024 * 1024
 MAX_WORLD_BYTES = 32 * 1024 * 1024
 MAX_BRIDGE_SOURCE_BYTES = 8 * 1024 * 1024
 LEGACY_PX4_COMMIT = "6ea3539157ca358c70a515878b77077af7d4611d"
+IMU_BRIDGE = "b103364399d9afd8b77ebe67ae18295c3d9ca163e99491fb8e68169686cd7f56"
+IMU_HEADER = "bb249e36afa739b6c2700565ec70f15413b73a9a5f7d9f2e7cb9c52cb4cef2b1"
 MAGNETIC_BRIDGES = {
     LEGACY_PX4_COMMIT: "b1b79452e091f65d1baa6f6d3ad3869bbb86de0a3d2e6f7f17d1758cefca8e42",
 }
@@ -43,13 +45,17 @@ MAGNETIC_SENSOR_CONTRACT_SHA256 = hashlib.sha256(json.dumps(
 ).encode()).hexdigest()
 
 
-def magnetic_wire_contract(commit: str) -> dict:
+def magnetic_wire_contract(commit: str, source: str | None = None) -> dict:
     if not isinstance(commit, str) or commit not in MAGNETIC_BRIDGES:
+        raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
+    stamped = commit == LEGACY_PX4_COMMIT and source == IMU_BRIDGE
+    if not stamped and source is not None and source != MAGNETIC_BRIDGES[commit]:
         raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
     return {
         "schema_version": "dronedream.px4-magnetic-wire.v1",
         "px4_commit": commit,
-        "source_sha256": MAGNETIC_BRIDGES[commit],
+        "source_sha256": IMU_BRIDGE if stamped else MAGNETIC_BRIDGES[commit],
+        **({"header_sha256": IMU_HEADER, "imu_sample_time": "gz-header"} if stamped else {}),
         "decode_FRD_gauss": list(MAGNETIC_SENSOR_CONTRACT["decode_FRD_gauss"]),
     }
 
@@ -58,6 +64,10 @@ def verify_magnetic_bridge(px4_root: Path, contract: dict) -> Path:
     source = px4_root / "src/modules/simulation/gz_bridge/GZBridge.cpp"
     if hash_plugin_file(source, limit=MAX_BRIDGE_SOURCE_BYTES) != contract["source_sha256"]:
         raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
+    if contract["source_sha256"] == IMU_BRIDGE and hash_plugin_file(
+        source.with_suffix(".hpp"), limit=MAX_BRIDGE_SOURCE_BYTES
+    ) != IMU_HEADER:
+        raise ValueError("SIMULATION_IMU_BRIDGE_HEADER_MISMATCH")
     return source
 
 
@@ -126,7 +136,9 @@ def _validate_native_receipt(runtime_root: Path, receipt: dict, source_root: Pat
     if "px4_bridge" not in receipt:
         return magnetic_wire_contract(LEGACY_PX4_COMMIT)
     bridge = receipt["px4_bridge"]
-    if not isinstance(bridge, dict) or bridge != magnetic_wire_contract(bridge.get("px4_commit")):
+    if not isinstance(bridge, dict) or bridge != magnetic_wire_contract(
+        bridge.get("px4_commit"), bridge.get("source_sha256")
+    ):
         raise ValueError("SIMULATION_MAGNETIC_PX4_WIRE_CONTRACT_UNSUPPORTED")
     return bridge
 
@@ -254,6 +266,9 @@ def prepare_sensor_runtime(
     ET.SubElement(plugin, "source_noise_units").text = "gauss"
     ET.SubElement(plugin, "field_provider").text = "px4-world-magnetic-model"
     # 摘要来自真正参与解析的字节；准备期间输入变化则拒绝，而不是事后散列新文件冒充旧输入。
+    if ("header_sha256" in bridge
+            and _sha(bridge_source.with_suffix(".hpp")) != bridge["header_sha256"]):
+        raise ValueError("SIMULATION_SENSOR_INPUT_CHANGED")
     if any(_sha(path) != expected_digest for path, expected_digest in (
         (world_sdf, world_digest), (bridge_source, bridge["source_sha256"]),
         (receipt_path, receipt_digest), (config_source, hashlib.sha256(config_raw).hexdigest()),

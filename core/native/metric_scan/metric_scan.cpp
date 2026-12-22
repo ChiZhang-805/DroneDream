@@ -9,7 +9,6 @@
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
-#include <unordered_map>
 #include <vector>
 
 using Key = std::array<int64_t, 3>;
@@ -28,25 +27,47 @@ struct Hash {
 };
 struct Ray { std::array<double, 3> origin, endpoint; int steps; double strength; bool hit; };
 struct Entry { Key key; double strength; };
-using Index = std::unordered_map<Key, size_t, Hash>;
 constexpr size_t LIMIT = 2000000;
 
-// 功能：
-//   按首次出现顺序记录最大证据，只改变调用私有容器；哈希碰撞不会合并不同键。
-// 输入：
-//   key、strength：已有体素及强度；index、entries：本次调用私有容器。
-// 输出：
-//   无。
-static void merge(const Key& key, double strength, Index& index, std::vector<Entry>& entries) {
-    auto found = index.find(key);
-    if (found == index.end()) {
-        if (entries.size() >= LIMIT) throw std::runtime_error("METRIC_SCAN_EVIDENCE_BUDGET_EXCEEDED");
-        index.emplace(key, entries.size());
-        entries.push_back({key, strength});
-    } else if (strength > entries[found->second].strength) {
-        entries[found->second].strength = strength;
+// Keep one contiguous index per scan instead of allocating and freeing a
+// hash node per voxel. Slots contain one-based offsets, never vector pointers.
+// Full keys still decide identity, and rehashing cannot reorder the evidence.
+class Index {
+    std::vector<uint32_t> slots;
+    size_t find(const Key& key) const {
+        auto h = Hash{}(key);
+        h ^= h >> 27;
+        h *= static_cast<size_t>(0x9e3779b97f4a7c15ULL);
+        const auto mask = slots.size() - 1;
+        size_t i = (h ^ (h >> 23)) & mask;
+        while (slots[i] && entries[slots[i]-1].key != key) i = (i+1) & mask;
+        return i;
     }
-}
+public:
+    std::vector<Entry> entries;
+    void reserve(size_t count) {
+        size_t size = 16;
+        while (size < 2*count) size *= 2;
+        slots.assign(size, 0);
+        entries.reserve(count);
+        for (size_t i=0; i<entries.size(); ++i)
+            slots[find(entries[i].key)] = static_cast<uint32_t>(i+1);
+    }
+    bool contains(const Key& key) const { return slots[find(key)] != 0; }
+    void merge(const Key& key, double strength) {
+        if (entries.size()*2 >= slots.size()) reserve(slots.size());
+        const auto slot = find(key);
+        if (slots[slot]) {
+            auto& entry = entries[slots[slot]-1];
+            if (strength > entry.strength) entry.strength = strength;
+        } else {
+            if (entries.size() >= LIMIT)
+                throw std::runtime_error("METRIC_SCAN_EVIDENCE_BUDGET_EXCEEDED");
+            entries.push_back({key, strength});
+            slots[slot] = static_cast<uint32_t>(entries.size());
+        }
+    }
+};
 
 // 功能：
 //   复制并严格验证有限三元组，拒绝隐式对象转换；失败时保留 Python 转换异常。
@@ -72,20 +93,43 @@ static bool triple(PyObject* value, std::array<double, 3>& result) {
 // 输出：
 //   result：键与强度组成的元组。
 static PyObject* pack(const std::vector<Entry>& entries, const Index* excluded) {
-    size_t count = 0;
-    for (const auto& entry : entries) if (!excluded || !excluded->count(entry.key)) ++count;
+    size_t count = entries.size();
+    // Mark exclusions once. The larger free set need not probe the hit
+    // table again while allocating Python objects with the GIL held.
+    std::vector<unsigned char> skip;
+    if (excluded && !excluded->entries.empty()) {
+        try { skip.resize(count); }
+        catch (const std::bad_alloc&) { return PyErr_NoMemory(); }
+        for (size_t i = 0; i < entries.size(); ++i) {
+            skip[i] = excluded->contains(entries[i].key);
+            count -= skip[i];
+        }
+    }
     PyObject* result = PyTuple_New(static_cast<Py_ssize_t>(count));
     if (!result) return nullptr;
     size_t offset = 0;
-    for (const auto& entry : entries) {
-        if (excluded && excluded->count(entry.key)) continue;
-        PyObject* item = Py_BuildValue("((LLL)d)", static_cast<long long>(entry.key[0]),
-            static_cast<long long>(entry.key[1]), static_cast<long long>(entry.key[2]), entry.strength);
-        if (!item) { Py_DECREF(result); return nullptr; }
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (!skip.empty() && skip[i]) continue;
+        const auto& entry = entries[i];
+        auto* key = PyTuple_New(3);
+        if (!key) { Py_DECREF(result); return nullptr; }
+        for (int axis = 0; axis < 3; ++axis) {
+            auto* coordinate = PyLong_FromLongLong(entry.key[axis]);
+            if (!coordinate) { Py_DECREF(key); Py_DECREF(result); return nullptr; }
+            PyTuple_SET_ITEM(key, axis, coordinate);
+        }
+        auto* strength = PyFloat_FromDouble(entry.strength);
+        if (!strength) { Py_DECREF(key); Py_DECREF(result); return nullptr; }
+        auto* item = PyTuple_New(2);
+        if (!item) {
+            Py_DECREF(strength); Py_DECREF(key); Py_DECREF(result);
+            return nullptr;
+        }
+        PyTuple_SET_ITEM(item, 0, key);
+        PyTuple_SET_ITEM(item, 1, strength);
         // 这两层是本函数新建的精确 tuple，只包含精确 int/float，不可能形成引用环。
         // 在下一次分配前取消环扫描，避免逐帧数万纯值对象反复触发无用的循环遍历。
         // 不关闭全局 GC，不处理调用者容器，也不取消任何可变地图或用户对象的跟踪。
-        auto* key = PyTuple_GET_ITEM(item, 0);
         if (PyObject_GC_IsTracked(key)) PyObject_GC_UnTrack(key);
         if (PyObject_GC_IsTracked(item)) PyObject_GC_UnTrack(item);
         PyTuple_SET_ITEM(result, static_cast<Py_ssize_t>(offset++), item);
@@ -118,7 +162,6 @@ static PyObject* integrate(PyObject*, PyObject* args) {
     }
     std::vector<Ray> rays;
     Index occupied, free;
-    std::vector<Entry> hits, frees;
     try {
         rays.reserve(static_cast<size_t>(PyList_GET_SIZE(raw)));
         size_t work = 0;
@@ -154,6 +197,9 @@ static PyObject* integrate(PyObject*, PyObject* args) {
     Py_BEGIN_ALLOW_THREADS
     try {
         const double inverse = 1. / resolution;
+        const size_t initial = std::min<size_t>(rays.size() * 32, 32768);
+        free.reserve(initial);
+        occupied.reserve(rays.size());
         for (const auto& ray : rays) {
             Key previous{};
             bool has_previous = false;
@@ -172,23 +218,23 @@ static PyObject* integrate(PyObject*, PyObject* args) {
                 }
                 if (!has_previous || key != previous) {
                     // 延后一格，最后的去重键只有在非命中时才能作为自由空间。
-                    if (has_previous) merge(previous, ray.strength, free, frees);
+                    if (has_previous) free.merge(previous, ray.strength);
                     previous = key;
                     has_previous = true;
                 }
             }
-            if (ray.hit) merge(previous, ray.strength, occupied, hits);
-            else merge(previous, ray.strength, free, frees);
-            if (hits.size() + frees.size() > LIMIT)
+            if (ray.hit) occupied.merge(previous, ray.strength);
+            else free.merge(previous, ray.strength);
+            if (occupied.entries.size() + free.entries.size() > LIMIT)
                 throw std::runtime_error("METRIC_SCAN_EVIDENCE_BUDGET_EXCEEDED");
         }
     } catch (const std::bad_alloc&) { error = "METRIC_NATIVE_ALLOCATION_FAILED"; }
       catch (const std::exception&) { error = "METRIC_NATIVE_REDUCTION_FAILED"; }
     Py_END_ALLOW_THREADS
     if (error) { PyErr_SetString(PyExc_ValueError, error); return nullptr; }
-    PyObject* first = pack(hits, nullptr);
+    PyObject* first = pack(occupied.entries, nullptr);
     if (!first) return nullptr;
-    PyObject* second = pack(frees, &occupied);
+    PyObject* second = pack(free.entries, &occupied);
     if (!second) { Py_DECREF(first); return nullptr; }
     PyObject* result = PyTuple_Pack(2, first, second);
     Py_DECREF(first); Py_DECREF(second);

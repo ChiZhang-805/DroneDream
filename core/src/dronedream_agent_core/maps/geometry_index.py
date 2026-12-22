@@ -4,7 +4,7 @@ import copy
 
 import numpy as np
 
-from dronedream_agent_core.maps.collision import _finite
+from dronedream_agent_core.control.motion_envelope import finite_scalar
 
 
 # 功能：
@@ -77,7 +77,7 @@ class StaticGeometryIndex:
         except ValueError as error:
             raise ValueError("STATIC_GEOMETRY_QUERY_INVALID") from error
         if (
-            not _finite(radius_m)
+            not finite_scalar(radius_m)
             or radius_m <= 0
             or type(maximum_primitives) is not int
             or not 0 < maximum_primitives <= 100_000

@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
-import io
 import json
 import sys
 from pathlib import Path
@@ -20,17 +18,11 @@ from app.orchestration.outcome_campaign import (  # noqa: E402
     build_harness_outcome_campaign,
     verify_harness_outcome_campaign,
 )
-from scripts.evidence_output import write_new_evidence_files  # noqa: E402
+from scripts.evidence_output import BENCHMARKS, csv_bytes, write_new_evidence_files  # noqa: E402
 
-DEFAULT_JSON_OUTPUT = (
-    BACKEND_ROOT / "evaluation_artifacts" / "harness-fallback-outcome-campaign-v1.json"
-)
-DEFAULT_CSV_OUTPUT = (
-    BACKEND_ROOT / "evaluation_artifacts" / "harness-fallback-outcome-campaign-v1.csv"
-)
-DEFAULT_SHA256_OUTPUT = (
-    BACKEND_ROOT / "evaluation_artifacts" / "harness-fallback-outcome-campaign-v1.sha256"
-)
+DEFAULT_JSON_OUTPUT = BENCHMARKS / "outcomes.json"
+DEFAULT_CSV_OUTPUT = BENCHMARKS / "outcomes.csv"
+DEFAULT_SHA256_OUTPUT = BENCHMARKS / "outcomes.sha256"
 
 CSV_FIELDS = (
     "block_id",
@@ -97,18 +89,6 @@ def _csv_rows(artifact: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _csv_bytes(artifact: dict[str, Any]) -> bytes:
-    buffer = io.StringIO(newline="")
-    writer = csv.DictWriter(
-        buffer,
-        fieldnames=list(CSV_FIELDS),
-        lineterminator="\n",
-    )
-    writer.writeheader()
-    writer.writerows(_csv_rows(artifact))
-    return buffer.getvalue().encode("utf-8")
-
-
 def render_harness_outcome_campaign_files(
     artifact: dict[str, Any],
     *,
@@ -117,7 +97,7 @@ def render_harness_outcome_campaign_files(
 ) -> tuple[bytes, bytes, bytes]:
     artifact = verify_harness_outcome_campaign(artifact)
     json_payload = _json_bytes(artifact)
-    csv_payload = _csv_bytes(artifact)
+    csv_payload = csv_bytes(CSV_FIELDS, _csv_rows(artifact))
     manifest = (
         f"{_sha256(json_payload)}  {json_name}\n{_sha256(csv_payload)}  {csv_name}\n"
     ).encode("ascii")

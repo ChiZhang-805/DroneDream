@@ -21,9 +21,10 @@ import threading
 import time
 import traceback
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from types import ModuleType
 from typing import Any
 from uuid import uuid4
@@ -78,6 +79,7 @@ from dronedream_agent_core.control.uncertainty import finite_positive_number
 from dronedream_agent_core.hashing import sha256_json
 from dronedream_agent_core.localization.evidence import native_localization_evidence
 from dronedream_agent_core.maps.collision import ClearanceMap, validate_route_clearance
+from dronedream_agent_core.maps.planner import KnownMapMetricPlanner, MetricPlannerPolicy
 from dronedream_agent_core.payload.qualification import decide_asset_checkpoint
 from dronedream_agent_core.perception.lifecycle import capture_control_completion_when_ready
 from dronedream_agent_core.plugins.contracts import PluginResourcePolicy
@@ -1879,6 +1881,10 @@ async def _handle_runtime_interruption(
                 raise UserDirectedLanding(
                     "operator takeover is unavailable without collision and vehicle contracts"
                 )
+            if getattr(interruption.message, "text", None) == "/pilot takeover":
+                # Only this point has both the stable-hold acknowledgement and
+                # the policy decision needed to issue a single-use grant.
+                _pilot_state(control_dir, "hold", interruption.message.message_id, 0, "claimable")
             grant = await _wait_operator_takeover_grant(
                 base=base,
                 client=client,
@@ -2065,12 +2071,223 @@ async def _wait_operator_takeover_grant(
 #   telemetry_args：遥测与执行进度上下文。
 # 输出：
 #   outcome：释放接管后上层应采取的任务状态。
+def _pilot_state(directory, mode, message_id, sequence, outcome):
+    _atomic_json(directory / "pilot.json", {
+        "mode": mode, "message_id": message_id, "sequence": sequence, "outcome": outcome,
+    })
+
+
+@dataclass
+class _PilotJoin:
+    message: str
+    index: int
+    route: GraphRoute
+    leg: int = 1
+    best: float = math.inf
+    progressed: float = 0.
+
+
+def _pilot_anchor(schedule, index, arrivals, checkpoints):
+    # Only retire interpolation points. Never skip a task, checkpoint or waypoint.
+    stop = min((i for i in (*arrivals, *checkpoints) if i >= index), default=index)
+    return stop, schedule[stop]
+
+
+def _pilot_path(args, start, goal):
+    vehicle = args._runtime_vehicle_asset
+    path = Path(args.semantic)
+    diameter, height = 2 * vehicle.body_radius_m, vehicle.body_height_m
+    planner = KnownMapMetricPlanner(
+        graph=None, semantic_path=path, vehicle_diameter_m=diameter, vehicle_height_m=height,
+        expected_semantic_sha256=args._clearance_map.sha256,
+        policy=MetricPlannerPolicy(maximum_search_seconds=4.0),
+    )
+    route = planner.connect(start, goal)
+    clearance = validate_route_clearance(
+        route, path, vehicle_diameter_m=diameter, vehicle_height_m=height,
+        sample_interval_m=.05, prepared=args._clearance_map, require_traversability=True,
+    )
+    if (not clearance.accepted or clearance.minimum_clearance_m < .36
+            or route.positions_m[0] != start or route.positions_m[-1] != goal):
+        raise ValueError("unsafe return to mission")
+    return route, clearance.minimum_clearance_m
+
+
+def _pilot_position(args, base, observed, contract):
+    n, e, d = _observed_route_frame_position_ned(args=args, observed=observed)
+    return _setpoint_world_enu(base.Setpoint(north_m=n, east_m=e, down_m=d, yaw_deg=0.), contract)
+
+
+async def _plan_handback(args, base, client, current, contract, message, evidence):
+    anchor = getattr(args, "_pilot_anchor", None)
+    if anchor is None:
+        return "no-route"
+    index, target = anchor
+    observed = await client.sample_position_velocity_ned(.5)
+    if math.hypot(observed.north_m_s, observed.east_m_s, observed.down_m_s) > .25:
+        return "settling"
+    start = _pilot_position(args, base, observed, contract)
+    goal = _setpoint_world_enu(target, contract)
+    try:
+        route, margin = await base._await_with_setpoint_keepalive(
+            client, asyncio.to_thread(_pilot_path, args, start, goal),
+            hold_setpoint=current, rate_hz=args.setpoint_rate_hz,
+            abort_check=lambda: base._raise_if_external_abort_requested(args.abort_file),
+        )
+    except (OSError, ValueError) as exc:
+        evidence["rejoin_error"] = str(exc)[:240]
+        return "no-route"
+    measured = await client.sample_position_velocity_ned(.5)
+    actual = _pilot_position(args, base, measured, contract)
+    drift = math.dist((actual.x, actual.y, actual.z), (start.x, start.y, start.z))
+    if drift > min(.18, margin / 2):
+        return "settling"
+    args._pilot_join = _PilotJoin(message, index, route, progressed=time.monotonic())
+    evidence.pop("rejoin_error", None)
+    evidence["rejoin"] = {"schedule_index": index, "clearance_m": margin,
+                          "route": route.model_dump(mode="json")}
+    return "resumed"
+
+
+async def _join_tick(args, base, client, contract, phase_path):
+    """Run one leg through the ordinary onboard safety and local navigation loop."""
+    join = args._pilot_join
+    goal = join.route.positions_m[join.leg]
+    observed = await client.sample_position_velocity_ned(.5)
+    position = _pilot_position(args, base, observed, contract)
+    delta = (goal.x - position.x, goal.y - position.y, goal.z - position.z)
+    distance = math.hypot(*delta)
+    now = time.monotonic()
+    if distance < join.best - .05:
+        join.progressed, join.best = now, distance
+    if now - join.progressed > args.tracking_recovery_timeout_seconds:
+        raise UserDirectedLanding("rejoin made no safe progress")
+    hold = base.Setpoint(north_m=observed.north_m, east_m=observed.east_m,
+                         down_m=observed.down_m,
+                         yaw_deg=getattr(args, "_model_body_control_yaw_deg", None) or 0.)
+    if distance <= .20:
+        join.leg += 1
+        join.progressed, join.best = now, math.inf
+        if join.leg == len(join.route.positions_m):
+            args._pilot_join = None
+        return hold
+    # Keep the local reference on the validated leg. A fresh onboard decision,
+    # not the static planner or the operator token, authorizes every step.
+    scale = min(1., 1.0 / distance)
+    lookahead = Vector3(x=position.x + delta[0] * scale, y=position.y + delta[1] * scale,
+                        z=position.z + delta[2] * scale)
+    target = _world_enu_setpoint(
+        base=base, world=lookahead, yaw_deg=math.degrees(math.atan2(delta[0], delta[1])),
+        coordinate_contract=contract,
+    )
+    await _apply_local_safety(
+        args=args, base=base, client=client, planned_setpoint=target,
+        coordinate_contract=contract, phase_path=phase_path, navigation_goal_position_m=goal,
+        navigation_goal_id=f"rejoin-{join.message}-{join.leg}",
+        control_profile="precision" if distance < 1. else "cruise",
+    )
+    return hold
+
+
+def _pilot_target(base, current, command, observed):
+    """One bounded position increment, with a smaller lead and rate in assisted flight."""
+    assisted = command.action == "assist"
+    dt = min(command.duration_seconds, .25)
+    speed = command.velocity_ned_mps
+    scale = min(1., (.8 if assisted else 1.5) / max(.001, math.hypot(speed.x, speed.y)))
+    climb = .35 if assisted else .8
+    turn = 12. if assisted else 20.
+    xyz = (current.north_m + speed.x * dt * scale, current.east_m + speed.y * dt * scale,
+           current.down_m + max(-climb, min(climb, speed.z)) * dt)
+    position = (observed.north_m, observed.east_m, observed.down_m)
+    # Bound lead relative to the aircraft. Airspace and swept clearance bound
+    # the whole flight, independently of where the pilot took control.
+    if (not all(math.isfinite(v) for v in (*position, *xyz))
+            or math.dist(position, xyz) > (.35 if assisted else .55)):
+        return None
+    yaw = current.yaw_deg + max(-turn, min(turn, command.yaw_rate_dps)) * dt
+    return base.Setpoint(north_m=xyz[0], east_m=xyz[1], down_m=xyz[2], yaw_deg=yaw % 360)
+
+
+def _pilot_conflict(vehicle, observed, start, end, observation, stamp):
+    """Bound the complete step and both bodies' motion, including track age."""
+    elapsed = max(observation.stream_age_seconds, (stamp - observation.observed_at_unix_ms) / 1000)
+    travel = math.hypot(end.x - start.x, end.y - start.y, end.z - start.z)
+    speed = math.hypot(observed.north_m_s, observed.east_m_s, observed.down_m_s)
+    own = (math.hypot(vehicle.body_radius_m, vehicle.body_height_m / 2)
+           + .36 + 3 * math.sqrt(observation.localization_covariance_m2)
+           + travel + speed * (.75 + elapsed))
+    for track in observation.dynamic_obstacles:
+        p, v = track.position_m, track.velocity_mps
+        horizon = elapsed + track.age_seconds + 1.5
+        bound = (own + math.hypot(track.radius_m, track.height_m / 2)
+                 + math.hypot(v.x, v.y, v.z) * horizon + (1 - track.confidence))
+        if not math.hypot(p.x - start.x, p.y - start.y, p.z - start.z) > bound:
+            return True
+    return False
+
+
+async def _pilot_step(base, client, args, contract, current, command, grant, abort_file):
+    """SITL only. Recheck actual pose, mapped segment and sensor lease before PX4 I/O."""
+    if (not getattr(args, "independent_route_control", False)
+            or not getattr(args, "gazebo_vehicle_model_name", None)
+            or getattr(args, "require_model_control_authority", False)
+            or getattr(args, "_local_safety_receiver", None) is None):
+        raise UserDirectedLanding("operator simulation binding unavailable")
+    resume = command.action == "resume"
+    if command.duration_seconds > .25 or command.action not in {"manual", "assist", "resume"}:
+        raise UserDirectedLanding("invalid cockpit action")
+    observed = await client.sample_position_velocity_ned(.5)
+    target = current if resume else _pilot_target(base, current, command, observed)
+    if target is None:
+        return current, "limited"
+    if target == current and not resume:
+        return current, "held"
+    # Resolve the physical position setpoint in the same frame as the measured
+    # start. Never use the spectator pose as an estimator correction.
+    north, east, down = _observed_route_frame_position_ned(args=args, observed=target)
+    aligned = base.Setpoint(north_m=north, east_m=east, down_m=down, yaw_deg=target.yaw_deg)
+    check = await asyncio.to_thread(
+        _static_corridor_bridge_clearance, args=args, observed=observed,
+        target_world=_setpoint_world_enu(aligned, contract), coordinate_contract=contract,
+        require_traversability=True,
+    )
+    if check is None or not check.accepted:
+        return current, "blocked"
+    pair = args._local_safety_receiver.read_latest()
+    if pair is None:
+        return current, "sensing"
+    observation, guard = pair
+    now = datetime.now(UTC)
+    stamp = int(now.timestamp()*1000)
+    if (not observation.stream_healthy
+            or observation.source != "onboard" or guard.source != "onboard"
+            or guard.decision.action != "continue"
+            or guard.observation_sequence != observation.sequence
+            or not guard.generated_at_unix_ms <= stamp
+            or guard.valid_until_unix_ms - stamp < max(
+                LOCAL_TRANSPORT_BUDGET_MS, getattr(args, "_measured_transport_reserve_ms", 0))):
+        return current, "sensing"
+    if observation.dynamic_obstacles and _pilot_conflict(
+        args._runtime_vehicle_asset, observed, _pilot_position(args, base, observed, contract),
+        _setpoint_world_enu(aligned, contract), observation, stamp,
+    ):
+        return current, "blocked"
+    base._raise_if_external_abort_requested(abort_file)
+    if now >= grant.expires_at or not 0 <= (now - command.issued_at).total_seconds() <= .5:
+        return current, "stale"
+    if resume:
+        return current, "resumed"
+    await client.set_position_ned(target)
+    return target, "applied"
+
+
 async def _run_operator_takeover(
     *,
     base: ModuleType,
     client: Any,
     hold_setpoint: Any,
-    interruption: RuntimeInterruptDetected,
+    interruption: RuntimeInterruptDetected | None,
     grant: RuntimeOperatorTakeoverGrant,
     control_dir: Path,
     abort_file: Path,
@@ -2117,6 +2334,13 @@ async def _run_operator_takeover(
     processed_dir = control_dir / "processed-operator-commands"
     processed_dir.mkdir(parents=True, exist_ok=True)
     period = 1.0 / rate_hz
+    cockpit = (
+        interruption is not None
+        and getattr(interruption.message, "text", None) == "/pilot takeover"
+    )
+    next_motion = 0.0
+    if cockpit:
+        _pilot_state(control_dir, "hold", grant.message_id, 0, "ready")
     try:
         while datetime.now(UTC) < grant.expires_at:
             base._raise_if_external_abort_requested(abort_file)
@@ -2143,6 +2367,18 @@ async def _run_operator_takeover(
                     telemetry_args=telemetry_args,
                 )
                 if outcome == "release_operator_control":
+                    if cockpit:
+                        result = await _plan_handback(
+                            telemetry_args, base, client, current_setpoint, coordinate_contract,
+                            grant.message_id, evidence,
+                        )
+                        if result != "resumed":
+                            _pilot_state(control_dir, "hold", grant.message_id, next_sequence - 1,
+                                         result)
+                            continue
+                        _pilot_state(
+                            control_dir, "auto", grant.message_id, next_sequence, "resumed"
+                        )
                     evidence["status"] = "released"
                     evidence["ended_at"] = datetime.now(UTC).isoformat()
                     evidence["outcome"] = "operator released control to prepared mission"
@@ -2150,8 +2386,9 @@ async def _run_operator_takeover(
                     return "resume_original"
                 if outcome != "resume_original":
                     return outcome
-            command_path = command_dir / f"{next_sequence:08d}.json"
-            if not command_path.is_file():
+            prefix = f"{grant.message_id}-" if cockpit else ""
+            command_path = command_dir / f"{prefix}{next_sequence:08d}.json"
+            if not command_path.is_file() or (cockpit and time.monotonic() < next_motion):
                 await _runtime_hold_tick(
                     base=base,
                     client=client,
@@ -2181,9 +2418,60 @@ async def _run_operator_takeover(
                 ),
                 "yaw_rate": abs(command.yaw_rate_dps) <= grant.maximum_yaw_rate_dps,
             }
+            if cockpit and not gates["fresh"] and all(v for k, v in gates.items() if k != "fresh"):
+                # A guest UTC step invalidates the input, never the command sequence.
+                transfer_runtime_file(command_path, processed_dir / command_path.name)
+                _pilot_state(control_dir, "hold", grant.message_id, next_sequence, "stale")
+                next_sequence += 1
+                continue
             if not all(gates.values()):
                 failed = ",".join(name for name, accepted in gates.items() if not accepted)
                 raise UserDirectedLanding(f"operator control command rejected: {failed}")
+            if cockpit:
+                current_setpoint, outcome = await _pilot_step(
+                    base, client, telemetry_args, coordinate_contract, current_setpoint,
+                    command, grant, abort_file,
+                )
+                if outcome == "resumed":
+                    outcome = await _plan_handback(
+                        telemetry_args, base, client, current_setpoint, coordinate_contract,
+                        grant.message_id, evidence,
+                    )
+                transfer_runtime_file(command_path, processed_dir / command_path.name)
+                current_world = _setpoint_world_enu(current_setpoint, coordinate_contract)
+                commands.append({
+                    "sequence": command.sequence, "action": command.action, "outcome": outcome,
+                    "command_sha256": sha256_json(command),
+                    "target_ned_m": [current_setpoint.north_m, current_setpoint.east_m,
+                                     current_setpoint.down_m],
+                })
+                if outcome == "resumed":
+                    evidence.update(status="released", ended_at=datetime.now(UTC).isoformat(),
+                                    outcome="operator released control to prepared mission")
+                    _atomic_json(evidence_path, evidence)
+                    _atomic_json(control_dir / "side-effects.state.json", {
+                        "enabled": True, "execution_id": grant.execution_id,
+                        "message_id": grant.message_id, "command_sha256": sha256_json(command),
+                        "reason": "authenticated cockpit handback",
+                        "updated_at": datetime.now(UTC).isoformat(),
+                    })
+                    _pilot_state(control_dir, "auto", grant.message_id, next_sequence, outcome)
+                    return "resume_original"
+                mode = command.action if command.action != "resume" else "hold"
+                if outcome == "applied":
+                    next_motion = time.monotonic() + command.duration_seconds
+                _pilot_state(control_dir, mode, grant.message_id, next_sequence, outcome)
+                _atomic_json(evidence_path, evidence)
+                next_sequence += 1
+                await _runtime_hold_tick(
+                    base=base, client=client, hold_setpoint=current_setpoint, abort_file=abort_file,
+                    rate_hz=rate_hz, telemetry_args=telemetry_args,
+                    coordinate_contract=coordinate_contract,
+                )
+                await asyncio.sleep(period)
+                continue
+            if command.action not in {"velocity", "release"}:
+                raise UserDirectedLanding("cockpit action requires a simulation grant")
             if command.action == "release":
                 transfer_runtime_file(command_path, processed_dir / command_path.name)
                 commands.append(
@@ -2270,6 +2558,9 @@ async def _run_operator_takeover(
         evidence["outcome"] = f"{type(exc).__name__}: {exc}"
         _atomic_json(evidence_path, evidence)
         raise
+    finally:
+        if cockpit and evidence["status"] != "released":
+            _pilot_state(control_dir, "hold", grant.message_id, next_sequence, "stopped")
 
 
 # 功能：
@@ -4131,6 +4422,7 @@ def _record_model_control_application(
     accepted_at_unix_ms: int | None = None,
     position_ned_m: tuple[float, float, float] | None = None,
     measured_hold_anchor: dict | None = None,
+    transport_timely: bool = True,
 ) -> bool:
     """Account for an actual transport acceptance, never a proposed action.
 
@@ -4161,6 +4453,7 @@ def _record_model_control_application(
             else "independent-route-hold"
         )
     args._cruise_receipt = None
+    args._refresh_receipt = None
     counts = dict(getattr(args, "_model_control_application_counts", {}))
     counts[category] = counts.get(category, 0) + 1
     args._model_control_application_counts = counts
@@ -4193,7 +4486,10 @@ def _record_model_control_application(
     # route. The dispatcher immediately replaces it with a freshly measured
     # brake and waits for the next command instead of converting jitter into an
     # irreversible landing decision.
-    accepted_in_window = accepted_at <= command.valid_until_unix_ms
+    accepted_in_window = (
+        transport_timely
+        and command.generated_at_unix_ms <= accepted_at <= command.valid_until_unix_ms
+    )
     if accepted_in_window:
         # 计算设定值不等于执行；只有同一命令的实际接收回执才能推进下一轮偏航目标。
         # 过期未发出或转入刹停的候选不得在内部积累未执行的转角。
@@ -4209,6 +4505,7 @@ def _record_model_control_application(
                     and command.decision.control_source == "route-target"):
                 args._cruise_receipt = {
                     "accepted_ms": accepted_at, "command_sha256": pending_yaw[0],
+                    "goal": command.navigation_goal_id,
                     "sequence": sum(counts.values()),
                     "brakes": getattr(args, "_executor_brake_application_count", 0),
                     "speed_mps": math.hypot(*velocity_ned_mps[:2]),
@@ -4217,6 +4514,10 @@ def _record_model_control_application(
         _clear_dispatch_input_gap(args)
         if getattr(args, "independent_route_control", False):
             args._pace_input = command
+            if writer is not None and command.decision.action == "continue":
+                args._refresh_receipt = {
+                    "goal": command.navigation_goal_id, "command_sha256": record.command_sha256,
+                }
     if accepted_in_window and command.model_navigation_authorized:
         args._model_authorized_control_applied_count = (
             getattr(args, "_model_authorized_control_applied_count", 0) + 1
@@ -4564,6 +4865,7 @@ def _navigation_goal_for_schedule(
 #   None：不返回业务数据。
 def _publish_local_safety_target(
     *,
+    speed_ceiling_mps: float | None = None,
     inspection_xy=None,
     cruise_receipt=None,
     weak_view=None,
@@ -4617,9 +4919,11 @@ def _publish_local_safety_target(
         path,
         {
             "schema_version": "dronedream.local-safety-target.v1",
+            **({"speed_ceiling_mps": speed_ceiling_mps} if speed_ceiling_mps is not None else {}),
             "transport_ms": transport_ms,
             **({"cruise_receipt": cruise_receipt} if cruise_receipt and not tracking_recovery_active
-               and navigation_goal_heading_ned_deg is None and not action_checkpoint_goal else {}),
+               and navigation_goal_heading_ned_deg is None
+               and (not action_checkpoint_goal or inspection_xy) else {}),
             **({"weak_view": weak_view} if weak_view and not tracking_recovery_active
                and navigation_goal_heading_ned_deg is None else {}),
             **({"inspection_xy": inspection_xy}
@@ -4655,6 +4959,7 @@ def _read_local_safety_command(args: argparse.Namespace) -> RuntimeLocalSafetyCo
         if pair is None:
             return None
         _observation, command = pair
+        received = monotonic()
         now_ms = int(time.time() * 1000)
         # This function runs AFTER the executor's telemetry wait, in the tick
         # that sends the command. The producer already reserved that tick.
@@ -4666,7 +4971,16 @@ def _read_local_safety_command(args: argparse.Namespace) -> RuntimeLocalSafetyCo
         # commands that were still valid for immediate dispatch. The actual
         # send path rechecks the unchanged source deadline immediately before
         # I/O, so accepting it here cannot extend its lease.
-        if command.generated_at_unix_ms > now_ms or command.valid_until_unix_ms <= now_ms:
+        # Once read, the same signed input can only lose time. In particular
+        # a backwards UTC step must not resurrect a previously expired pair.
+        key = (command.observation_sequence, command.generated_at_unix_ms,
+               command.observation_sha256)
+        previous = getattr(args, "_channel_deadline", None)
+        bound = received + max(0, command.valid_until_unix_ms - now_ms) / 1000
+        if previous and previous[0] == key:
+            bound = min(bound, previous[1])
+        args._channel_deadline = key, bound
+        if command.generated_at_unix_ms > now_ms or received >= bound:
             return None
         return command
     if args.local_safety_command is None or not args.local_safety_command.is_file():
@@ -5549,6 +5863,48 @@ def _clear_dispatch_input_gap(args: argparse.Namespace) -> None:
     args._dispatch_input_hold_setpoint = None
 
 
+def _observe_inspection_transport(args, *, goal, sequence, tick, utc_ms, duration_ms,
+                                  wall_ms, speed, prior, reserve):
+    """Recheck a single, timely SITL latency peak while stopped for a photo.
+
+    Only the same stationary velocity stream may prove recovery. A second
+    excursion, invalid sample or change of goal cancels the proof. Never
+    discard a peak measured in flight or the 251 ms transport lockout.
+    """
+    proof = getattr(args, "_inspection_transport", None)
+    args._inspection_transport = None
+    if (not isinstance(goal, str) or not goal.startswith("observation-")
+            or not 0 <= speed <= _MODEL_AUTHORITY_HOLD_LATCH_SPEED_MPS
+            or not _CONTROL_TRANSPORT_RELEASE_RESERVE_MS <= prior <= reserve <= 120
+            or abs(duration_ms - wall_ms) > 5 or not 0 <= duration_ms <= 108):
+        return
+    if reserve > prior:
+        if proof is None and prior == _CONTROL_TRANSPORT_RELEASE_RESERVE_MS:
+            args._inspection_transport = (goal, reserve, tick, tick, utc_ms, sequence, 0, 0)
+        return
+    if proof is None:
+        return
+    anchor, peak, start, last, last_ms, last_seq, count, samples = proof
+    if (goal != anchor or peak != reserve or sequence < last_seq
+            or not 0 < tick-last <= .2 or not 0 < utc_ms-last_ms <= 200
+            or abs((tick-last)*1000 - (utc_ms-last_ms)) > 5
+            or max(duration_ms, wall_ms) + _CONTROL_TRANSPORT_HEADROOM_MS > 32):
+        return
+    count += 1
+    samples += int(sequence > last_seq)
+    if tick-start < 2. or count < 24 or samples < 8:
+        args._inspection_transport = (goal, peak, start, tick, utc_ms, sequence, count, samples)
+        return
+    args._inspection_last_peak = (sequence, peak)
+    args._measured_transport_reserve_ms = _CONTROL_TRANSPORT_RELEASE_RESERVE_MS
+    _record_local_safety_executor_event(
+        args, status="inspection-transport-stable",
+        details={"reserved_ms": peak, "next_reserved_ms": args._measured_transport_reserve_ms,
+                 "samples": samples, "receipts": count, "duration_seconds": tick-start,
+                 "schedule_advancement_authorized": False, "deadline_extended": False},
+    )
+
+
 def _observe_brake_clock(args, tick, utc_ms, duration_ms, speed):
     """Only after a SITL clock step, require a stationary second of timely brakes."""
     reserve, first, last, offset, count = args._sitl_clock_recovery
@@ -5629,6 +5985,7 @@ async def _hold_during_control_input_gap(
 
     now = asyncio.get_running_loop().time()
     args._pace_input = None
+    args._inspection_transport = None
     if getattr(args, "_route_pace", None) is not None:
         args._route_pace.reset()
     gap_started = getattr(args, "_dispatch_input_gap_started_at", None)
@@ -5757,7 +6114,18 @@ async def _dispatch_motion_or_brake(
         raise ValueError("CONTROL_TRANSPORT_RESERVE_INVALID")
     dispatch_started = asyncio.get_running_loop().time()
     dispatch_started_ms = int(time.time() * 1000)
+    dispatch_reserve = reserve
+    last_peak = getattr(args, "_inspection_last_peak", None)
+    if last_peak and command.observation_sequence <= last_peak[0]:
+        dispatch_reserve = max(reserve, last_peak[1])
+    channel = getattr(args, "_channel_deadline", None)
+    channel_ms = math.inf
+    if channel and channel[0] == (command.observation_sequence, command.generated_at_unix_ms,
+                                  command.observation_sha256):
+        channel_ms = (channel[1] - monotonic()) * 1000
     try:
+        if channel_ms < dispatch_reserve or dispatch_started_ms < command.generated_at_unix_ms:
+            raise ControlInputLeaseUnavailable("CONTROL_TRANSPORT_HAS_INSUFFICIENT_INPUT_LEASE")
         if position_control:
             accepted_at = await _send_position_with_velocity(
                 base=base,
@@ -5765,7 +6133,7 @@ async def _dispatch_motion_or_brake(
                 setpoint=setpoint,
                 velocity_ned_mps=velocity_ned_mps,
                 deadline_unix_ms=command.valid_until_unix_ms,
-                transport_reserve_ms=reserve,
+                transport_reserve_ms=dispatch_reserve,
             )
         else:
             accepted_at = await _send_model_velocity(
@@ -5774,7 +6142,7 @@ async def _dispatch_motion_or_brake(
                 velocity_ned_mps=velocity_ned_mps,
                 yaw_deg=float(setpoint.yaw_deg),
                 deadline_unix_ms=command.valid_until_unix_ms,
-                transport_reserve_ms=reserve,
+                transport_reserve_ms=dispatch_reserve,
             )
     except ControlInputLeaseUnavailable:
         await _hold_during_control_input_gap(
@@ -5800,13 +6168,38 @@ async def _dispatch_motion_or_brake(
     # 43 ms reserve can be recorded one millisecond beyond an immutable input
     # deadline.  This never extends that deadline: a short lease is held before
     # dispatch and an actually late acceptance still fails closed below.
-    wall_elapsed_ms = max(0, accepted_at - dispatch_started_ms)
+    wall_elapsed_ms = accepted_at - dispatch_started_ms
+    # Compare the two elapsed intervals, including a possible backwards
+    # clock correction while the adapter was running. Never rewrite its UTC.
+    late = (wall_elapsed_ms < 0 or accepted_at > command.valid_until_unix_ms
+            or elapsed_ms > min(channel_ms, command.valid_until_unix_ms - dispatch_started_ms))
     measured_elapsed_ms = max(elapsed_ms, float(wall_elapsed_ms))
     next_reserve = max(
         reserve,
         min(251, math.ceil(measured_elapsed_ms) + _CONTROL_TRANSPORT_HEADROOM_MS),
     )
     args._measured_transport_reserve_ms = next_reserve
+    observed = getattr(args, "_last_px4_control_observation", None)
+    if (not late and not position_control and observed is not None
+            and getattr(args, "independent_route_control", False)
+            and getattr(args, "gazebo_vehicle_model_name", None)
+            and getattr(client, "_fusion_inputs_path", None) is not None
+            and getattr(client, "_observation_heading_active", False)
+            and command.navigation_goal_id == getattr(client, "_observation_goal_id", None)
+            and command.source == "onboard" and command.decision.action == "continue"
+            and command.decision.control_source == "route-target"
+            and command.navigation_control_authority == "route-fallback"
+            and (next_reserve > reserve or getattr(args, "_inspection_transport", None))):
+        actual = math.hypot(*(getattr(observed, name, math.nan)
+                              for name in ("north_m_s", "east_m_s", "down_m_s")))
+        _observe_inspection_transport(
+            args, goal=command.navigation_goal_id, sequence=command.observation_sequence,
+            tick=dispatch_started + elapsed_ms/1000, utc_ms=accepted_at, duration_ms=elapsed_ms,
+            wall_ms=wall_elapsed_ms, speed=max(actual, math.hypot(*velocity_ned_mps)),
+            prior=reserve, reserve=next_reserve,
+        )
+    else:
+        args._inspection_transport = None
     # A suspended WSL guest can jump several seconds on UTC while the
     # monotonic send takes milliseconds. Preserve the late receipt and
     # the 251 ms lockout until simulation brakes verify both clocks.
@@ -5819,9 +6212,7 @@ async def _dispatch_motion_or_brake(
         and getattr(client, "_fusion_inputs_path", None) is not None
     ):
         args._sitl_clock_recovery = (reserve, None, None, None, 0)
-    if next_reserve > reserve or (
-        accepted_at is not None and accepted_at > command.valid_until_unix_ms
-    ):
+    if next_reserve > reserve or late:
         _record_local_safety_executor_event(
             args,
             status="transport-budget-measured",
@@ -5837,7 +6228,7 @@ async def _dispatch_motion_or_brake(
                 "deadline_extended": False,
             },
         )
-    if accepted_at is not None and accepted_at > command.valid_until_unix_ms:
+    if late:
         # Preserve the physical late-send receipt before replacing its effect.
         # Returning None keeps every caller on the same schedule node until a
         # later, fresh command has actually been accepted.
@@ -5848,6 +6239,7 @@ async def _dispatch_motion_or_brake(
             yaw_deg=float(setpoint.yaw_deg),
             transport=("position-velocity-ned" if position_control else "velocity-ned"),
             accepted_at_unix_ms=accepted_at,
+            transport_timely=False,
             position_ned_m=(
                 (float(setpoint.north_m), float(setpoint.east_m), float(setpoint.down_m))
                 if position_control
@@ -5872,12 +6264,97 @@ async def _dispatch_motion_or_brake(
     return accepted_at
 
 
-# 功能：
-#   维持统一控制周期，包含辅助函数之间的耗时，拒绝飞行期间悄悄变更控制频率。
-# 输入：
-#   args：本次频率配置和实际节拍器。
-# 输出：
-#   None：不返回业务数据。
+async def _await_route_refresh(args, *, goal, client, base, deadline):
+    """Coalesce a repeated live SITL packet with the next safety sample.
+
+    Never retransmit from this wait. The caller must refresh telemetry, read
+    the channel again and run every admission and transport check afterwards.
+    """
+    previous = getattr(args, "_pace_input", None)
+    # A settled inspection can have a verified delivery but no yaw-rate
+    # application. Only a cruise receipt can pace a *change* of navigation goal.
+    receipt = getattr(args, "_cruise_receipt", None)
+    if previous is not None and goal == previous.navigation_goal_id:
+        receipt = getattr(args, "_refresh_receipt", None) or receipt
+    looking = getattr(client, "_observation_heading_active", False)
+    if looking and (getattr(client, "_observation_goal_id", None) != goal
+                    or not previous or previous.navigation_goal_id != goal):
+        return
+    receiver = getattr(args, "_local_safety_receiver", None)
+    if (previous is None or not receipt or receiver is None or not goal
+            or previous.tracking_recovery_active
+            or previous.source != "onboard" or previous.decision.action != "continue"
+            or previous.decision.control_source != "route-target"
+            or previous.navigation_control_authority != "route-fallback"
+            or receipt.get("goal") != previous.navigation_goal_id):
+        return
+    remaining = previous.valid_until_unix_ms - int(time.time() * 1000)
+    reserve = max(
+        _CONTROL_TRANSPORT_INITIAL_RESERVE_MS,
+        getattr(args, "_measured_transport_reserve_ms", 0),
+    )
+    peak = getattr(args, "_inspection_last_peak", None)
+    if peak and previous.observation_sequence <= peak[0]:
+        reserve = max(reserve, peak[1])
+    handoff = previous.navigation_goal_id != goal
+    if remaining <= 0 or reserve >= 251:
+        return
+    # Reserve the full brake interval on both clocks, even on a UTC reversal.
+    bound = getattr(args, "_channel_deadline", None)
+    if bound:
+        if bound[0] != (previous.observation_sequence, previous.generated_at_unix_ms,
+                        previous.observation_sha256):
+            return
+        remaining = min(remaining, (bound[1] - monotonic()) * 1000)
+    # Pace against the very same (earlier) deadline as dispatch. When UTC
+    # steps backwards the signed pair can already be near its monotonic
+    # limit, even though the wall clock suggests there is ample time.
+    if not handoff and remaining > reserve + 4:
+        return
+    # The first update after a waypoint often still belongs to the previous
+    # target. Give the already published target one tick to reach perception.
+    # No schedule advancement or motion replay while waiting for the new ID.
+    duration = min(.045, .9 / args.setpoint_rate_hz,
+                   (remaining - LOCAL_TRANSPORT_BUDGET_MS) / 1000.)
+    if duration <= 0 or receipt.get("command_sha256") != sha256_json(previous):
+        return
+    loop = asyncio.get_running_loop()
+    end = min(deadline, loop.time() + duration)
+    if bound:
+        end = min(end, loop.time() + bound[1] - monotonic() - LOCAL_TRANSPORT_BUDGET_MS / 1000)
+    wait_readable = getattr(receiver, "wait_readable", None)
+    needs_read = True
+    while loop.time() < end:
+        if (getattr(client, "_observation_heading_active", False) != looking
+                or (looking and getattr(client, "_observation_goal_id", None) != goal)
+                or previous.valid_until_unix_ms - int(time.time()*1000)
+                <= LOCAL_TRANSPORT_BUDGET_MS):
+            break
+        if getattr(args, "abort_file", None) is not None:
+            base._raise_if_external_abort_requested(args.abort_file)
+        if needs_read:
+            pair = receiver.read_latest()
+            if pair is None:
+                break
+            observation, current = pair
+            if (current.observation_sequence != previous.observation_sequence
+                    or current.generated_at_unix_ms != previous.generated_at_unix_ms
+                    or current.observation_sha256 != previous.observation_sha256
+                    or current.valid_until_unix_ms != previous.valid_until_unix_ms
+                    or current.decision.action != "continue"
+                    or current.navigation_goal_id != previous.navigation_goal_id
+                    or not observation.stream_healthy or observation.dynamic_obstacles):
+                break
+        timeout = min(.003, max(0., end - loop.time()))
+        if wait_readable is None:
+            await asyncio.sleep(timeout)
+        else:
+            # Continue checking abort/clock every slice, but only revalidate
+            # and copy a pair when data actually arrives.
+            needs_read = await wait_readable(timeout)
+
+
+# 维持统一控制周期，包含辅助函数之间的耗时，拒绝飞行期间变更控制频率。
 async def _begin_local_control_tick(args: argparse.Namespace) -> None:
     """Include work between helper calls in the same control period."""
     pacer = getattr(args, "_local_control_pacer", None)
@@ -6020,11 +6497,13 @@ def _record_local_safety_executor_event(
 # 该回执不绑定过期模型、不伪造新鲜传感器，也不自动成为合格训练动作或成功飞行。
 async def _send_executor_brake(*, args, base, client, setpoint, reason):
     args._cruise_receipt = None
+    args._refresh_receipt = None
     accepted = await _send_position_with_velocity(
         base=base, client=client, setpoint=setpoint, velocity_ned_mps=(0.0, 0.0, 0.0)
     )
     count = getattr(args, "_executor_brake_application_count", 0) + 1
     args._executor_brake_application_count = count
+    args._inspection_transport = None
     record = ExecutorBrakeApplication(
         sequence=count,
         after_command_application_sequence=sum(
@@ -6466,6 +6945,11 @@ def _local_safety_command_matches_required_authority(
 ) -> bool:
     """Reject compatibility commands when this run requires model-owned control."""
 
+    ceiling = getattr(args, "_speed_ceiling_mps", None)
+    if ceiling is not None and command.decision.action in {"continue", "slow"}:
+        velocity = command.decision.selected_velocity_mps
+        if math.hypot(velocity.x, velocity.y, velocity.z) > ceiling + 1e-9:
+            return False
     if getattr(command, "navigation_control_authority", None) == "bounded-hybrid":
         return bool(
             getattr(args, "bounded_hybrid_control", False)
@@ -6658,6 +7142,7 @@ async def _apply_local_safety(
     def publish_target():
         _publish_local_safety_target(
             path=args.local_safety_target,
+            speed_ceiling_mps=getattr(args, "_speed_ceiling_mps", None),
             cruise_receipt=getattr(args, "_cruise_receipt", None),
             weak_view=(client.weak_view(time.monotonic())
                        if getattr(args, "independent_route_control", False)
@@ -6704,6 +7189,10 @@ async def _apply_local_safety(
     repair_hold_setpoint: Any | None = None
     context_mismatch_started_at: float | None = None
     command_unavailable_started_at: float | None = None
+    # A stale hold is still a valid brake packet. Receiving another such packet,
+    # rolling a diagnostic window or drifting a few cm does not restore sight.
+    perception_gap_at: float | None = None
+    perception_timeout = float(getattr(args, "local_safety_repair_absolute_timeout_seconds", 60.0))
     clock_deadline = None
     while True:
         # 局部等待/重规划不能吞掉用户停止或上层故障请求。
@@ -6730,6 +7219,13 @@ async def _apply_local_safety(
                 publish_target()
             continue
         clock_deadline = None
+        if (getattr(args, "independent_route_control", False)
+                and getattr(args, "gazebo_vehicle_model_name", None)
+                and not tracking_recovery_active
+                and (not action_checkpoint_goal or getattr(args, "_refresh_receipt", None))
+                and navigation_goal_deadline_monotonic is None):
+            await _await_route_refresh(args, goal=navigation_goal_id, client=client,
+                                       base=base, deadline=min(deadline, repair_absolute_deadline))
         observed = await _refresh_px4_identity_telemetry(
             args=args,
             client=client,
@@ -6889,6 +7385,33 @@ async def _apply_local_safety(
                     ),
                 },
             )
+        budget = getattr(command, "observation_budget", None)
+        perception_gap = command is None or (
+            command.decision.action == "hold" and (
+                getattr(budget, "disposition", None) == "context-only"
+                or bool(set(getattr(command.decision, "issue_codes", ())).intersection(
+                    _STATIC_CORRIDOR_PERCEPTION_BRIDGE_ISSUES
+                    | {"OBSERVATION_CONTROL_BUDGET_EXHAUSTED", "CANDIDATE_TIME_BUDGET_EXHAUSTED"}
+                ))
+            )
+        ) or getattr(args, "_dispatch_input_gap_started_at", None) is not None
+        if perception_gap and getattr(args, "local_safety_required", False):
+            now = loop.time()
+            if perception_gap_at is None:
+                perception_gap_at = now
+            elif now - perception_gap_at >= perception_timeout:
+                _record_local_safety_executor_event(
+                    args,
+                    status="perception-recovery-exhausted",
+                    details={
+                        "elapsed_seconds": now - perception_gap_at,
+                        "schedule_advancement_authorized": False,
+                        "last_issue": getattr(budget, "reason", "command-unavailable"),
+                    },
+                )
+                raise UserDirectedLanding("PERCEPTION_RECOVERY_TIMEOUT")
+        else:
+            perception_gap_at = None
         if command is None:
             continuity_seed = _bounded_static_corridor_control_continuity_seed(
                 args=args,
@@ -7962,7 +8485,7 @@ async def _apply_local_safety(
             recovery_rollover_reason = "absolute-window-elapsed"
         elif repair_now >= deadline:
             recovery_rollover_reason = "stall-window-elapsed"
-        if recovery_rollover_reason is not None:
+        if recovery_rollover_reason is not None and perception_gap_at is None:
             # A bounded recovery window limits one correction episode; it is
             # not permission to end the flight.  Return the already accepted
             # hold/replan setpoint so the enclosing route controller can
@@ -8760,6 +9283,7 @@ def _grouped_control_target_index(
     schedule_length: int,
     setpoint_rate_hz: float,
     barrier_indices: set[int] | frozenset[int],
+    rolling: bool = False,
 ) -> int:
     """Select a stable local-planner target without skipping route evidence."""
 
@@ -8784,6 +9308,12 @@ def _grouped_control_target_index(
         (index for index in barrier_indices if index >= schedule_index),
         default=schedule_length - 1,
     )
+    if rolling:
+        # A fixed group looks progressively closer, forcing the local speed
+        # controller to stop at artificial boundaries. Slide a 1.4 s horizon
+        # on the same straight segment, never through a turn or action.
+        horizon = max(1, int(round(1.4 * setpoint_rate_hz)))
+        return min(schedule_index + horizon, next_barrier)
     return min(group_end, next_barrier)
 
 
@@ -9684,18 +10214,6 @@ async def _follow_runtime_target(
                 await observation_task
 
 
-# 功能：
-#   在仍保有 Offboard 水平位置控制权时完成最后一段垂直下降，再把近地状态交给 PX4 原生降落。
-#   这避免窄空间中先退出 Offboard 后因原生 LAND 漂移而撞墙；ON_GROUND 仍由后续原生遥测确认。
-# 输入：
-#   base：提供已验证 Setpoint 类型的基础执行器模块。
-#   client：出生点相对 NED 飞控客户端。
-#   landing_setpoint：任务末端已到达且通过路线/安全验证的水平位置和航向。
-#   rate_hz：持续发布 Offboard 指令的控制频率。
-#   timeout_seconds：受控下降总时限。
-#   timing：运行证据字典。
-# 输出：
-#   handoff_setpoint：近地、保持原水平位置的最终 Offboard 设定值。
 def _reference_due(args, *, tracking_ready: bool, lag_m=0.0, limit_m=0.0, speed=0.0) -> bool:
     """Pace simulated references without sleeping or suppressing the next safety tick."""
     if not getattr(args, "qualification_clock", False):
@@ -9707,6 +10225,12 @@ def _reference_due(args, *, tracking_ready: bool, lag_m=0.0, limit_m=0.0, speed=
         # indefinitely or mask the existing tracking-recovery watchdog.
         waiting = getattr(args, "_lag_wait_ticks", 0)
         command = getattr(args, "_pace_input", None)
+        # Slow the reference *before* a planned deceleration shrinks the
+        # longitudinal limit. Near a corner today's lag becomes tomorrow's
+        # lateral error. Neither the hard gate nor its rejoin radius changes.
+        distance = getattr(args, "_last_tracking_goal_distance_m", None)
+        if distance is not None and math.isfinite(distance) and distance >= 0:
+            limit_m = min(limit_m, max(.25, .32 * distance))
         if command is not None and limit_m > 0:
             if not hasattr(args, "_route_pace"):
                 from dronedream_agent_core.control.route import RoutePace
@@ -9720,6 +10244,11 @@ def _reference_due(args, *, tracking_ready: bool, lag_m=0.0, limit_m=0.0, speed=
                 return False
         if tracking_ready and limit_m > 0.0 and lag_m > limit_m * 0.45:
             ticks = min(4, math.ceil((lag_m / limit_m - 0.45) * 10.0))
+            # At low ground speed even a fifth of the nominal clock can
+            # outrun the aircraft. Never suspend the stall watchdog.
+            if (distance is not None and lag_m >= .65 * limit_m
+                    and 0 <= speed < max(.3, limit_m)):
+                ticks = max(ticks, min(12, math.ceil(max(.6, limit_m) / max(.05, speed))))
             if waiting < ticks:
                 args._lag_wait_ticks = waiting + 1
                 args._reference_holds = getattr(args, "_reference_holds", 0) + 1
@@ -9826,6 +10355,7 @@ def _continue_launch_view(start, first, launch, measured, now, reached_at, last_
     )
 
 
+# Offboard 在垂直下降时保持水平位置，近地后交给 PX4 原生降落。仍须遥测确认接地。
 async def _controlled_offboard_landing_handoff(
     *,
     base: ModuleType,
@@ -10448,6 +10978,17 @@ async def _fly_runtime_replacement(
                 "runtime replacement has no complete task/action/checkpoint revision"
             )
         active_track_sha256 = replacement.track_sha256
+        if replacement.amendment_action == "set_speed":
+            speed = artifact.amendment_parameters.get("maximum_speed_mps")
+            if not finite_positive_number(speed):
+                raise UserDirectedLanding("RUNTIME_SPEED_VALUE_REQUIRED")
+            # Apply the same ceiling to the continuously recomputed local
+            # velocities and the short, clearance-checked corridor bridge.
+            args._speed_ceiling_mps = min(float(params.vel_limit), speed)
+            args._operational_max_speed_mps = args._speed_ceiling_mps
+            args._last_fresh_local_safety_command = None
+            args._last_fresh_local_safety_monotonic = None
+            args._cruise_receipt = None
         args._runtime_track_progress = RuntimeTrackProgress(
             track_sha256=active_track_sha256,
             next_track_point_index=1,
@@ -10607,16 +11148,15 @@ async def _fly_runtime_replacement(
                 "setpoint_count": len(schedule),
             }
         )
-        _atomic_json(
-            phase_path,
-            {
-                "phase": "TRACK",
-                "checkpoint_id": None,
-                "replacement_sequence": replacement.replacement_sequence,
-            },
-        )
+        tracking_phase = {
+            "phase": "TRACK",
+            "checkpoint_id": None,
+            "replacement_sequence": replacement.replacement_sequence,
+        }
         deadline = loop.time() + args.track_timeout_seconds
         last_setpoint = schedule[0]
+        args._pilot_join = None
+        args._pilot_anchor = None
         try:
             while True:
                 try:
@@ -10668,11 +11208,13 @@ async def _fly_runtime_replacement(
                         coordinate_contract=replacement.coordinate_contract,
                         telemetry_args=args,
                     )
+            _atomic_json(phase_path, tracking_phase)
             tracking_sample_interval = _tracking_sample_interval(args)
             schedule_release_skip_until = 0
             for index, setpoint in enumerate(schedule):
                 if index < schedule_release_skip_until:
                     continue
+                join_index = index
                 args._runtime_track_progress = RuntimeTrackProgress(
                     track_sha256=active_track_sha256,
                     next_track_point_index=next_track_point_index(
@@ -10711,6 +11253,10 @@ async def _fly_runtime_replacement(
                             },
                         )
                         interruption_started = loop.time()
+                        args._pilot_anchor = _pilot_anchor(
+                            schedule, index, replacement.waypoint_arrival_indices,
+                            checkpoint_indices,
+                        )
                         await _handle_runtime_interruption(
                             base=base,
                             client=client,
@@ -10747,6 +11293,15 @@ async def _fly_runtime_replacement(
                                 "replacement_sequence": replacement.replacement_sequence,
                             },
                         )
+                    if args._pilot_join is not None:
+                        join_index = args._pilot_join.index
+                        last_setpoint = await _join_tick(
+                            args, base, client, replacement.coordinate_contract, phase_path
+                        )
+                        if args._pilot_join is None and join_index > index:
+                            schedule_release_skip_until = join_index
+                            break
+                        continue
                     sample_now = (
                         recovery_started is not None
                         or index % tracking_sample_interval == 0
@@ -10818,6 +11373,8 @@ async def _fly_runtime_replacement(
                         schedule_length=len(schedule),
                         setpoint_rate_hz=args.setpoint_rate_hz,
                         barrier_indices=control_target_barriers,
+                        rolling=bool(getattr(args, "independent_route_control", False)
+                                     and getattr(args, "gazebo_vehicle_model_name", None)),
                     )
                     may_advance, tracking_error_m = await _tracking_gate_tick(
                         args=args,
@@ -10950,6 +11507,8 @@ async def _fly_runtime_replacement(
                                 "recovery_rollover_reason": "tracking-window-elapsed",
                             },
                         )
+                if join_index > index:
+                    continue
                 last_setpoint = setpoint
                 # Ordinary route points advance through the live tracking controller.
                 # Only task checkpoints below require a separate stable hover.
@@ -11003,6 +11562,8 @@ async def _fly_runtime_replacement(
                                 coordinate_contract=replacement.coordinate_contract,
                                 telemetry_args=args,
                             )
+                    if index + 1 < len(schedule):
+                        _atomic_json(phase_path, tracking_phase)
                 # _tracking_gate_tick delegates every attempted command to
                 # _apply_local_safety, which already paces the complete
                 # control period (including fail-closed refresh holds).
@@ -11773,10 +12334,14 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
             or getattr(args, "independent_route_control", False)
         ):
             from dronedream_agent_core.simulation.native_preflight import (
+                PREFLIGHT_STABLE_WINDOW_MS,
                 wait_for_initialized_native_perception,
                 wait_for_native_perception,
             )
 
+            range_transport_ms = (
+                args._measured_transport_reserve_ms if args.independent_route_control else None
+            )
             timing["native_perception_preflight"] = await base._await_with_setpoint_keepalive(
                 client,
                 wait_for_initialized_native_perception(
@@ -11785,13 +12350,10 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                     minimum_route_clearance_m=_native_route_preflight_clearance(args),
                     receiver=getattr(args, "_perception_health_receiver", None),
                     evidence=timing.setdefault("native_perception_preflight_diagnostics", {}),
-                    # 当前健康包已经同时绑定原始深度、定位、身份和路线预算；
-                    # 飞行阶段继续逐周期复核，因此起飞交接只需一份新鲜真实帧。
-                    stable_window_ms=0,
-                    # The fused-health producer already validates range images
-                    # with their separate 500 ms asynchronous range budget.
-                    # Independent route control must not reclassify that same
-                    # healthy packet using the tighter state/localization age.
+                    # Require independent depth exposures before arming. The
+                    # second handoff below only reacquires an up-to-date pair.
+                    stable_window_ms=PREFLIGHT_STABLE_WINDOW_MS,
+                    range_transport_ms=range_transport_ms,
                     require_source_timestamps=not args.independent_route_control,
                     require_realtime_features=(
                         not args.independent_route_control
@@ -11847,6 +12409,7 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                         # 连续链路已在解锁前证明；解锁回执期间保持原位后，
                         # 这里只重新取得一份当前真实帧用于 Offboard 交接。
                         stable_window_ms=0,
+                        range_transport_ms=range_transport_ms,
                         require_source_timestamps=not args.independent_route_control,
                         require_realtime_features=(
                             not args.independent_route_control
@@ -11899,6 +12462,10 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
             abort_check=abort_check,
         )
         timing["takeoff_stable_t"] = time.monotonic() - started
+        if (runtime_session and args.independent_route_control and args.gazebo_vehicle_model_name
+                and args.local_safety_required and getattr(args, "_local_safety_receiver", None)
+                and not args.require_model_control_authority):
+            _pilot_state(args.runtime_control_dir, "auto", None, 0, "ready")
         base._log(args.log, "takeoff telemetry gate achieved stable hover")
         if pending_interruption is not None:
             _atomic_json(
@@ -12009,12 +12576,15 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
         loop = asyncio.get_running_loop()
         motion_deadline = loop.time() + args.track_timeout_seconds
         last_setpoint = plan.schedule[0]
+        args._pilot_join = None
+        args._pilot_anchor = None
         waypoint_arrival_indices = set(plan.waypoint_arrival_indices)
         tracking_sample_interval = _tracking_sample_interval(args)
         schedule_release_skip_until = 0
         for index, setpoint in enumerate(plan.schedule):
             if index < schedule_release_skip_until:
                 continue
+            join_index = index
             args._runtime_track_progress = RuntimeTrackProgress(
                 track_sha256=active_track_sha256,
                 next_track_point_index=next_track_point_index(
@@ -12050,6 +12620,9 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                         },
                     )
                     interruption_started = loop.time()
+                    args._pilot_anchor = _pilot_anchor(
+                        plan.schedule, index, plan.waypoint_arrival_indices, checkpoint_indices
+                    )
                     await _handle_runtime_interruption(
                         base=base,
                         client=client,
@@ -12083,6 +12656,15 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                     )
                     pending_interruption = None
                     _atomic_json(phase_path, {"phase": "TRACK", "checkpoint_id": None})
+                if args._pilot_join is not None:
+                    join_index = args._pilot_join.index
+                    last_setpoint = await _join_tick(
+                        args, base, client, coordinate_contract, phase_path
+                    )
+                    if args._pilot_join is None and join_index > index:
+                        schedule_release_skip_until = join_index
+                        break
+                    continue
                 sample_now = (
                     recovery_started is not None
                     or index % tracking_sample_interval == 0
@@ -12147,6 +12729,8 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                     schedule_length=len(plan.schedule),
                     setpoint_rate_hz=args.setpoint_rate_hz,
                     barrier_indices=control_target_barriers,
+                    rolling=bool(getattr(args, "independent_route_control", False)
+                                 and getattr(args, "gazebo_vehicle_model_name", None)),
                 )
                 may_advance, tracking_error_m = await _tracking_gate_tick(
                     args=args,
@@ -12266,6 +12850,8 @@ async def _run(args: argparse.Namespace, base: ModuleType) -> None:
                             "recovery_rollover_reason": "tracking-window-elapsed",
                         },
                     )
+            if join_index > index:
+                continue
             last_setpoint = setpoint
             if index == plan.track_start_index:
                 timing["track_start_t"] = time.monotonic() - started

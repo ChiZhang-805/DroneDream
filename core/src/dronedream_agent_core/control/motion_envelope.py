@@ -17,7 +17,7 @@ RUNTIME_PREDICTION_HORIZON_SECONDS = 3.0
 #   value：待用于运动包络计算的数值。
 # 输出：
 #   valid：是否为可表示的有限实数。
-def _finite_scalar(value: object) -> bool:
+def finite_scalar(value: object) -> bool:
     try:
         valid = type(value) in (int, float) and math.isfinite(value)
     except OverflowError:
@@ -35,7 +35,7 @@ def _finite_scalar(value: object) -> bool:
 # 输出：
 #   lower_bound：整个区间的保守净空下界，单位米。
 def interval_clearance_lower_bound(left: float, right: float, travel_m: float) -> float:
-    if not all(_finite_scalar(v) for v in (left, right, travel_m)) or travel_m < 0:
+    if not all(finite_scalar(v) for v in (left, right, travel_m)) or travel_m < 0:
         raise ValueError("PREDICTION_CLEARANCE_INTERVAL_INVALID")
     # 先分别除以二，避免正的有限端点相加先溢出；最终结果仍单独检查。
     lower_bound = min(left, right, left / 2 + right / 2 - travel_m / 2)
@@ -70,14 +70,14 @@ def prediction_query_radius_m(
     if (
         not isinstance(current_velocity_mps, (tuple, list))
         or len(current_velocity_mps) != 3
-        or not all(_finite_scalar(v) for v in current_velocity_mps)
+        or not all(finite_scalar(v) for v in current_velocity_mps)
         or not all(
-            _finite_scalar(v) and v > 0
+            finite_scalar(v) and v > 0
             for v in (maximum_speed_mps, horizon_seconds, vehicle_radius_m, vehicle_height_m)
         )
-        or not _finite_scalar(required_clearance_m)
+        or not finite_scalar(required_clearance_m)
         or required_clearance_m < 0
-        or not _finite_scalar(acceleration_speed_margin_mps)
+        or not finite_scalar(acceleration_speed_margin_mps)
         or acceleration_speed_margin_mps < 0
     ):
         raise ValueError("PREDICTION_QUERY_ENVELOPE_INVALID")

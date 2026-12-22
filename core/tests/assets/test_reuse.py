@@ -55,6 +55,26 @@ def _share(p, digest=SHA):
     return reuse.reuse(p.parent, [(p, digest)])
 
 
+def test_rectified_photos_split_when_rebuilt_without_linking_originals(workspace):
+    root = workspace / "Models/training/photos"
+    original = workspace / "Assets/maps/photos/a.JPG"
+    original.parent.mkdir(parents=True)
+    original.write_bytes(DATA)
+    first, second = (root / scene / "images/a.JPG" for scene in ("campus", "downtown"))
+    for path in (first, second):
+        path.parent.mkdir(parents=True)
+        reuse.write_map(path, original)
+    assert first.samefile(second) and not first.samefile(original)
+    reuse.write_map(second, b"!" + DATA[1:])
+    assert not first.samefile(second)
+    assert first.read_bytes() == original.read_bytes() == DATA
+    assert second.read_bytes() == b"!" + DATA[1:]
+    for name in ("source.json", "training.pt", "views.json"):
+        path = first.parent.parent / name
+        reuse.write_map(path, DATA)
+        assert not first.samefile(path)
+
+
 def _draft(root, run, member="gazebo/semantic.json"):
     target = root / "TestRuns/scenes" / run / "candidate" / member
     target.parent.mkdir(exist_ok=True, parents=True)
@@ -354,6 +374,22 @@ def test_unavailable_cache_or_links_leave_complete_files(workspace, monkeypatch)
     assert not _share(b) and b.read_bytes() == DATA and not a.samefile(b)
     (workspace / "Caches/reuse.db").write_bytes(b"corrupt")
     assert not _share(c) and c.read_bytes() == DATA
+
+
+def test_volume_serial_width_only_affects_windows_index_hints(workspace):
+    a, b = [_file(workspace, name) for name in ("a", "b")]
+    _share(a)
+    s = a.stat()
+    other = s.st_dev & 0xFFFFFFFF if s.st_dev >= 1 << 32 else s.st_dev + (1 << 32)
+    identity = f"{other}:{s.st_ino}:{s.st_mtime_ns}"
+    assert not reuse._matches_hint(s, f"{other ^ 1}:{s.st_ino}:{s.st_mtime_ns}")
+    assert not reuse._matches_hint(s, f"{other}:{s.st_ino + 1}:{s.st_mtime_ns}")
+    assert not reuse._matches_hint(s, f"{other}:{s.st_ino}:{s.st_mtime_ns + 1}")
+    assert not reuse._matches_hint(s, f"{other + (1 << 64)}:{s.st_ino}:{s.st_mtime_ns}")
+    with closing(sqlite3.connect(workspace / "Caches/reuse.db")) as db, db:
+        db.execute("update refs set identity = ?", (identity,))
+    _share(b)
+    assert a.samefile(b) == (os.name == "nt")
 
 
 def test_stale_index_and_wrong_bytes_never_alias(workspace):

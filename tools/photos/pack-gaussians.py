@@ -1,7 +1,8 @@
 """Build spatially streamed Gaussian LODs from a provenance-bound scene PLY.
 
-Uses pinned PlayCanvas SplatTransform 3.11.2. Install that tool in the workspace
-cache, then pass its bin/cli.mjs. No installed map or qualification is changed.
+Uses pinned PlayCanvas SplatTransform 3.11.2. Pass bin/cli.mjs from the package
+in Tools/scene/splat-transform/node_modules/@playcanvas/splat-transform.
+No installed map or qualification is changed.
 """
 
 from __future__ import annotations

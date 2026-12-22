@@ -243,6 +243,11 @@ def stopping_speed(distance, speed, acceleration, delay, jerk):
     return lo
 
 
+def cruise_limit(speed, ceiling):
+    """Reserve tracking headroom under an explicit in-flight speed ceiling."""
+    return speed if ceiling is None else min(speed, .97 * ceiling)
+
+
 def approach_speed(observation, frame, *, goal_distance, speed, acceleration, clearance,
                    now_ms, preview=None, transport_ms=20):
     """Prefer a smooth stop before a goal or a measured obstruction on this leg.
@@ -262,9 +267,11 @@ def approach_speed(observation, frame, *, goal_distance, speed, acceleration, cl
     if length < .001:
         return speed
     axis = tuple(v / length for v in course)
-    # Leave acceleration in reserve for tracking corrections and a complete
-    # prediction step for the controller to act on the delayed measurement.
-    a = .6 * acceleration
+    # The planner limits each velocity step to 0.2 s of acceleration.
+    # PX4 tracks that step over multiple sensor cycles. Allow 0.8 s to
+    # settle a step when planning a routine stop, leaving the full physical
+    # envelope for the independent emergency checks.
+    a = .25 * acceleration
     delay = .2 + max(observation.stream_age_seconds, (now_ms-frame.observed_at_unix_ms)/1000)
     # Charge the observed time in excess of the nominal transport allowance.
     # Use a gentle 300 ms braking ramp for nominal approach, never for emergencies.
@@ -379,13 +386,15 @@ class RoutePace:
 class CruisePolicy:
     """Learn next gyro and speed responses from accepted simulation controls.
 
-    Two normalized LMS heads. The action space only damps the current route
+    Three normalized LMS heads. The action space only damps the current route
     demand. No positive acceleration, heading reversal or independent lease.
     """
 
     def __init__(self):
         self.yaw = [0.] * 3
         self.speed = [0.] * 4
+        self.surge = [0.] * 4
+        self.surge_updates = 0
         self.updates = 0
         self.reset()
 
@@ -399,11 +408,12 @@ class CruisePolicy:
         for i, x in enumerate(inputs):
             weights[i] = max(-1.5, min(1.5, weights[i] + gain*x))
 
-    def step(self, sample, receipt, flow, *, now_ms, goal, rate, limit):
+    def step(self, sample, receipt, flow, *, now_ms, goal, rate, limit, distance=None):
         old, self.previous = self.previous, None
         stamp, imu = sample.observed_at_unix_ms, sample.imu_timestamp_us
         gyro = sample.angular_velocity_body_rad_s
         if (not isinstance(receipt, dict) or gyro is None or imu is None
+                or receipt.get("goal", goal) != goal
                 or not 0 <= now_ms-stamp <= 250
                 or any(type(receipt.get(k)) not in (int, float) or not math.isfinite(receipt[k])
                        for k in ("accepted_ms", "yaw_dps", "speed_mps", "sequence", "brakes"))
@@ -413,25 +423,53 @@ class CruisePolicy:
         velocity = sample.velocity_world_enu_mps
         speed = math.hypot(velocity.x, velocity.y)
         turn = -math.degrees(gyro.z)
-        if not (speed <= 12. and abs(turn) <= 90. and limit > 0.):
+        if not (speed <= 12. and abs(turn) <= 90. and math.isfinite(rate)
+                and math.isfinite(limit) and limit > 0.):
             return None
+        if distance is not None:
+            if not math.isfinite(distance) or distance <= 0.:
+                return None
+            # The route controller already caps its nominal speed by distance.
+            # Regulate that actual demand, not an unreachable airframe limit.
+            limit = min(limit, distance)
         visual = None
-        if flow and 0 <= now_ms-flow["sample_ms"] <= 300:
+        if flow and 0 <= now_ms-flow["sample_ms"] <= 300 and flow["sample_ms"] <= stamp:
             e, n, _ = flow["velocity_enu_mps"]
             if math.hypot(e-velocity.x, n-velocity.y) < .65:
                 visual = math.hypot(e, n)
         # Mask missing optical velocity. A zero measurement remains informative.
         x = (turn/30, receipt["yaw_dps"]/30, turn*speed/90)
         z = (speed/3, receipt["speed_mps"]/3, (visual or 0.)/3, abs(turn)*speed/90)
-        self.previous = imu, stamp, goal, receipt, x, z
-        if (old is None or old[2] != goal or not 15_000 <= imu-old[0] <= 350_000
-                or not 15 <= stamp-old[1] <= 500 or old[3]["brakes"] != receipt["brakes"]
-                or old[3]["sequence"] >= receipt["sequence"]
-                or old[3]["accepted_ms"] >= stamp):
+        if old and (imu <= old[0] or stamp <= old[1]
+                    or receipt["sequence"] < old[3]["sequence"]
+                    or receipt["accepted_ms"] < old[3]["accepted_ms"]
+                    or receipt["brakes"] < old[3]["brakes"]):
+            # Keep the watermark through any number of duplicate deliveries.
+            self.previous = old
             return None
-        self._learn(self.yaw, old[4], turn/30)
-        self._learn(self.speed, old[5], speed/3)
-        self.updates += 1
+        # A fresh post-brake state can use the learned vehicle response, but
+        # the discontinuity must never be labelled as a response to thrust.
+        learned = bool(old and old[2] == goal and 15_000 <= imu-old[0] <= 350_000
+                       and 15 <= stamp-old[1] <= 500 and old[3]["brakes"] == receipt["brakes"]
+                       and old[3]["sequence"] < receipt["sequence"]
+                       and old[3]["accepted_ms"] < receipt["accepted_ms"]
+                       and old[3]["accepted_ms"] < stamp)
+        # Predict the next change in horizontal speed from contiguous actual
+        # responses. A missing sample breaks the derivative, not the weights.
+        trend = None
+        if learned:
+            self._learn(self.yaw, old[4], turn/30)
+            self._learn(self.speed, old[5], speed/3)
+            self.updates += 1
+            delta = speed - 3*old[5][0]
+            if 40_000 <= imu-old[0] <= 280_000 and abs(delta) <= 1.:
+                trend = (delta, (receipt["speed_mps"]-speed)/3,
+                         (receipt["speed_mps"]-old[3]["speed_mps"])/3,
+                         0. if visual is None else visual-speed)
+                if old[6] is not None:
+                    self._learn(self.surge, old[6], delta)
+                    self.surge_updates += 1
+        self.previous = imu, stamp, goal, receipt.copy(), x, z, trend
         if self.updates < 6:
             return None
         predicted = 30 * _dot(self.yaw, x)
@@ -443,13 +481,25 @@ class CruisePolicy:
             damping = min(.18*abs(rate), (.08 + .04*min(2., v))*abs(predicted))
             return rate - math.copysign(damping, rate)
         blind = max(0., 3*_dot(self.speed, (z[0], z[1], 0., z[3])))
-        def cap(v):
-            margin = .22*max(0., v-limit*.85) + .004*min(30., abs(predicted))*min(v, 2.)
+        def anticipate(inputs):
+            if inputs is None or self.surge_updates < 6:
+                return 0.
+            return max(0., min(.3, _dot(self.surge, inputs)))
+        rise = anticipate(trend)
+        blind_rise = anticipate((*trend[:3], 0.) if trend else None)
+        def cap(v, increase):
+            # Avoid a standing speed penalty in straight steady flight. Keep
+            # turn damping and anticipate an overshoot, never boost thrust.
+            margin = .22*max(0., v-limit) + .004*min(30., abs(predicted))*min(v, 2.)
+            margin += .35*min(increase, max(0., speed+increase-limit))
             return max(.85*limit, limit-margin)
-        return dict(updates=self.updates, feedback=receipt, source_us=imu,
+        return dict(updates=self.updates, learned=learned, feedback=receipt, source_us=imu,
+                    surge_updates=self.surge_updates, surge_inputs=trend,
+                    surge_weights=self.surge.copy(), predicted_rise_mps=rise,
+                    without_surge_mps=cap(forward, 0.),
                     weights=[self.yaw.copy(), self.speed.copy()], inputs=[x, z],
                     prediction=[predicted, forward], visual_mps=visual,
                     nominal_yaw_dps=rate, requested_yaw_dps=damp(forward),
                     without_flow_yaw_dps=damp(blind),
-                    nominal_mps=limit, requested_mps=cap(forward),
-                    without_flow_mps=cap(blind))
+                    nominal_mps=limit, requested_mps=cap(forward, rise),
+                    without_flow_mps=cap(blind, blind_rise))

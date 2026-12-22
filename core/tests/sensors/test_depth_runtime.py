@@ -48,10 +48,11 @@ def test_surveyed_world_depth_bounds_include_observations_around_route():
 #   path：独立测试目标文件。
 # 输出：
 #   payload：实际落盘的目标数据。
-def _publish_target(path):
+def _publish_target(path, **options):
     executor = _load_executor()
     executor._publish_local_safety_target(
         path=path,
+        **options,
         setpoint=SimpleNamespace(north_m=2.0, east_m=3.0, down_m=-1.0),
         coordinate_contract=Px4CoordinateContract(
             model_root_world_enu_m=[0.0, 0.0, 0.0], collision_center_offset_model_m=[0.0, 0.0, 0.3]
@@ -75,6 +76,17 @@ def test_executor_target_roundtrip_and_persistent_goal(tmp_path):
     target = worker._read_control_target(path, now_unix_ms=payload["updated_at_unix_ms"] + 600_000)
     assert target == payload
     assert target["target_position_m"] == {"x": 3.0, "y": 2.0, "z": 1.3}
+
+
+def test_speed_amendment_roundtrip_and_rejection(tmp_path):
+    path = tmp_path / "target.json"
+    payload = _publish_target(path, speed_ceiling_mps=0.8)
+    now = payload["updated_at_unix_ms"]
+    assert worker._read_control_target(path, now_unix_ms=now)["speed_ceiling_mps"] == 0.8
+    for invalid in (True, "1", 0, -1, 21, None):
+        path.write_text(json.dumps({**payload, "speed_ceiling_mps": invalid}), encoding="utf-8")
+        with pytest.raises(ValueError, match="TARGET_SPEED_INVALID"):
+            worker._read_control_target(path, now_unix_ms=now)
 
 
 @pytest.mark.parametrize("heading", [-180., 0., 179.5])

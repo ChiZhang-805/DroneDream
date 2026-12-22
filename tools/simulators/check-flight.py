@@ -30,6 +30,7 @@ if "/usr/lib/python3/dist-packages" in sys.path:
 sys.path.append("/usr/lib/python3/dist-packages")
 
 import school_mission as sitl
+from gz.msgs10.image_pb2 import Image
 from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.transport13 import Node
 
@@ -67,8 +68,8 @@ def wait_until(condition, seconds, message, processes):
     raise TimeoutError(message)
 
 
-async def fly_short_track(pxlog, samples, processes, start, stages):
-    """Check a fixed four-metre lateral translation inside this local SITL test."""
+async def connect(pxlog):
+    """Load the gRPC client and establish telemetry before the flight clock starts."""
     from mavsdk import System
 
     match = re.search(r"Server set to listen on [^\s]+:(\d+)", pxlog.read_text(errors="replace"))
@@ -76,6 +77,12 @@ async def fly_short_track(pxlog, samples, processes, start, stages):
         raise RuntimeError("Cannot locate this SITL instance's MAVSDK server")
     system = System(mavsdk_server_address="127.0.0.1", port=int(match.group(1)))
     await asyncio.wait_for(system.connect(), timeout=10)
+    await asyncio.wait_for(anext(system.telemetry.position()), timeout=10)
+    return system
+
+
+async def fly_short_track(system, samples, processes, start, stages):
+    """Use fresh airborne telemetry for this isolated four-metre SITL check."""
     position = await asyncio.wait_for(anext(system.telemetry.position()), timeout=10)
     latitude = position.latitude_deg
     longitude = position.longitude_deg
@@ -99,12 +106,52 @@ async def fly_short_track(pxlog, samples, processes, start, stages):
         stages.append(label)
 
 
+def timing(pairs):
+    """Measure wall time independently of Gazebo's requested clock speed."""
+    if len(pairs) < 2:
+        return {"samples": len(pairs), "stable": False}
+    duplicates = reversals = 0
+    gaps, rates = [], []
+    begin, origin = pairs[0]
+    for (prev_wall, prev_sim), (wall, sim) in zip(pairs[:-1], pairs[1:], strict=True):
+        gaps.append(wall - prev_wall)
+        duplicates += sim == prev_sim
+        reversals += sim < prev_sim
+        if wall - begin >= 1:
+            rates.append((sim - origin) / (wall - begin))
+            begin, origin = wall, sim
+    span = pairs[-1][0] - pairs[0][0]
+    elapsed = pairs[-1][1] - pairs[0][1]
+    ratio = elapsed / span if span > 0 else 0
+    worst = max((abs(x - 1) for x in rates), default=1)
+    return {
+        "samples": len(pairs),
+        "wall_s": span,
+        "simulation_s": elapsed,
+        "realtime_factor": ratio,
+        "one_second_windows": rates,
+        "max_wall_gap_s": max(gaps),
+        "duplicate_stamps": duplicates,
+        "clock_reversals": reversals,
+        "stable": len(rates) >= 5
+        and not (duplicates or reversals)
+        and abs(ratio - 1) <= 0.03
+        and worst <= 0.1
+        and max(gaps) <= 0.2,
+    }
+
+
 def run(args):
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     px4_root = Path("/opt/PX4-Autopilot")
     build = px4_root / "build/px4_sitl_default"
     samples = []
+    stamps = []
+    cameras = {}
+    sizes = {}
+    subscriptions = []
+    begin = 0
     stages = []
     os.environ["GZ_PARTITION"] = f"map-flight-{os.getpid()}"
     os.environ["GZ_IP"] = "127.0.0.1"
@@ -128,6 +175,7 @@ def run(args):
             }
 
     with (
+        asyncio.Runner() as loop,
         tempfile.TemporaryDirectory() as temp,
         (output / "gazebo.log").open("w") as gzlog,
         (output / "px4.log").open("w") as pxlog,
@@ -153,6 +201,25 @@ def run(args):
         receipt["spawn_m"] = launch
         receipt["world"] = sitl.WORLD_NAME
         config = px4_root / "src/modules/simulation/gz_bridge/server.config"
+        models = px4_root / "Tools/simulation/gz/models"
+        paths = [world_path.parent, vehicle_path.parent, models]
+        if args.camera_profile != "native" or args.camera_source:
+            from dronedream_agent_core.sensors.camera_profile import (
+                prepare_camera_profile,
+                validate_camera_profile_choice,
+            )
+
+            validate_camera_profile_choice(args.camera_profile, args.camera_source)
+            overlay = root / "control"
+            prepare_camera_profile(
+                source_models=models,
+                output=overlay,
+                expected_source_sha256=args.camera_source,
+                profile=args.camera_profile,
+            )
+            paths.insert(0, overlay / "models")
+        receipt["camera_profile"] = args.camera_profile
+        receipt["camera_source"] = args.camera_source
         env = dict(
             os.environ,
             HEADLESS="1",
@@ -161,31 +228,44 @@ def run(args):
             PX4_SYS_AUTOSTART=str(args.airframe),
             GZ_SIM_SERVER_CONFIG_PATH=str(config),
             GZ_SIM_SYSTEM_PLUGIN_PATH=str(build / "src/modules/simulation/gz_plugins"),
-            GZ_SIM_RESOURCE_PATH=os.pathsep.join(
-                str(p)
-                for p in (
-                    world_path.parent,
-                    vehicle_path.parent,
-                    px4_root / "Tools/simulation/gz/models",
-                )
-            ),
+            GZ_SIM_RESOURCE_PATH=os.pathsep.join(map(str, paths)),
             XDG_CACHE_HOME=str(root / "cache"),
             XDG_CONFIG_HOME=str(root / "config"),
             XDG_DATA_HOME=str(root / "data"),
         )
+        if args.camera_profile == "responsive-control":
+            from dronedream_agent_core.graphics.selection import pace_camera
+
+            pace_camera(env, os.environ, args.camera_profile)
+            receipt["software_camera"] = {
+                k: env[k]
+                for k in ("LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "GALLIVM_PERF")
+                if k in env and k not in os.environ
+            }
         clock_start = time.monotonic()
 
         def observe(message):
             for pose in message.pose:
                 if pose.name == vehicle_entity:
+                    stamp = message.header.stamp
+                    now = time.monotonic() - clock_start
+                    stamps.append((now, stamp.sec + stamp.nsec * 1e-9))
                     samples.append(
                         (
-                            time.monotonic() - clock_start,
+                            now,
                             pose.position.x,
                             pose.position.y,
                             pose.position.z,
                         )
                     )
+
+        def record_camera(key):
+            def frame(message):
+                stamp = message.header.stamp
+                sizes[key] = (message.width, message.height)
+                cameras[key].append((time.monotonic() - clock_start, stamp.sec + stamp.nsec * 1e-9))
+
+            return frame
 
         def command(program, *argv):
             result = subprocess.run(  # noqa: S603 - explicit tool argv; no shell.
@@ -262,11 +342,34 @@ def run(args):
                 "PX4 preflight did not become ready",
                 processes,
             )
+            if args.camera_profile != "native":
+                listing = subprocess.check_output(  # noqa: S603
+                    ["/usr/bin/gz", "topic", "-l"], env=env, timeout=10, text=True
+                ).splitlines()
+                topics = {"rgb": "/image", "depth": ("/depth_camera", "/depth_image")}
+                for key, suffix in topics.items():
+                    candidates = [t for t in listing if t.endswith(suffix)]
+                    if len(candidates) != 1:
+                        raise RuntimeError(f"Missing or ambiguous {key} stream: {listing[:45]}")
+                    cameras[key] = []
+                    stream = candidates[0]
+                    subscriber = Node()
+                    subscriptions.append((subscriber, stream))
+                    subscriber.subscribe(Image, stream, record_camera(key))
+                wait_until(
+                    lambda: all(len(v) > 4 for v in cameras.values()),
+                    16,
+                    "Camera warmup failed",
+                    processes,
+                )
+            if args.short_track:
+                system = loop.run(connect(output / "px4.log"))
             start = samples[-1][1:]
             receipt["settled_start_m"] = start
             if math.dist(start, launch) > 1:
                 raise RuntimeError("Aircraft did not settle near the map launch point")
             stages.append("preflight")
+            begin = len(stamps)
             rc, info = command("commander", "takeoff")
             if rc:
                 raise RuntimeError(info.strip())
@@ -292,7 +395,7 @@ def run(args):
             wait_until(hovering, 55, "No stable airborne hover", processes)
             stages.append("hover")
             if args.short_track:
-                asyncio.run(fly_short_track(output / "px4.log", samples, processes, start, stages))
+                loop.run(fly_short_track(system, samples, processes, start, stages))
             rc, info = command("commander", "land")
             if rc:
                 raise RuntimeError(info.strip())
@@ -313,7 +416,42 @@ def run(args):
             if math.dist(samples[-1][1:3], start[:2]) > 1:
                 raise RuntimeError("Landing outside one-metre test tolerance")
             stages.append("landing")
-            passed = True
+            flight = stamps[begin:]
+            receipt["clock"] = timing(flight)
+            streams = {}
+            for key, pairs in cameras.items():
+                frames = [
+                    row
+                    for row in pairs.copy()
+                    if flight and flight[0][0] <= row[0] <= flight[-1][0]
+                ]
+                metrics = timing(frames)
+                freq = (len(frames) - 1) / max(receipt["clock"].get("simulation_s", 0), 0.001)
+                metrics.update(size=sizes[key], hz=freq)
+                streams[key] = metrics
+            receipt["cameras"] = streams
+            issues = []
+            if args.realtime and not receipt["clock"]["stable"]:
+                issues.append("clock")
+            if streams:
+                from dronedream_agent_core.sensors.camera_profile import CONTROL_PROFILES
+
+                profile = CONTROL_PROFILES[args.camera_profile]
+                for key, name in (("rgb", "IMX214"), ("depth", "StereoOV7251")):
+                    _, width, height, rate = profile[name]
+                    item = streams[key]
+                    if item["size"] != (width, height) or abs(item["hz"] / rate - 1) >= 0.1:
+                        issues.append(f"{key} size/rate")
+                    if (
+                        item.get("max_wall_gap_s", 1) > 0.2
+                        or item.get("duplicate_stamps")
+                        or item.get("clock_reversals")
+                        or (args.realtime and not item["stable"])
+                    ):
+                        issues.append(f"{key} timing")
+            passed = not issues
+            if issues:
+                receipt["error"] = "Flight outside tolerance (" + ", ".join(issues) + ")"
         except Exception as exc:
             # Gazebo, MAVSDK and gRPC expose different exception types; every
             # failed flight needs a receipt alongside the measured poses.
@@ -321,6 +459,8 @@ def run(args):
         finally:
             for process in reversed(processes):
                 sitl._terminate_process_group(process)
+            for sub, stream in subscriptions:
+                sub.unsubscribe(stream)
             node.unsubscribe(topic)
     receipt["passed"] = passed
     receipt["pose_samples"] = len(samples)
@@ -341,6 +481,9 @@ if __name__ == "__main__":
     for name in ("map", "vehicle", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--airframe", type=int, default=4001)
+    parser.add_argument("--realtime", action="store_true", help="Require measured 1x during flight")
+    parser.add_argument("--camera-profile", default="native")
+    parser.add_argument("--camera-source", help="Expected SHA256 of the source OakD-Lite model")
     parser.add_argument("--short-track", action="store_true")
     parser.add_argument("--instance", type=int, default=7)
     parser.add_argument("--spawn", type=float, nargs=3, metavar=("X", "Y", "Z"))

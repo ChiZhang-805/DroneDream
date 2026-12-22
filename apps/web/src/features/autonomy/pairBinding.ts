@@ -1,8 +1,19 @@
-import type { AgentCoreAssetPairCatalogEntry, AgentCoreAssetPairRuntimeContracts, AgentCoreAssetQualificationJob, AgentCoreAssetVersion } from "./agentCore";
+import type { AgentCoreAssetPairCatalogEntry, AgentCoreAssetPairRuntimeContracts, AgentCoreAssetQualificationJob, AgentCoreAssetVersion, AgentCoreSimulationTarget } from "./agentCore";
 import type { AutonomyAssetLibrary, AutonomyExternalAssetReference } from "./assetLibrary";
 import { autonomyAssetPairQualified } from "./autonomyPlanning";
 import { resolveAgentCoreAssetPair } from "./corePlanning";
 import { defaultAutonomyWorkspace, normalizeAutonomyWorkspace, type AutonomyMapPack, type AutonomyWorkspaceState } from "./workspaceStore";
+
+function simulationTarget(target: AgentCoreSimulationTarget) {
+  return {
+    targetId: target.target_id,
+    simulator: target.simulator,
+    simulatorVersion: target.simulator_version,
+    rosDistribution: target.ros_distribution,
+    autopilot: target.autopilot,
+    entrypoint: target.entrypoint,
+  };
+}
 
 // 功能：
 //   将后端资产版本转换为界面索引，不把索引本身视为认证。
@@ -100,14 +111,7 @@ export function bindVerifiedAssetPair(workspace: AutonomyWorkspaceState, assetLi
     maximumPickupPayloadKg: runtimeVehicle.max_pickup_payload_kg,
     sensors: runtimeVehicle.sensors,
     vehicleClass: runtimeVehicle.vehicle_class,
-    simulationTargets: runtimeVehicle.simulation_targets.map((target) => ({
-      targetId: target.target_id,
-      simulator: target.simulator,
-      simulatorVersion: target.simulator_version,
-      rosDistribution: target.ros_distribution,
-      autopilot: target.autopilot,
-      entrypoint: target.entrypoint,
-    })),
+    simulationTargets: runtimeVehicle.simulation_targets.map(simulationTarget),
   };
   const mapRuntimeContract: NonNullable<AutonomyWorkspaceState["mapPack"]["agentCoreRuntimeContract"]> = {
     schemaVersion: 1,
@@ -123,14 +127,7 @@ export function bindVerifiedAssetPair(workspace: AutonomyWorkspaceState, assetLi
       span: runtimeMap.navigation_bounds_m.span,
     },
     semanticLayers: runtimeMap.semantic_layers,
-    simulationTargets: runtimeMap.simulation_targets.map((target) => ({
-      targetId: target.target_id,
-      simulator: target.simulator,
-      simulatorVersion: target.simulator_version,
-      rosDistribution: target.ros_distribution,
-      autopilot: target.autopilot,
-      entrypoint: target.entrypoint,
-    })),
+    simulationTargets: runtimeMap.simulation_targets.map(simulationTarget),
   };
   const updatedAt = new Date().toISOString();
   const existingAircraft = assetLibrary.aircraft.find((candidate) => (

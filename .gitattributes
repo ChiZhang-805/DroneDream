@@ -33,6 +33,8 @@
 *.webp binary
 
 /runtime/installer/** text eol=lf
+# Unified diff context adds one space before PX4 indentation.
+/runtime/installer/imu.patch whitespace=-space-before-tab
 /tools/**/*.sh text eol=lf
 /.github/workflows/*.yml text eol=lf
 /apps/desktop/scripts/*.ps1 text eol=lf

@@ -1042,6 +1042,20 @@ def _execution_fixture(tmp_path, monkeypatch, *, camera=False):
     return fixture
 
 
+def test_snapshot_failure_explains_recovery_before_launch(tmp_path, monkeypatch):
+    manager, arguments = _execution_fixture(tmp_path, monkeypatch)
+
+    def missing(_prepared):
+        raise ValueError("PLUGIN_SNAPSHOT_BUNDLE_MISSING:private-plugin")
+
+    monkeypatch.setattr("dronedream_agent_app.runtime_manager.runtime_extension_registry", missing)
+    monkeypatch.setattr(manager, "_thread_locale", lambda _thread: "zh-CN")
+    with pytest.raises(RuntimeBridgeError, match="PLUGIN_SNAPSHOT_BUNDLE_MISSING.*账户") as caught:
+        manager.execute(**arguments)
+    assert "private-plugin" not in str(caught.value)
+    assert not manager._active_runs
+
+
 # 功能：
 #   验证宿主日志与一次性连接文件不污染仿真的新证据目录，且本地专家参数正确传递。
 # 输入：

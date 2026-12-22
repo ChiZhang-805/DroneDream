@@ -61,6 +61,19 @@ afterEach(() => {
 });
 
 describe("environment-aware routing", () => {
+  it("can open local free flight without starting a Runtime or approving engineering routes", async () => {
+    const invoke = installDesktopBridge();
+    window.history.replaceState(null, "", "/#/desktop/setup");
+    vi.resetModules();
+    const { router } = await import("../../src/router");
+    await router.navigate("/fly");
+    expect(router.state.location.pathname).toBe("/fly");
+    expect(router.state.errors).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+    await router.navigate("/jobs/new");
+    expect(router.state.location.pathname).toBe("/desktop/setup");
+    router.dispose();
+  });
   it("uses cached pre-workspace readiness without rechecking guarded routes", async () => {
     const invoke = installDesktopBridge();
     window.history.replaceState(null, "", "/#/desktop/setup");
@@ -86,11 +99,13 @@ describe("environment-aware routing", () => {
     router.dispose();
   });
 
-  it("routes every true desktop cold start into the Runtime launcher", async () => {
+  it("opens local flight on first desktop start and keeps the engineering launcher route", async () => {
     installDesktopBridge();
+    localStorage.removeItem("DroneDream.local.flight");
     window.history.replaceState(null, "", "/#/");
     vi.resetModules();
     const { router } = await import("../../src/router");
+    expect(router.state.location.pathname).toBe("/fly");
     const indexRoute = router.routes[0]?.children?.find((route) => route.index);
     const indexElement = (indexRoute as unknown as {
       element?: { props?: { to?: string; replace?: boolean } };

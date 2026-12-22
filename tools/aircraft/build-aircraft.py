@@ -1,8 +1,9 @@
 """Build desktop previews from the same pinned SDF/mesh sources as the aircraft catalog.
 
 Resolve SDF with Gazebo's system Python (--resolve-sdf), then export GLB with
-the development Python environment. Source models and intermediate files belong
-in Caches/aircraft; only self-contained GLBs and attribution belong in public/.
+the development Python environment. Keep source models in Assets/aircraft and
+resolved geometry in Build/aircraft. Only self-contained GLBs and attribution
+belong in public/.
 """
 
 from __future__ import annotations
@@ -463,13 +464,20 @@ def export_glb(models, resolved, public):
 
 
 if __name__ == "__main__":
+    workspace = Path(__file__).resolve().parents[3]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--models", type=Path, required=True)
-    parser.add_argument("--resolved", type=Path, required=True)
+    parser.add_argument(
+        "--models", type=Path, default=workspace / "Assets/aircraft/px4-models/models"
+    )
+    parser.add_argument("--resolved", type=Path, default=workspace / "Build/aircraft")
     parser.add_argument("--public", type=Path)
     parser.add_argument("--resolve-sdf", action="store_true")
-    parser.add_argument("--mesh-exporter", type=Path)
+    parser.add_argument(
+        "--mesh-exporter", type=Path, default=workspace / "Tools/scene/export-gazebo-mesh"
+    )
     args = parser.parse_args()
+    if not args.resolve_sdf and not args.public:
+        parser.error("Specify --public for GLB export or use --resolve-sdf")
     if args.resolve_sdf:
         resolve_sdf(args.models, args.resolved, args.mesh_exporter)
     else:

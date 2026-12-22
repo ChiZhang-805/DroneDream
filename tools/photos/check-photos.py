@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 
@@ -112,6 +113,19 @@ def measure(opf, photos, output):
 def prepare_training(opf, photos, output, image_names=None):
     """Prepare real undistorted RGB views and the publisher's coloured tie points."""
 
+    # The standalone photo environment only needs the stdlib storage helper.
+    spec = importlib.util.spec_from_file_location(
+        "reuse", Path(__file__).resolve().parents[2] / "core/src/dronedream_agent_core/reuse.py"
+    )
+    reuse = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reuse)
+
+    def save(path, pixels):
+        ok, encoded = cv2.imencode(path.suffix, pixels, [cv2.IMWRITE_JPEG_QUALITY, 96])
+        if not ok:
+            raise OSError(f"Unable to encode {path}")
+        reuse.write_map(path, encoded.tobytes())
+
     def digest(path):
         checksum = hashlib.sha256()
         with path.open("rb") as stream:
@@ -188,13 +202,11 @@ def prepare_training(opf, photos, output, image_names=None):
         mx, my, rectified = maps[key]
         path = image_dir / name
         pixels = cv2.remap(image, mx, my, cv2.INTER_LANCZOS4)
-        if not cv2.imwrite(str(path), pixels, [cv2.IMWRITE_JPEG_QUALITY, 96]):
-            raise OSError(f"Unable to save {path}")
+        save(path, pixels)
         reduced = cv2.resize(
             pixels, tuple((n + 3) // 4 for n in size), interpolation=cv2.INTER_AREA
         )
-        if not cv2.imwrite(str(reduced_dir / name), reduced, [cv2.IMWRITE_JPEG_QUALITY, 96]):
-            raise OSError(f"Unable to save {reduced_dir / name}")
+        save(reduced_dir / name, reduced)
         hashes[name] = digest(path)
         matrix = np.eye(4)
         matrix[:3] = camera_transform(pose)

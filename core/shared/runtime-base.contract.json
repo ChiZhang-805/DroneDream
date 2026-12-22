@@ -18,8 +18,8 @@
     },
     {
       "path": "apps/desktop/src/src/runtime.rs",
-      "sha256": "51b99a3bc0130f917f75249b6212ce7130588f4fb123e41cb5e0c751f2bb0be8",
-      "bytes": 131842
+      "sha256": "228d69a646bf162f785ca4c62c0d1242942e5ce3cb4d4ebf31de43a28dc1e00e",
+      "bytes": 132386
     },
     {
       "path": "apps/desktop/src/src/runtime_cache.rs",

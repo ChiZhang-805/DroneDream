@@ -33,6 +33,7 @@ from dronedream_agent_app.plugins.manager import PluginManager, PluginManagerErr
 from dronedream_agent_app.runtime.failure import (
     executor_failure_detail,
     mission_outcome_detail,
+    plugin_failure_detail,
     qualification_timeout_reason,
     qualification_worker_failure,
 )
@@ -83,7 +84,7 @@ from dronedream_agent_core.plugins.files import (
 )
 from dronedream_agent_core.policy.packages import load_local_policy_package
 from dronedream_agent_core.runtime.actions import needs_camera
-from dronedream_agent_core.runtime.interrupt import submit_runtime_message
+from dronedream_agent_core.runtime.interrupt import RuntimeMessageRejected, submit_runtime_message
 from dronedream_agent_core.runtime.plugins import runtime_extension_registry
 from dronedream_agent_core.runtime.windows import windows_drive_path_to_wsl
 from dronedream_agent_core.sensors.camera_clock import validate_native_camera_clock
@@ -109,6 +110,7 @@ class ActiveRun:
     vehicle_asset_id: str | None = None
     vehicle_content_sha256: str | None = None
     map_source_content_sha256: str | None = None
+    plan_revision_id: str | None = None
 
 
 @dataclass
@@ -126,6 +128,7 @@ class ActiveTakeoverGrant:
     grant_sha256: str
     expires_at: datetime
     next_sequence: int = 1
+    cockpit: bool = False
 
 
 # 功能：
@@ -155,6 +158,15 @@ def live_context(root: Path) -> dict:
     main = raw.get("enclosing_executor_state")
     phase = main.get("phase") if isinstance(main, dict) else raw.get("phase")
     state = {"phase": phase if isinstance(phase, str) and len(phase) <= 64 else None}
+    if phase in {"TRACK", "HOLDING", "PERCEPTION_REFRESH_HOLD",
+                 "STATIC_CORRIDOR_CONTROL_CONTINUITY",
+                 "STATIC_CORRIDOR_PERCEPTION_BRIDGE", "TRACKING_RECOVERY"}:
+        pilot = sample("runtime-control/pilot.json", 2048)
+        if (pilot.get("mode") in ("auto", "manual", "assist", "hold")
+                and type(pilot.get("sequence")) is int):
+            state["pilot"] = {key: pilot.get(key) for key in (
+                "message_id", "mode", "sequence", "outcome"
+            )}
     if phase == "ACTION":
         review = sample("live-review.json", 512)
         stamp = review.get("stamp")
@@ -226,6 +238,10 @@ class RuntimeManager:
             "started_at": None,
             "updated_at": datetime.now(UTC).isoformat(),
         }
+
+    def is_running(self, thread_id: str) -> bool:
+        with self._lock:
+            return thread_id in self._active_runs
 
     # 功能：
     #   判断是否存在正在运行的任务或资产资格仿真，避免存储清理与运行证据写入并发。
@@ -781,6 +797,8 @@ class RuntimeManager:
         if telemetry is not None:
             if telemetry.get("mode") == "simulation":
                 telemetry.update(live_context(active.run_dir))
+                if "pilot" in telemetry:
+                    telemetry["plan_revision_id"] = active.plan_revision_id
             telemetry["execution_id"] = active.execution_id
             telemetry["vehicle_id"] = active.vehicle_asset_id
             telemetry["vehicle_content_sha256"] = active.vehicle_content_sha256
@@ -1745,6 +1763,14 @@ class RuntimeManager:
                 native_contract.get("watchdog", {}) if isinstance(native_contract, dict) else {}
             )
         except (OSError, TypeError, ValueError) as error:
+            # A Windows-side snapshot failure happens before the Linux worker
+            # starts. Give the same recovery guidance without including paths.
+            if isinstance(error, ValueError) and str(error).startswith("PLUGIN_"):
+                detail = plugin_failure_detail(
+                    str(error).partition(":")[0], english=self._thread_locale(thread_id) == "en-US"
+                )
+                if detail:
+                    raise RuntimeBridgeError(f"{detail[0]}: {detail[1]}") from error
             raise RuntimeBridgeError("EXECUTION_PLUGIN_CONTRACT_INVALID") from error
         if not isinstance(simulator_contract, dict) or simulator_contract.get("engine") != (
             "gazebo-harmonic"
@@ -2052,6 +2078,7 @@ class RuntimeManager:
                 run_dir=run_dir,
                 process=process,
                 started_at=started_at,
+                plan_revision_id=plan_revision_id,
                 map_asset_id=map_selection.asset_id,
                 map_content_sha256=map_selection.content_sha256,
                 map_source_content_sha256=pair_binding.map_source_content_sha256,
@@ -2141,9 +2168,10 @@ class RuntimeManager:
                         issue = codes[-1]
                 except (OSError, ValueError):
                     pass
+                english = self._thread_locale(thread_id) == "en-US"
                 executor_detail = executor_failure_detail(
-                    run_dir, english=self._thread_locale(thread_id) == "en-US"
-                )
+                    run_dir, english=english
+                ) or plugin_failure_detail(issue, english=english)
                 if executor_detail is not None:
                     issue, explanation = executor_detail
                     metadata["failure_explanation"] = explanation
@@ -2375,11 +2403,30 @@ class RuntimeManager:
     #   text：需要运行控制器解释的自然语言请求。
     # 输出：
     #   accepted：消息标识及中断策略声明的即时动作。
-    def submit_message(self, thread_id: str, text: str) -> dict[str, object]:
+    def submit_message(
+        self,
+        thread_id: str,
+        text: str,
+        *,
+        expected_execution_id: str | None = None,
+        expected_plan_revision_id: str | None = None,
+    ) -> dict[str, object]:
         with self._lock:
             active = self._active_runs.get(thread_id)
         if active is None:
             raise RuntimeBridgeError("TASK_NOT_EXECUTING")
+        # The desktop launch ID and the executor's control session ID are distinct.
+        if text == "/pilot takeover":
+            state = live_context(active.run_dir)
+            if (not expected_execution_id or state.get("pilot", {}).get("mode") != "auto"
+                    or state.get("phase") == "HOLDING"):
+                raise RuntimeBridgeError("PILOT_NOT_AVAILABLE")
+        if (expected_execution_id is not None or expected_plan_revision_id is not None) and (
+            active.execution_id != expected_execution_id
+            or not expected_plan_revision_id
+            or active.plan_revision_id != expected_plan_revision_id
+        ):
+            raise RuntimeBridgeError("RUNTIME_MESSAGE_BINDING_CHANGED")
         try:
             snapshot = PluginSnapshot.model_validate(
                 self.store.latest_plugin_snapshot(thread_id)["snapshot"]
@@ -2395,12 +2442,20 @@ class RuntimeManager:
             if self._active_runs.get(thread_id) is not active or active.process.poll() is not None:
                 raise RuntimeBridgeError("TASK_NOT_EXECUTING")
             try:
-                read_active_session(active.run_dir / "runtime-control", thread_id)
+                session = read_active_session(active.run_dir / "runtime-control", thread_id)
+                if active.plan_revision_id and session.plan_revision_id != active.plan_revision_id:
+                    raise RuntimeBridgeError("RUNTIME_MESSAGE_BINDING_CHANGED")
+                message = submit_runtime_message(
+                    control_dir=active.run_dir / "runtime-control",
+                    text=text,
+                    expected_session=session,
+                )
+            except RuntimeMessageRejected as error:
+                raise RuntimeBridgeError(str(error)) from error
             except RuntimeControlRecordError as error:
                 raise RuntimeBridgeError("RUNTIME_MESSAGE_SESSION_INVALID") from error
-            message = submit_runtime_message(
-                control_dir=active.run_dir / "runtime-control", text=text
-            )
+            except (OSError, ValueError) as error:
+                raise RuntimeBridgeError("RUNTIME_MESSAGE_UNAVAILABLE") from error
             self.store.set_thread_state(thread_id, "holding")
             self.store.append_message(
                 thread_id,
@@ -2419,6 +2474,7 @@ class RuntimeManager:
             "immediate_action": immediate_action,
             "message_sha256": sha256_json(message),
             "execution_id": message.execution_id,
+            "host_execution_id": active.execution_id,
         }
         return accepted
 
@@ -2496,6 +2552,7 @@ class RuntimeManager:
                 token_sha256=token_sha256,
                 grant_sha256=grant_sha256,
                 expires_at=grant.expires_at,
+                cockpit=message.text == "/pilot takeover",
             )
         issued = {
             "accepted": True,
@@ -2581,6 +2638,19 @@ class RuntimeManager:
             except RuntimeControlRecordError as error:
                 raise RuntimeBridgeError("TAKEOVER_SESSION_NOT_ACTIVE") from error
             sequence = grant_state.next_sequence
+            command_name = f"{sequence:08d}.json"
+            if grant_state.cockpit:
+                if action not in {"manual", "assist", "resume"} or duration_seconds > 0.25:
+                    raise RuntimeBridgeError("PILOT_COMMAND_INVALID")
+                if action == "resume" and any(values[:4]):
+                    raise RuntimeBridgeError("PILOT_RESUME_MUST_BE_NEUTRAL")
+                pilot = live_context(active.run_dir).get("pilot", {})
+                if (pilot.get("message_id") != message_id or pilot.get("mode") == "auto"
+                        or pilot.get("sequence") != sequence - 1):
+                    raise RuntimeBridgeError("PILOT_NOT_READY")
+                command_name = f"{message_id}-{sequence:08d}.json"
+            elif action not in {"velocity", "release"}:
+                raise RuntimeBridgeError("PILOT_GRANT_REQUIRED")
             command = RuntimeOperatorControlCommand(
                 message_id=message_id,
                 execution_id=grant_state.execution_id,
@@ -2594,7 +2664,7 @@ class RuntimeManager:
             )
             # 同一把锁覆盖取号、验证与发布，磁盘失败不能留下执行器永远等不到的序号。
             self._atomic_json(
-                active.run_dir / "runtime-control" / "operator-commands" / f"{sequence:08d}.json",
+                active.run_dir / "runtime-control" / "operator-commands" / command_name,
                 command,
                 replace_existing=False,
             )

@@ -4,7 +4,7 @@ Dimensions use the shaft width as one unit. Only observed surfaces are reconstru
 
 import os
 
-from haining_paths import STUDY
+from haining_paths import ASSETS, STUDY
 
 os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="2", CUDA_VISIBLE_DEVICES="")
 import json
@@ -17,7 +17,7 @@ from scipy.optimize import least_squares
 from tower_mesh import export_tower_mesh
 
 here = STUDY
-root = here.parents[2] / "Caches/maps/campus/haining/tour-captures/campus/verified"
+root = ASSETS / "tour-captures/campus/verified"
 dst = here / "gazebo" / "bell-tower"
 dst.mkdir(exist_ok=True)
 files = [root / "library-and-lake.jpg", root / "147/06.jpg"]

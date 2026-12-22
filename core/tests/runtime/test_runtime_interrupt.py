@@ -304,7 +304,7 @@ def test_every_runtime_amendment_first_enters_a_code_authorized_safe_state(
 #   None：不返回业务数据。
 def test_runtime_ingress_binds_message_to_exact_session_and_closes(tmp_path) -> None:
     control_dir = tmp_path / "run" / "runtime-control"
-    create_runtime_control_session(
+    session = create_runtime_control_session(
         control_dir=control_dir,
         conversation_id="conversation-a",
         mission_id="mission-" + "b" * 32,
@@ -313,6 +313,10 @@ def test_runtime_ingress_binds_message_to_exact_session_and_closes(tmp_path) -> 
         execution_id="execution-" + "d" * 32,
         prepared_mission_sha256="e" * 64,
     )
+    previous = session.model_copy(update={"execution_id": "execution-" + "f" * 32})
+    with pytest.raises(RuntimeMessageRejected, match="RUNTIME_MESSAGE_BINDING_CHANGED"):
+        submit_runtime_message(control_dir=control_dir, text="旧任务", expected_session=previous)
+    assert not list((control_dir / "inbox").iterdir())
     message = submit_runtime_message(control_dir=control_dir, text="请先悬停")
     assert message.execution_id == "execution-" + "d" * 32
     assert (control_dir / "inbox" / f"{message.message_id}.json").is_file()

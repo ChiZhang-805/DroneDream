@@ -26,6 +26,26 @@ from dronedream_agent_core.vision.vision_clock import (
 MINIMUM_TIMESYNC_HANDSHAKES = 625
 
 
+async def _wait_for_timesync(exchanged, evidence, *, window=10.0):
+    """Allow slow SITL clocks to finish preflight, never substitute elapsed time for replies."""
+    started = time.monotonic()
+    previous = 0
+    try:
+        for _ in range(3):
+            try:
+                await asyncio.wait_for(exchanged.wait(), window)
+                return
+            except TimeoutError:
+                count = evidence["timesync_replies"]
+                if count <= previous:
+                    break
+                previous = count
+        raise TimeoutError(f"SITL_TIMESYNC_INCOMPLETE:{evidence['timesync_replies']}")
+    finally:
+        evidence["timesync_startup_seconds"] = round(time.monotonic() - started, 3)
+        evidence["timesync_startup_replies"] = evidence["timesync_replies"]
+
+
 def drain_timesync(link, clock, evidence):
     """Answer a bounded batch of valid TIMESYNC requests on the owned MAVLink link."""
     for _ in range(64):
@@ -186,7 +206,7 @@ async def run_sitl_map_vision_transport(
                 exchanged.set()
 
         sync_task = asyncio.create_task(synchronize())
-        await asyncio.wait_for(exchanged.wait(), 10.0)
+        await _wait_for_timesync(exchanged, evidence)
         if sync_task.done():
             await sync_task
             if stop.is_set():

@@ -12,6 +12,10 @@ from dronedream_plugin_sdk.protocol import copy_json
 
 from ._helpers import bounded_number, hook_plugin
 
+# An explicit ceiling may slow a mission below normal cruise. The replacement
+# still has to pass the aircraft, route and individual waypoint limits.
+_SPEED_LIMIT = (0.1, 6.0)
+
 ACTION_PATTERNS = [
     ("safe_land", ("安全降落", "立即降落", "land now", "safe land")),
     (
@@ -145,13 +149,13 @@ def _classify(
     parameters = copy_json(value.get("parameters", {}))
     if not isinstance(parameters, dict):
         raise ValueError("AMENDMENT_PARAMETERS_NOT_OBJECT")
+    number = r"([+-]?[0-9]+(?:\.[0-9]+)?)"
     speeds = re.findall(
-        r"(?<![0-9A-Za-z_.+-])([+-]?[0-9]+(?:\.[0-9]+)?)\s*(?:m/s|米每秒)",
-        normalized,
-    )
+        rf"(?<![0-9A-Za-z_.+-]){number}\s*(?:m/s|米每秒)", normalized
+    ) + re.findall(rf"每秒\s*{number}\s*米(?!每秒)", normalized)
     if action == "set_speed" and speeds:
         values = {float(speed) for speed in speeds}
-        if len(values) != 1 or not bounded_number(next(iter(values)), 5, 6):
+        if len(values) != 1 or not bounded_number(next(iter(values)), *_SPEED_LIMIT):
             raise ValueError("AMENDMENT_SPEED_AMBIGUOUS_OR_OUT_OF_RANGE")
         parameters["maximum_speed_mps"] = next(iter(values))
     if action == "camera_control":
@@ -231,7 +235,7 @@ def _conservative_directive(
         speed = parameters.get("maximum_speed_mps")
         if speed is None:
             issues.append("SPEED_VALUE_REQUIRED")
-        elif not bounded_number(speed, 5, 6):
+        elif not bounded_number(speed, *_SPEED_LIMIT):
             issues.append("SPEED_OUTSIDE_QUALIFIED_ENVELOPE")
     if action in {"redirect", "set_return_point", "follow_target"} and not (
         classification.target_entity

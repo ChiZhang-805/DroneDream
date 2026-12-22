@@ -55,6 +55,21 @@ def test_capsule_preserves_clipped_bounds_endpoint_caps_and_zero_length():
     assert keys == exhaustive_capsules(world, segments, 1.)
 
 
+def test_inspection_enlarges_only_the_checked_stop_within_the_same_budget(monkeypatch):
+    world = voxel_world(resolution=.25)
+    start, stop = (0., 0., 2.), (0., 8., 2.)
+    segments = [(start, stop)]
+    route, _ = worker._qualified_route_corridor_keys(world, segments, 2.)
+    actual, work = worker._qualified_route_corridor_keys(
+        world, segments, 2., observation_points=(stop, stop))
+    assert actual == route | exhaustive_capsules(world, [(stop, stop)], 3.)
+    assert world.key_for((2.25, 8., 2.)) in actual - route
+    assert world.key_for((2.25, 0., 2.)) not in actual
+    monkeypatch.setattr(worker, "_STATIC_ROUTE_TRAVERSAL_BUDGET", work - 1)
+    with pytest.raises(ValueError, match="traversal safety budget"):
+        worker._qualified_route_corridor_keys(world, segments, 2., observation_points=(stop,))
+
+
 def test_long_diagonal_round_trip_avoids_empty_box_and_repeated_return_work():
     world = voxel_world(high=260., resolution=.25)
     start, goal = (0., 0., 2.), (250., 250., 2.)

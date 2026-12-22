@@ -3,14 +3,16 @@ import json
 import urllib.request
 
 import cv2
-from haining_paths import CACHE
+from haining_paths import ASSETS, WORKSPACE
 
-p = CACHE / "video/new-year.mp4.part"
-release = p.with_suffix("")
+p = WORKSPACE / "Caches/downloads/haining/new-year.mp4.part"
+release = ASSETS / "video/new-year.mp4"
 total = 208246554
 if release.exists():
     raise SystemExit()
-meta = json.loads((CACHE / "video-candidates.json").read_text(encoding="utf-8-sig"))[-1]
+catalog = json.loads((ASSETS / "video-candidates.json").read_text(encoding="utf-8-sig"))
+title = "Celebrate the New Year at ZJU's International Campus"
+(meta,) = (item for item in catalog if item["title"] == title)
 url = "https://www.zju.edu.cn" + meta["video"]
 
 
@@ -37,8 +39,20 @@ def block(t):
     raise OSError(start)
 
 
-start = p.stat().st_size
+p.parent.mkdir(parents=True, exist_ok=True)
+release.parent.mkdir(parents=True, exist_ok=True)
+start = p.stat().st_size if p.exists() else 0
+if start > total:
+    raise ValueError("Cached video exceeds the published size")
 size = 256 * 1024
+if start:
+    # A changed source must not be appended to an older partial download.
+    with p.open("rb") as previous:
+        for offset in sorted({0, max(0, start - size)}):
+            end = min(offset + size, start)
+            previous.seek(offset)
+            if previous.read(end - offset) != block((offset, end - 1)):
+                raise ValueError("Cached video differs from the selected source")
 with p.open("ab") as f, concurrent.futures.ThreadPoolExecutor(4) as pool:
     for group in range(start, total, size * 8):
         chunks = [

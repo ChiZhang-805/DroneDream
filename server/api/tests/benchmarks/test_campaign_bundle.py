@@ -13,7 +13,7 @@ from app.simulator.campaign_evidence import (
 )
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
-_EVIDENCE_ROOT = _REPOSITORY_ROOT / "artifacts" / "test-runs" / "px4-physical-campaign-v1-5f0f62c"
+_EVIDENCE_ROOT = _REPOSITORY_ROOT / "artifacts" / "test-runs" / "campaign"
 
 
 @pytest.fixture(scope="module", params=["local", "history"])

@@ -18,6 +18,7 @@ import time
 import traceback
 from collections import Counter, deque
 from functools import partial
+from itertools import chain
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -38,6 +39,7 @@ from dronedream_agent_core.contracts import (
 from dronedream_agent_core.control.authority import remaining_control_validity_ms
 from dronedream_agent_core.control.files import read_runtime_object
 from dronedream_agent_core.control.hybrid import BoundedHybridArbiter, require_hybrid_provider
+from dronedream_agent_core.control.motion_envelope import RUNTIME_PREDICTION_HORIZON_SECONDS
 from dronedream_agent_core.control.timing import (
     LOCAL_DISPATCH_RESERVE_MS,
     LOCAL_RANGE_OBSERVATION_MAXIMUM_AGE_SECONDS,
@@ -1839,6 +1841,8 @@ def _qualified_route_corridor_keys(
     world: MetricVoxelMap,
     route_segments: list[tuple[Point, Point]],
     padding_m: float,
+    *,
+    observation_points: tuple[Point, ...] = (),
 ) -> tuple[set[tuple[int, int, int]], int]:
     minimum = tuple(getattr(world.minimum_bound_m, axis) for axis in ("x", "y", "z"))
     maximum = tuple(getattr(world.maximum_bound_m, axis) for axis in ("x", "y", "z"))
@@ -1846,14 +1850,20 @@ def _qualified_route_corridor_keys(
     corridor_keys: set[tuple[int, int, int]] = set()
     inspected_voxels = 0
     seen_segments = set()
-    for start, end in route_segments:
-        identity = tuple(sorted((start, end)))
+    # The camera can translate up to 2 m sideways at a mapped inspection.
+    # Include the stop and its swept voxel neighbours in the SAME geometry
+    # classification and work budget. This never declares a cell free.
+    view_radius = max(padding_m, 2.0 + 4 * resolution)
+    segments = ((start, end, padding_m) for start, end in route_segments)
+    views = ((point, point, view_radius) for point in observation_points)
+    for start, end, radius in chain(segments, views):
+        identity = (tuple(sorted((start, end))), radius)
         if identity in seen_segments:
             continue
         seen_segments.add(identity)
-        low = tuple(max(minimum[i], min(start[i], end[i]) - padding_m) for i in range(3))
+        low = tuple(max(minimum[i], min(start[i], end[i]) - radius) for i in range(3))
         high = tuple(
-            min(maximum[i] - resolution * 0.01, max(start[i], end[i]) + padding_m) for i in range(3)
+            min(maximum[i] - resolution * 0.01, max(start[i], end[i]) + radius) for i in range(3)
         )
         first, last = world.key_for(low), world.key_for(high)
         delta = tuple(end[i] - start[i] for i in range(3))
@@ -1866,8 +1876,8 @@ def _qualified_route_corridor_keys(
             else:
                 crossing = sorted(
                     (
-                        (major_center - padding_m - start[axis]) / delta[axis],
-                        (major_center + padding_m - start[axis]) / delta[axis],
+                        (major_center - radius - start[axis]) / delta[axis],
+                        (major_center + radius - start[axis]) / delta[axis],
                     )
                 )
                 ratios = (max(0.0, crossing[0]), min(1.0, crossing[1]))
@@ -1876,8 +1886,8 @@ def _qualified_route_corridor_keys(
             ranges = []
             for minor in minor_axes:
                 ends = [start[minor] + ratio * delta[minor] for ratio in ratios]
-                slab_low = max(low[minor], min(ends) - padding_m)
-                slab_high = min(high[minor], max(ends) + padding_m)
+                slab_low = max(low[minor], min(ends) - radius)
+                slab_high = min(high[minor], max(ends) + radius)
                 slab_first = max(first[minor], math.floor((slab_low - minimum[minor]) / resolution))
                 slab_last = min(last[minor], math.floor((slab_high - minimum[minor]) / resolution))
                 ranges.append(range(slab_first, slab_last + 1))
@@ -1896,7 +1906,7 @@ def _qualified_route_corridor_keys(
                     if key in corridor_keys:
                         continue
                     center = tuple(minimum[i] + (key[i] + 0.5) * resolution for i in range(3))
-                    if _point_segment_distance(center, start, end) <= padding_m:
+                    if _point_segment_distance(center, start, end) <= radius:
                         corridor_keys.add(key)
                         if len(corridor_keys) > _STATIC_ROUTE_VOXEL_BUDGET:
                             raise ValueError("qualified static route corridor exceeds voxel budget")
@@ -1927,6 +1937,7 @@ def _seed_qualified_static_map(
     expected_semantic_sha256: str | None = None,
     qualified_route: GraphRoute | None = None,
     qualified_clearance: RouteClearanceReport | None = None,
+    observation_indices: tuple[int, ...] = (),
 ) -> tuple[int, int]:
     if (qualified_route is None) != (qualified_clearance is None):
         raise ValueError("qualified route and clearance must be supplied together")
@@ -1969,8 +1980,13 @@ def _seed_qualified_static_map(
         ((start.x, start.y, start.z), (end.x, end.y, end.z))
         for start, end in zip(route.positions_m, route.positions_m[1:], strict=False)
     ]
+    if any(type(i) is not int or not 0 <= i < len(route.positions_m)
+           for i in observation_indices):
+        raise ValueError("observation index outside qualified route")
+    stops = tuple(route.positions_m[i] for i in sorted(set(observation_indices)))
     corridor_keys, _inspected_voxels = _qualified_route_corridor_keys(
-        world, route_segments, padding_m
+        world, route_segments, padding_m,
+        observation_points=tuple((p.x, p.y, p.z) for p in stops),
     )
     classifications = []
     for key in sorted(corridor_keys):
@@ -2693,6 +2709,10 @@ def _read_control_target(path: Path, *, now_unix_ms: int, reader=None, receiver=
         raise ValueError("LOCAL_SAFETY_TARGET_ID_INVALID")
     if target.get("control_profile") not in ("cruise", "precision"):
         raise ValueError("LOCAL_SAFETY_TARGET_PROFILE_INVALID")
+    if "speed_ceiling_mps" in target:
+        ceiling = target["speed_ceiling_mps"]
+        if not _finite_number(ceiling) or not 0 < ceiling <= 20:
+            raise ValueError("LOCAL_SAFETY_TARGET_SPEED_INVALID")
     heading = target.get("navigation_goal_heading_ned_deg")
     if heading is not None and (
         not _finite_number(heading) or not -180.0 <= heading < 180.0
@@ -2793,6 +2813,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
     parser.add_argument("--static-world", type=Path, required=True)
     parser.add_argument("--static-world-sha256", required=True)
     parser.add_argument("--qualified-route", type=Path)
+    parser.add_argument("--observation-index", type=int, action="append", default=[])
     parser.add_argument("--qualified-clearance", type=Path)
     parser.add_argument("--target", type=Path, required=True)
     parser.add_argument("--observation", type=Path, required=True)
@@ -3235,6 +3256,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             expected_semantic_sha256=active_semantic_sha256,
             qualified_route=qualified_route,
             qualified_clearance=qualified_clearance,
+            observation_indices=tuple(args.observation_index),
         )
         strategic_map_context = _strategic_map_context(
             semantic=semantic,
@@ -3861,14 +3883,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
     from dronedream_agent_core.localization.flow import LocalFlow
     flow = LocalFlow(observer_frames, mount, rgb_mount) if args.independent_route_control else None
     if args.independent_route_control:
-        # A depth scan creates thousands of short-lived vectors. Avoid
-        # promoting live intermediate objects repeatedly within a single
-        # scan. Keep cyclic collection enabled and restore on worker exit.
-        import gc
-        thresholds = gc.get_threshold()
-        if 0 < thresholds[0] < 24000:
-            cleanup.callback(gc.set_threshold, *thresholds)
-            gc.set_threshold(24000, *thresholds[1:])
+        cleanup.enter_context(sensor_worker_gc_budget(dense_scans=True))
     preview = DepthPreview()
     cruise = CruisePolicy()
     view_search = ViewSearch()
@@ -4108,6 +4123,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
         if image_item is None:
             continue
         selected_image_time = None
+        selected_pose = None
         if not prioritize_ready_control:
             candidates = tuple(item for item in depth_items if item[1] > last_image_received_at)
             selection_limits = dict(
@@ -4122,20 +4138,32 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     for item in candidates
                     for clock in (image_ingress.lookup("depth", item[1]),)
                 )
-                selected_image_time = native_state_sampler.buffer.select_source_image_time(
+                selected_pose = native_state_sampler.buffer.select_source_image_pose(
                     source_candidates,
                     clock_domain=args.native_source_clock_domain,
                     now_monotonic=time.monotonic(),
                     **selection_limits,
                 )
+                if selected_pose is not None:
+                    selected_image_time = selected_pose[0]
             else:
                 selected_image_time = native_state_sampler.buffer.select_image_time(
                     tuple(item[2] for item in candidates), **selection_limits
                 )
         if selected_image_time is not None:
-            image_item = next(
-                item for item in reversed(depth_items) if item[2] == selected_image_time
-            )
+            # Several exposures can share a millisecond. Keep the exact
+            # exposure/pose pair instead of aligning again against a rolling
+            # estimator history after RGB processing.
+            image_item = next((
+                item for item in reversed(depth_items)
+                if item[2] == selected_image_time and (
+                    selected_pose is None
+                    or getattr(image_ingress.lookup("depth", item[1]), "simulation_ns", None)
+                    == selected_pose[1]
+                )
+            ), None)
+            if image_item is None:
+                continue
         image, image_received_at, image_received_at_unix_ms = image_item
         new_depth_frame = (
             selected_image_time is not None and image_received_at > last_image_received_at
@@ -4329,15 +4357,12 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     maximum_acceleration_mps2=args.max_acceleration,
                 )
                 if args.native_source_clock_domain is not None:
-                    input_clock = image_ingress.lookup("depth", image_received_at)
-                    if input_clock is None or input_clock.simulation_ns is None:
+                    if (input_clock is None or selected_pose is None
+                            or input_clock.simulation_ns != selected_pose[1]):
                         raise ValueError("IMAGE_NATIVE_SOURCE_STAMP_UNAVAILABLE")
-                    aligned_native = native_state_sampler.buffer.align_source_image(
-                        image_timestamp_ns=input_clock.simulation_ns,
-                        clock_domain=args.native_source_clock_domain,
-                        now_monotonic=time.monotonic(),
-                        **alignment_limits,
-                    )
+                    aligned_native = selected_pose[2]
+                    if aligned_native.pose.binding_sha256 != native_pose.binding_sha256:
+                        raise ValueError("NATIVE_CONTROL_REFRESH_BINDING_CHANGED")
                 else:
                     aligned_native = native_state_sampler.buffer.align_image(**alignment_limits)
                 cached_projection = (
@@ -4384,22 +4409,12 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     cycle_timing.mark("localization_capture_enqueue")
                 last_image_received_at = image_received_at
                 last_depth_processing_failed = True
-                prepared_tracks = tracker.prepare(
-                    frame,
-                    observed_at_monotonic_seconds=image_received_at,
-                )
-                # This frame was just assembled locally and has not been
-                # shared. Assignment validates the dynamic field; fusion then
-                # validates and freezes the complete graph at its boundary.
-                # Rebuilding every measured ray here adds no source evidence.
-                frame.dynamic_obstacles = list(prepared_tracks.observations)
-                cycle_timing.mark("dynamic_tracking")
                 health = fusion.ingest(
                     frame,
+                    tracker=tracker, received_at=image_received_at, timings=cycle_timing,
                     now_unix_ms=now_unix_ms,
                     now_monotonic_seconds=now,
                 )
-                tracker.commit(prepared_tracks)
                 frame = fusion.frozen_frame
                 if frame is None:
                     raise ValueError("PERCEPTION_FRAME_NOT_RECEIVED")
@@ -4657,9 +4672,12 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             )
             if control_profile == "precision":
                 precision_latched_goal_id = navigation_goal_id
+            route_limit = min(
+                args.max_speed, target_payload.get("speed_ceiling_mps", args.max_speed)
+            )
             active_planner_speed_mps = _planner_speed_for_profile(
                 profile=control_profile,
-                route_speed_limit_mps=args.max_speed,
+                route_speed_limit_mps=route_limit,
             )
             (
                 active_horizontal_speed_limit_mps,
@@ -4667,7 +4685,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                 active_yaw_rate_limit_dps,
             ) = pilot_control_limits_for_profile(
                 profile=control_profile,
-                route_speed_limit_mps=args.max_speed,
+                route_speed_limit_mps=route_limit,
                 observation=target_payload.get("navigation_goal_heading_ned_deg") is not None,
             )
             tracking_recovery_active = target_payload["tracking_recovery_active"]
@@ -5059,22 +5077,26 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
             qualified_static_route_fallback = False
             preferred_speed = active_planner_speed_mps
             aim_rate = search_rate = policy = None
-            searching = False
+            searching = cruising = False
             if args.independent_route_control:
                 if preview_goal != navigation_goal_id:
                     preview.reset()
                     preview_goal = navigation_goal_id
                 from dronedream_agent_core.control.route import (
                     approach_speed,
+                    cruise_limit,
                     inspection_rate,
                     qualified_simulation_route_fallback_eligible,
                 )
 
+                preferred_speed = cruise_limit(
+                    active_planner_speed_mps, target_payload.get("speed_ceiling_mps")
+                )
                 if (identity_ok and health.stream_healthy and not last_depth_processing_failed
                         and not tracking_recovery_active and not observation.dynamic_obstacles):
                     preferred_speed = approach_speed(
                         observation, fusion.frozen_frame, goal_distance=observed_goal_distance_m,
-                        speed=active_planner_speed_mps,
+                        speed=preferred_speed,
                         acceleration=control_vehicle.max_acceleration_mps2,
                         clearance=args.required_clearance + max(
                             control_vehicle.body_radius_m, control_vehicle.body_height_m / 2
@@ -5082,10 +5104,11 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                         now_ms=now_unix_ms, preview=preview, transport_ms=transport_ms,
                     )
                     # Never displace a recovery, a model heading or a close inspection.
-                    searching = (observation.source == "onboard" and observation.stream_healthy
-                                 and 0 <= observation.stream_age_seconds < .35
-                                 and target_payload.get("navigation_goal_heading_ned_deg") is None
-                                 and observed_goal_distance_m > 3.)
+                    cruising = (observation.source == "onboard" and observation.stream_healthy
+                                and 0 <= observation.stream_age_seconds < .35
+                                and target_payload.get("navigation_goal_heading_ned_deg") is None
+                                and observed_goal_distance_m > .8)
+                    searching = cruising and observed_goal_distance_m > 3.
                     angle = view_search.from_hint(
                         target_payload.get("weak_view") if searching else None,
                         navigation_goal_id, position, navigation_goal, time.monotonic(),
@@ -5103,6 +5126,13 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     view_search.reset()
                     preview.reset()
 
+                if target_payload.get("navigation_goal_heading_ned_deg") is not None:
+                    # Camera adjustments also run in tracking recovery. Avoid
+                    # projecting their preferred speed far past the stop.
+                    # Actual momentum and every swept-space check still apply.
+                    preferred_speed = min(preferred_speed, max(
+                        .08, observed_goal_distance_m / RUNTIME_PREDICTION_HORIZON_SECONDS
+                    ))
                 qualified_static_route_fallback = (
                     qualified_simulation_route_fallback_eligible(
                         source=observation.source,
@@ -5147,9 +5177,11 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                         distance=observed_goal_distance_m, speed=observed_speed_mps,
                         limit=active_yaw_rate_limit_dps,
                     )
-                if (searching and search_rate is None and aim_rate is None
+                if (cruising and search_rate is None and aim_rate is None
                         and not qualified_static_route_fallback and not motion_guard.issues
-                        and not action_checkpoint_goal):
+                        and (not action_checkpoint_goal or (
+                            target_payload.get("inspection_xy") and observed_goal_distance_m > 3.
+                        ))):
                     nominal = teacher_heading_rate(
                         orientation=orientation, position=position, goal=navigation_goal,
                         maximum_rate_dps=min(45., active_yaw_rate_limit_dps),
@@ -5158,6 +5190,8 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                         native_sample, target_payload.get("cruise_receipt"), flow_sample,
                         now_ms=time.time_ns()//1_000_000, goal=navigation_goal_id,
                         rate=nominal, limit=preferred_speed,
+                        distance=math.hypot(route_target.x-position.x, route_target.y-position.y,
+                                            route_target.z-position.z),
                     )
                     if policy is not None:
                         preferred_speed = policy["requested_mps"]
@@ -5185,7 +5219,7 @@ def _run_worker(cleanup: contextlib.ExitStack) -> int:
                     live_clock_ms=(lambda: time.time_ns() // 1_000_000)
                     if args.independent_route_control else None,
                     maximum_speed_mps=(
-                        min(active_planner_speed_mps, 5.0)
+                        min(preferred_speed, 5.0)
                         if qualified_static_route_fallback
                         else preferred_speed
                     ),

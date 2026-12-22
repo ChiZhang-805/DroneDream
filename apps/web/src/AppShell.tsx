@@ -416,6 +416,15 @@ const RUNTIME_EXIT_TIMEOUT_MS = 6_000;
 const MOBILE_NAVIGATION_QUERY = "(max-width: 520px)";
 const SETTINGS_WORKSPACE_STORAGE_KEY = "dronedream.settings-workspace:v1";
 
+function rememberSettingsWorkspace(tab: SettingsSurfaceTabId | null): void {
+  try {
+    if (tab) window.sessionStorage.setItem(SETTINGS_WORKSPACE_STORAGE_KEY, tab);
+    else window.sessionStorage.removeItem(SETTINGS_WORKSPACE_STORAGE_KEY);
+  } catch {
+    // In-memory navigation still works when sessionStorage is unavailable.
+  }
+}
+
 function restoredSettingsWorkspace(): SettingsSurfaceTabId | null {
   if (!isDesktopRuntime() || typeof window === "undefined") return null;
   try {
@@ -875,7 +884,8 @@ function SettingsDialog({
   closeRef,
   edition,
   initialPreferenceDraft,
-  initialTab,
+  selectedTab,
+  onTabChange,
   onClose,
   onOpenAllSettings,
   onOpenExternal,
@@ -886,7 +896,8 @@ function SettingsDialog({
   closeRef: RefObject<HTMLButtonElement>;
   edition: BrandEditionId;
   initialPreferenceDraft?: ExperiencePreferenceDraft | null;
-  initialTab: SettingsSurfaceTabId;
+  selectedTab: SettingsSurfaceTabId;
+  onTabChange: (tab: SettingsSurfaceTabId) => void;
   onClose: () => void;
   onOpenAllSettings?: (
     tab?: SettingsSurfaceTabId,
@@ -1446,8 +1457,6 @@ function SettingsDialog({
       }));
     }
   };
-  const [activeSettingsTab, setActiveSettingsTab] =
-    useState<SettingsSurfaceTabId>(initialTab);
   const settingsTabs: readonly SettingsSurfaceTab[] = [
     { id: "general", label: settingsCopy.tabs[0] },
     { id: "memory", label: settingsCopy.tabs[1] },
@@ -1470,6 +1479,9 @@ function SettingsDialog({
         } as const]
       : []),
   ];
+  const activeSettingsTab = settingsTabs.some(tab => tab.id === selectedTab && !tab.disabled)
+    ? selectedTab
+    : "general";
   const level = runtimeHealthLevel(access);
   const snapshot = access.snapshot;
   const runtimeCheckPending = useRef(false);
@@ -1809,7 +1821,7 @@ function SettingsDialog({
       closeRef={closeRef}
       edition={edition}
       onClose={onClose}
-      onTabChange={setActiveSettingsTab}
+      onTabChange={onTabChange}
       tabs={settingsTabs}
       title={settingsCopy.title}
       consumerProfile={edition}
@@ -3806,7 +3818,7 @@ function AppShellContent() {
   const [settingsWorkspaceOpen, setSettingsWorkspaceOpen] = useState(
     restoredSettingsTab !== null,
   );
-  const [settingsInitialTab, setSettingsInitialTab] =
+  const [settingsTab, setSettingsTab] =
     useState<SettingsSurfaceTabId>(restoredSettingsTab ?? "general");
   const [settingsPreferenceHandoff, setSettingsPreferenceHandoff] =
     useState<ExperiencePreferenceDraft | null>(null);
@@ -4069,7 +4081,7 @@ function AppShellContent() {
 
   const closeSettings = useCallback(() => {
     setLauncherSettingsOpen(false);
-    setSettingsInitialTab("general");
+    setSettingsTab("general");
     // The trigger is inert while the modal is open. Restore focus on the next
     // frame, after the dialog effect has removed inert from the app shell.
     requestAnimationFrame(() => {
@@ -4079,7 +4091,7 @@ function AppShellContent() {
   }, [mobileNavigationEnabled]);
 
   const openQuickSettings = useCallback(() => {
-    setSettingsInitialTab("general");
+    setSettingsTab("general");
     setAccountMenuOpen(false);
     setMobileMenuOpen(false);
     setLauncherSettingsOpen(true);
@@ -4092,16 +4104,12 @@ function AppShellContent() {
   ) => {
     settingsWorkspaceOpenerRef.current = opener;
     setSettingsPreferenceHandoff(draft);
-    setSettingsInitialTab(tab);
+    setSettingsTab(tab);
     setLauncherSettingsOpen(false);
     setAccountMenuOpen(false);
     setMobileMenuOpen(false);
     setSettingsWorkspaceOpen(true);
-    try {
-      window.sessionStorage.setItem(SETTINGS_WORKSPACE_STORAGE_KEY, tab);
-    } catch {
-      // Settings still opens when sessionStorage is unavailable.
-    }
+    rememberSettingsWorkspace(tab);
   }, []);
   const openAllSettings = useCallback((
     tab: SettingsSurfaceTabId = "general",
@@ -4113,12 +4121,8 @@ function AppShellContent() {
   const closeSettingsWorkspace = useCallback(() => {
     setSettingsWorkspaceOpen(false);
     setSettingsPreferenceHandoff(null);
-    setSettingsInitialTab("general");
-    try {
-      window.sessionStorage.removeItem(SETTINGS_WORKSPACE_STORAGE_KEY);
-    } catch {
-      // The in-memory close remains authoritative for this render.
-    }
+    setSettingsTab("general");
+    rememberSettingsWorkspace(null);
     requestAnimationFrame(() => {
       const opener = settingsWorkspaceOpenerRef.current === "account"
         ? accountButtonRef.current
@@ -4409,12 +4413,16 @@ function AppShellContent() {
   const settingsWorkspace = settingsWorkspaceOpen ? (
     <div className="settings-workspace-host">
       <SettingsDialog
-        key={settingsInitialTab}
         access={runtimeAccess}
         closeRef={launcherSettingsCloseRef}
         edition={activeThemeEdition}
         initialPreferenceDraft={settingsPreferenceHandoff}
-        initialTab={settingsInitialTab}
+        selectedTab={settingsTab}
+        onTabChange={(tab) => {
+          // A Runtime recheck can remount the workspace through the launcher.
+          rememberSettingsWorkspace(tab);
+          setSettingsTab(tab);
+        }}
         onClose={closeSettingsWorkspace}
         onOpenExternal={openExternalNavigation}
         presentation="workspace"
@@ -4486,7 +4494,8 @@ function AppShellContent() {
               access={runtimeAccess}
               closeRef={launcherSettingsCloseRef}
               edition={activeThemeEdition}
-              initialTab={settingsInitialTab}
+              selectedTab={settingsTab}
+              onTabChange={setSettingsTab}
               onClose={closeSettings}
               onOpenExternal={openExternalNavigation}
               presentation="quick"
@@ -4756,7 +4765,8 @@ function AppShellContent() {
               access={runtimeAccess}
               closeRef={launcherSettingsCloseRef}
               edition={activeThemeEdition}
-              initialTab={settingsInitialTab}
+              selectedTab={settingsTab}
+              onTabChange={setSettingsTab}
               onClose={closeSettings}
               onOpenAllSettings={openAllSettings}
               onOpenExternal={openExternalNavigation}

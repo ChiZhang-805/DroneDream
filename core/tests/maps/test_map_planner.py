@@ -14,6 +14,33 @@ from dronedream_agent_core.maps.collision import (
 from dronedream_agent_core.maps.planner import KnownMapMetricPlanner, MetricPlannerPolicy
 
 
+def test_airborne_rejoin_detours_from_measured_pose_without_graph_snapping(tmp_path):
+    path = tmp_path / "campus.json"
+    airspace = {
+        "schema_version": "dronedream.traversability.v1", "required": True,
+        "minimum_agl_m": 0., "maximum_agl_m": 8.,
+        "areas": [{"id": "square", "kind": "lawn", "ground_z_m": 0.,
+                   "polygon_xy_m": [[-9., -8.], [9., -8.], [9., 8.], [-9., 8.]]}],
+        "corridors": [], "exclusions": [],
+    }
+    wall = {"name": "wall", "semantic": "wall", "center_x": 0., "center_y": 0.,
+            "center_z": 4., "size_x": 1., "size_y": 4., "size_z": 8.}
+    path.write_text(json.dumps({"traversability": airspace, "collision_primitives": [wall]}))
+    planner = KnownMapMetricPlanner(graph=None, semantic_path=path,
+                                    vehicle_diameter_m=.76, vehicle_height_m=.60)
+    start = Vector3(x=-4.37, y=.21, z=4.21)
+    goal = Vector3(x=4.1, y=.52, z=3.85)
+    route = planner.connect(start, goal)
+    assert route.positions_m[0] == start and route.positions_m[-1] == goal
+    assert len(route.positions_m) > 2
+    assert validate_route_clearance(
+        route, path, vehicle_diameter_m=.76, vehicle_height_m=.60, sample_interval_m=.05,
+        require_traversability=True,
+    ).accepted
+    with pytest.raises(ValueError):
+        planner.connect(Vector3(x=0., y=0., z=4.), goal)
+
+
 def test_large_city_index_coarsens_without_omitting_obstacles(tmp_path, monkeypatch):
     primitives = [{"name": f"tower-{i}", "center_x": i * 3., "center_y": 0.,
                    "center_z": 50., "size_x": 1., "size_y": 1., "size_z": 100.}

@@ -18,14 +18,15 @@ def verify(installation, source, binary):
     receipt = {"files": {}, "training_rows_promoted": 0, "qualified_for_flight": False}
     for name in (
         "world_model",
-        "ray_sampling",
-        "native_scan",
-        "depth_projection",
-        "native_projection",
+        "maps.ray_sampling",
+        "maps.surface_geometry",
+        "sensors.native_scan",
+        "sensors.depth_projection",
+        "sensors.native_projection",
     ):
         module = importlib.import_module("dronedream_agent_core." + name)
         path = Path(module.__file__).resolve()
-        expected = source / "src/dronedream_agent_core" / (name + ".py")
+        expected = source / "src/dronedream_agent_core" / (name.replace(".", "/") + ".py")
         if not path.is_relative_to(installation) or path.read_bytes() != expected.read_bytes():
             raise RuntimeError("METRIC_INSTALLED_SOURCE_MISMATCH:" + name)
         receipt["files"][name] = {
@@ -44,6 +45,11 @@ def verify(installation, source, binary):
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
     }
     receipt["contract"] = backend.CONTRACT
+    # An older wheel may still implement scan + projection but force every
+    # mesh ray through the Python fallback on campus maps.
+    if not callable(getattr(backend, "trace_mesh", None)):
+        raise RuntimeError("METRIC_INSTALLED_MESH_MISSING")
+    receipt["native_mesh"] = True
     depth = importlib.import_module("dronedream_agent_core.sensors.native_projection")
     if not depth.NATIVE_DEPTH_AVAILABLE:
         raise RuntimeError("DEPTH_INSTALLED_NATIVE_MISSING")

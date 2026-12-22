@@ -21,17 +21,11 @@ from app.orchestration.fallback_campaign import (  # noqa: E402
     build_harness_fallback_contract_campaign,
     verify_harness_fallback_contract_campaign,
 )
-from scripts.evidence_output import write_new_evidence_files  # noqa: E402
+from scripts.evidence_output import BENCHMARKS, write_new_evidence_files  # noqa: E402
 
-DEFAULT_JSON_OUTPUT = (
-    BACKEND_ROOT / "evaluation_artifacts" / "harness-fallback-contract-campaign-v3.json"
-)
-DEFAULT_CSV_OUTPUT = (
-    BACKEND_ROOT / "evaluation_artifacts" / "harness-fallback-contract-campaign-v3.csv"
-)
-DEFAULT_SHA256_OUTPUT = (
-    BACKEND_ROOT / "evaluation_artifacts" / "harness-fallback-contract-campaign-v3.sha256"
-)
+DEFAULT_JSON_OUTPUT = BENCHMARKS / "fallback.json"
+DEFAULT_CSV_OUTPUT = BENCHMARKS / "fallback.csv"
+DEFAULT_SHA256_OUTPUT = BENCHMARKS / "fallback.sha256"
 
 CSV_FIELDS = (
     "block_id",

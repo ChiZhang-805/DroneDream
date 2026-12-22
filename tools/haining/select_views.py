@@ -4,10 +4,10 @@ from collections import Counter
 
 import cv2
 import numpy as np
-from haining_paths import CACHE, REVIEW, STUDY, WORKSPACE
+from haining_paths import ASSETS, REVIEW, STUDY, WORKSPACE
 from PIL import Image, ImageDraw, ImageFont
 
-root = CACHE / "tour-captures/outdoor"
+root = ASSETS / "tour-captures/outdoor"
 out = STUDY
 rows = json.loads((root / "views.json").read_text(encoding="utf-8-sig"))
 thresholds = {

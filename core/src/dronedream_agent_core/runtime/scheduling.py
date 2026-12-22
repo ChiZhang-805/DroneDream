@@ -25,26 +25,29 @@ _baseline_retention_active = False
 
 # 功能：
 #   1. 在已验证的独立感知解释器中减少短寿命对象触发的过密回收，循环回收始终保持开启。
-#   2. 仅将正的代零阈值提高到 4096，不改变高代阈值，不触碰已关闭或由其他配置放宽的策略。
+#   2. 常规阈值为 4096。稠密扫描在飞行期间使用独立阈值，不改变高代阈值。
 #   3. 正常与异常退出均恢复自身配置；若期间有其他所有者修改策略，保留其修改。
 # 输入：
-#   无：只在独立感知进程的主线程入口使用。
+#   dense_scans：独立感知工作进程进入稠密深度航线时启用。
 # 输出：
 #   thresholds：上下文内的实际回收阈值元组，不授予实时性或内存上限保证。
 @contextmanager
-def sensor_worker_gc_budget():
+def sensor_worker_gc_budget(*, dense_scans=False):
     previous = gc.get_threshold()
+    # A projected scan and its immutable copy can exceed 24k allocations.
+    # Allow those temporary vectors to leave scope before a cyclic scan.
+    threshold = 65_536 if dense_scans else 4096
     eligible = (
         sys.implementation.name == "cpython"
         and sys.version_info[:2] in ((3, 11), (3, 12))
         and threading.current_thread() is threading.main_thread()
         and gc.isenabled()
-        and 0 < previous[0] < 4096
+        and 0 < previous[0] < threshold
     )
     if not eligible:
         yield previous
         return
-    thresholds = (4096, previous[1], previous[2])
+    thresholds = (threshold, previous[1], previous[2])
     gc.set_threshold(*thresholds)
     try:
         yield thresholds

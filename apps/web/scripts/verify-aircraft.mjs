@@ -6,9 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
+const capture = (canvas, name) => canvas.screenshot(output ? { path: path.join(output, name) } : {});
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const output = path.resolve(process.env.DRONEDREAM_AIRCRAFT_TEST_OUTPUT || path.join(root, '../artifacts/test-runs/aircraft-library'));
-await mkdir(output, { recursive: true });
+const output = process.env.DRONEDREAM_AIRCRAFT_TEST_OUTPUT;
+if (output) await mkdir(output, { recursive: true });
 process.env.VITE_PUBLIC_DEMO_CONSOLE = 'true';
 process.env.VITE_API_BASE_URL = 'http://127.0.0.1:5205';
 process.env.VITE_SUPABASE_URL = 'https://local-build.invalid';
@@ -32,17 +33,18 @@ const server = await createServer({ root, configFile: path.join(root, 'vite.cons
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ channel: 'msedge', headless: true });
+  browser = await chromium.launch({ ...(process.platform === 'win32' && { channel: 'msedge' }), headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem('drone-dream:locale', 'en'));
   await page.goto('http://127.0.0.1:5205/console/autonomy/aircraft', { waitUntil: 'networkidle' });
+  const cards = page.locator('.autonomy-repository-grid article');
+  await cards.nth(5).waitFor();
   await page.evaluate(() => {
     document.querySelector('.account-dialog-backdrop')?.remove();
     document.querySelectorAll('[inert]').forEach(e => e.removeAttribute('inert'));
   });
-  const cards = page.locator('.autonomy-repository-grid article');
   assert.equal(await cards.count(), 6);
   const catalog = JSON.parse(await readFile(path.join(root, 'public/assets/aircraft/catalog.json'), 'utf8'));
   const models = [];
@@ -64,8 +66,8 @@ try {
       .filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd');
     assert.equal(await row('Dry mass').innerText(), `${Number(metadata.mass_kg.toFixed(3))} kg`);
     assert.equal(await row('Model size').innerText(), `${[0, 2, 1].map(axis => Number(metadata.visual_size_m[axis].toFixed(3))).join(' × ')} m`);
-    await page.screenshot({ path: path.join(output, `${key}-detail.png`) });
-    const first = await canvas.screenshot({ path: path.join(output, `${key}.png`) });
+    if (output) await page.screenshot({ path: path.join(output, `${key}-detail.png`) });
+    const first = await capture(canvas, `${key}.png`);
     const bounds = await canvas.boundingBox();
     const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
     await page.mouse.move(center.x, center.y);
@@ -73,8 +75,8 @@ try {
     await page.mouse.move(center.x + 130, center.y + 35, { steps: 12 });
     await page.mouse.up();
     await page.waitForTimeout(400);
-    const second = await canvas.screenshot({ path: path.join(output, `${key}-rotated.png`) });
-    assert.notEqual(first.toString('base64'), second.toString('base64'), `${name}: actual model must render and rotate`);
+    const second = await capture(canvas, `${key}-rotated.png`);
+    assert(!first.equals(second), `${name}: actual model must render and rotate`);
     // Locate a real mesh by sampling the central region; selection must expose a source part.
     let selected = false;
     for (const dy of [0, -0.1, 0.1]) {
@@ -101,7 +103,8 @@ try {
     const canvas = page.locator('canvas');
     await page.waitForTimeout(300);
     assert.deepEqual(await canvas.evaluate(element => [element.clientWidth, element.clientHeight]), [960, 560]);
-    const png = await canvas.screenshot({ path: path.join(output, `${key}-source.png`) });
+    if (!writeAssets && !output) continue;
+    const png = await capture(canvas, `${key}-source.png`);
     if (writeAssets) {
       const encoded = await page.evaluate(async base64 => {
         const image = new Image();
@@ -128,8 +131,8 @@ try {
     }
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   }
-  await writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, models, sourceRevision: catalog.revision }, null, 2));
-  console.log(output);
+  if (output) await writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, models, sourceRevision: catalog.revision }, null, 2));
+  console.log(output || 'Aircraft library passed');
 } finally {
   await browser?.close();
   await server.close();

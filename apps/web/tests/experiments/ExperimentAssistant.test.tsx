@@ -24,10 +24,10 @@ function CurrentRoute() {
   return <output data-testid="current-route">{location.pathname}{location.search}</output>;
 }
 
-function renderAssistant(edition: BrandEditionId = "sim") {
+function renderAssistant(edition: BrandEditionId = "sim", flightObjective?: string) {
   return render(
     <I18nProvider>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: "/assistant", state: { flightObjective } }]}>
         <CurrentRoute />
         <EditionThemeProvider edition={edition}>
           <ModelAccessProvider
@@ -171,6 +171,20 @@ describe("conversational experiment drafting", () => {
     renderAssistant("sim");
     expect(screen.getByText("SIM-only experiment")).toBeVisible();
     expect(screen.queryByText("FIELD-only experiment")).not.toBeInTheDocument();
+  });
+
+  it("opens an unsent PX4 simulation draft only for known goals and supported editions", () => {
+    const compile = vi.spyOn(apiClient, "compileExperimentAssistantTurn");
+    const app = renderAssistant("sim", "landing");
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toContain("PX4");
+    expect(screen.getByTestId("current-route")).toHaveTextContent("/assistant");
+    expect(compile).not.toHaveBeenCalled();
+    app.unmount();
+    const invalid = renderAssistant("sim", "__proto__");
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    invalid.unmount();
+    renderAssistant("field", "landing");
+    expect(screen.getByRole("textbox")).toHaveValue("");
   });
 
   it("compiles a turn into the shared V3 draft without persisting the API key", async () => {

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+from pathlib import Path
 
 
 def canonical_json(value: object) -> str:
@@ -65,3 +67,20 @@ def json_nesting_within_limit(raw: bytes, maximum_depth: int = 128) -> bool:
             if depth < 0:
                 return False
     return depth == 0 and not in_string and not escaped
+
+
+def finite_number(value: object) -> float | None:
+    """Read a finite JSON number without treating flags or oversized integers as measurements."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def file_digest(path: Path) -> str:
+    """Hash exact bytes of a receipt or its binary inputs without loading the whole file."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()

@@ -66,6 +66,8 @@ def _scope(
         parts = output.relative_to(parent).parts
         if not (parent / "AGENTS.md").is_file():
             break
+        if draft and parts[:3] == ("Models", "training", "photos"):
+            return parent / "Models", parent / "Caches" / "photos.db"
         if len(parts) >= 3 and (
             (not wheels and parts[0] == "TestRuns" and parts[1] in _TESTS)
             or (wheels and parts[0] == "Build" and parts[1] != "Release-Staging")
@@ -99,6 +101,13 @@ def _relative(root: Path, path: Path, kind: str) -> str:
         eligible = (
             parts[-2:] in (("inputs", "map.ddpkg"), ("inputs", "vehicle.ddpkg"))
             and "asset-qualifications" in parts
+        )
+    elif kind == "draft" and root.name == "Models":
+        eligible = (
+            len(parts) == 5
+            and parts[:2] == ("training", "photos")
+            and parts[3] in {"images", "images_4"}
+            and path.suffix.lower() in {".jpg", ".jpeg"}
         )
     elif kind == "draft":
         folders = {part.casefold() for part in parts[:-1]}
@@ -242,6 +251,21 @@ def _identity(s: os.stat_result) -> str:
     return f"{s.st_dev}:{s.st_ino}:{s.st_mtime_ns}"
 
 
+def _matches_hint(s: os.stat_result, identity: object) -> bool:
+    if _identity(s) == identity:
+        return True
+    # On Windows CPython 3.11 records a 32-bit volume serial, 3.12 the full
+    # 64-bit value. Accept the short form only for index lookup. _link still
+    # checks both live stat results, access rights and the complete digest.
+    if os.name != "nt" or not isinstance(identity, str):
+        return False
+    volume, _, rest = identity.partition(":")
+    if rest != f"{s.st_ino}:{s.st_mtime_ns}" or not re.fullmatch(r"[1-9][0-9]{0,19}|0", volume):
+        return False
+    short, full = sorted((s.st_dev, int(volume)))
+    return (1 << 32) <= full < (1 << 64) and short == (full & 0xFFFFFFFF)
+
+
 def _link(source: Path, target: Path, current: os.stat_result, digest: str, size: int) -> bool:
     previous = _plain(source)
     if (
@@ -282,7 +306,7 @@ def _sources(db: sqlite3.Connection, root: Path, kind: str, digest: str):
             continue
         source = root / hint
         with suppress(*_SKIP):
-            if _relative(root, source, kind) == hint and _identity(_plain(source)) == identity:
+            if _relative(root, source, kind) == hint and _matches_hint(_plain(source), identity):
                 yield source
 
 
@@ -455,7 +479,7 @@ def _replace_draft(temp: Path, target: Path, old: os.stat_result) -> None:
 
 
 def write_map(target: Path, data: bytes | Path) -> None:
-    """Publish a builder-owned draft. Unchanged files stay shared, edits replace one name."""
+    """Publish a map draft or rectified training view, replacing only the edited name."""
     target = Path(target).absolute()
     scope = _scope(target.parent, None, False, draft=True)
     draft = False

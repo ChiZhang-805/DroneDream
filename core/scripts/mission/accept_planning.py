@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from dronedream_agent_app.assets.importer import AssetImportService
@@ -85,14 +86,24 @@ def run(
         "deepseek": ("DEEPSEEK_API_KEY", "https://api.deepseek.com", "chat-completions"),
         "kimi": ("KIMI_API_KEY", "https://api.moonshot.ai/v1", "chat-completions"),
     }
-    api_key_env, base_url, api_style = provider_settings[provider]
+    if provider == "local":
+        base_url = os.environ.get("DRONEDREAM_LOCAL_MODEL_URL", "http://127.0.0.1:17934/v1")
+        endpoint = urlsplit(base_url)
+        if (gateway_base_url is not None or endpoint.scheme != "http"
+                or endpoint.hostname not in {"127.0.0.1", "::1"} or not endpoint.port
+                or endpoint.username is not None or endpoint.password is not None
+                or endpoint.path.rstrip("/") != "/v1" or endpoint.query or endpoint.fragment):
+            raise ValueError("local planning requires a loopback model endpoint without a grant")
+        api_key_env, api_style = "LOCAL_API_KEY", "chat-completions"
+    else:
+        api_key_env, base_url, api_style = provider_settings[provider]
     if gateway_base_url is not None:
         if not grant_env or not grant_env.replace("_", "").isalnum() or not grant_env.isupper():
             raise ValueError("grant environment variable name is invalid")
         api_key_env = grant_env
         base_url = _validate_gateway(gateway_base_url)
         api_style = "chat-completions"
-    api_key = os.environ.get(api_key_env)
+    api_key = "local-simulation" if provider == "local" else os.environ.get(api_key_env)
     if not api_key:
         raise RuntimeError(f"{api_key_env} is not configured")
     store = AppStore(work_root / "app-store")
@@ -205,6 +216,7 @@ def run(
             api_key_env=api_key_env,
             base_url=base_url,
             api_style=api_style,  # type: ignore[arg-type]
+            supports_json_schema=provider == "local",
         )
         primary = StructuredModelPort(
             provider,  # type: ignore[arg-type]
@@ -399,7 +411,8 @@ def main() -> int:
     parser.add_argument("work_root", type=Path)
     parser.add_argument("resource_root", type=Path)
     parser.add_argument("official_plugins_root", type=Path)
-    parser.add_argument("--provider", choices=["openai", "deepseek", "kimi"], default="deepseek")
+    parser.add_argument("--provider", choices=["openai", "deepseek", "kimi", "local"],
+                        default="deepseek")
     parser.add_argument("--model", default="deepseek-v4-flash")
     parser.add_argument(
         "--gateway-base-url",

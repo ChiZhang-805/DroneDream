@@ -6,7 +6,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowUp,
   Boxes,
@@ -57,6 +57,7 @@ import {
 } from "../features/experiment/assistantOrchestration";
 import {
   assistantTaskOptions,
+  flightExperiment,
   storeAutonomyHandoff,
   type AssistantTaskType,
 } from "../features/experiment/assistantRouter";
@@ -532,7 +533,11 @@ export function ExperimentAssistant() {
     const value = searchParams.get("artifact")?.trim() ?? "";
     return /^[0-9a-f]{8}-[0-9a-f-]{27}$/iu.test(value) ? value : null;
   })();
+  const location = useLocation();
+  const flightPrompt = requestedWorkspaceId || requestedArtifactId
+    ? "" : flightExperiment(location.state?.flightObjective, editionTheme.id, chinese);
   const initialWorkspace = useRef((() => {
+    if (flightPrompt) return null;
     const workspaces = listExperimentWorkspaces(ownerId, editionTheme.id);
     return (requestedWorkspaceId
       ? workspaces.find((workspace) => workspace.id === requestedWorkspaceId)
@@ -608,7 +613,7 @@ export function ExperimentAssistant() {
   const [workspaceId, setWorkspaceId] = useState<string | null>(
     initialWorkspace?.id ?? requestedWorkspaceId,
   );
-  const [composer, setComposer] = useState("");
+  const [composer, setComposer] = useState(flightPrompt);
   const [pending, setPending] = useState(false);
   const [runStage, setRunStage] = useState<AssistantRunStage | null>(null);
   const [error, setError] = useState<string | null>(null);

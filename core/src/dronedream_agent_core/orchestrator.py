@@ -1177,7 +1177,9 @@ def _bind_product_intent_defaults(
 #   catalog：当前动作包合并后的目录。
 # 输出：
 #   view：任务分解可引用的动作接口。
-def _decomposition_action_catalog_view(catalog: DomainActionCatalog) -> dict[str, object]:
+def _decomposition_action_catalog_view(
+    catalog: DomainActionCatalog, *, capture_only: bool = False
+) -> dict[str, object]:
     """Expose model-selectable task fields while keeping evidence core-owned."""
 
     view = {
@@ -1198,6 +1200,10 @@ def _decomposition_action_catalog_view(catalog: DomainActionCatalog) -> dict[str
                 "runtime_executor": action.runtime_executor,
             }
             for action in catalog.actions
+            # Survey passes also declare movement. They require their own
+            # evidence and cannot fulfil an RGB observation contract.
+            if not capture_only or action.flight_boundary != "none"
+            or action.action_id in MOVEMENT_ACTIONS or action.action_id == "inspection.capture-rgb"
         ],
     }
     return view
@@ -3726,7 +3732,6 @@ class MissionOrchestrator:
             request_message=request.message,
         )
         intent_workflow_scope = _intent_workflow_scope()
-        decomposition_action_catalog = _decomposition_action_catalog_view(domain_actions)
         runtime_action_availability = {
             "catalog_id": runtime_action_adapters.catalog_id,
             "runtime_executors": sorted(
@@ -4333,8 +4338,12 @@ class MissionOrchestrator:
                     input_artifact={
                         "round": planning_attempts,
                         "mission_contract": contract.model_dump(mode="json"),
-                        "available_node_ids": [node.node_id for node in self.map_graph.nodes],
-                        "domain_action_catalog": decomposition_action_catalog,
+                        "available_node_ids": list(dict.fromkeys(
+                            [contract.start_node, contract.target_node, contract.return_node])),
+                        "domain_action_catalog": _decomposition_action_catalog_view(
+                            domain_actions,
+                            capture_only=contract.payload_action == "inspection.capture-rgb",
+                        ),
                         "runtime_action_adapter_catalog": runtime_action_availability,
                         "tool_advice": plugin_advice,
                         "harness_profile": harness_profile,
@@ -4345,6 +4354,16 @@ class MissionOrchestrator:
                             for constraint in contribution.hard_constraints
                         ],
                         "previous_plan_critique": plan_feedback,
+                        "required_flight_boundaries": {
+                            "first_takeoff_at": contract.start_node,
+                            "navigate_to": contract.target_node,
+                            "exact_payload_action_at_target": contract.payload_action,
+                            "return_to": contract.return_node,
+                            "separate_final_land_at": contract.return_node,
+                            "dependency_rule": (
+                                "After takeoff each step must depend on its predecessor by task_id."
+                            ),
+                        },
                     },
                     conversation_id=request.conversation_id,
                     evidence=evidence,
@@ -4379,7 +4398,12 @@ class MissionOrchestrator:
                     "accepted": False,
                     "issue_codes": [str(exc)],
                     "repair_instructions": [
-                        "Repair the task graph using only the grounded contract nodes."
+                        f"Rejected actions: {[t.action for t in task_graph.nodes]}. "
+                        f"Required target action: {contract.payload_action} at "
+                        f"{contract.target_node}. Include it exactly once unless it is none. "
+                        "Use separate takeoff and land tasks. Return is not land. "
+                        "Follow required_flight_boundaries, including the exact payload action "
+                        "unless it is none. Link each step via depends_on to the previous task_id."
                     ],
                 }
                 evidence.append("planning.validation-rejected", plan_feedback)

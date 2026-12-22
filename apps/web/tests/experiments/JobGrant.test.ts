@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import * as core from "../../src/features/autonomy/agentCore";
 import * as cloud from "../../src/features/settings/cloudAccess";
-import { executeBoundAgentCoreMission, interpretAgentCoreAsset, planWithAgentCore, type AgentCorePlanningInput } from "../../src/features/autonomy/corePlanning";
+import { executeBoundAgentCoreMission, interpretAgentCoreAsset, planWithAgentCore, submitRuntimeMessageToBoundAgentCore, type AgentCorePlanningInput } from "../../src/features/autonomy/corePlanning";
 import { defaultAutonomyWorkspace } from "../../src/features/autonomy/workspaceStore";
 import sample from "../fixtures/pair.json";
 
@@ -91,4 +91,33 @@ it("confirmed execution gets a separate job grant, while a changed plan gets non
   expect(cloud.issueManagedModelGrant).not.toHaveBeenCalled();
   await expect(executeBoundAgentCoreMission({ ...input, planRevisionId: planId })).rejects.toThrow("STOP_AT_BACKEND_BOUNDARY");
   expect(cloud.issueManagedModelGrant).toHaveBeenCalledExactlyOnceWith("job", threadId, "kimi", "kimi-k2.6");
+});
+
+it("binds changes to the active run without requesting another model grant", async () => {
+  const key = "dronedream:agent-core-thread:v1:account-test:autonomy:conversation-test";
+  localStorage.setItem(key, threadId);
+  const run = `execution-${"c".repeat(32)}`;
+  const evidence = vi.spyOn(core, "getAgentCoreExecutionEvidence").mockResolvedValue({
+    schema_version: "dronedream.agent-execution-evidence.v1", thread_id: threadId,
+    execution_id: run, state: "executing", started_at: "now", completed_at: null, result: null,
+  });
+  const receipt = { accepted: true, host_execution_id: run, message_id: `runtime-msg-${"f".repeat(32)}` };
+  const post = vi.spyOn(core, "submitAgentCoreRuntimeMessage").mockResolvedValue(receipt);
+  const change = () => submitRuntimeMessageToBoundAgentCore({ ...input, threadId, planRevisionId: planId, text: "  返回  " });
+  await expect(change()).resolves.toEqual(receipt);
+  expect(post).toHaveBeenCalledExactlyOnceWith(threadId, "返回", run, planId);
+  post.mockResolvedValueOnce({ ...receipt, host_execution_id: "stale" });
+  await expect(change()).rejects.toThrow("UNCONFIRMED");
+  post.mockClear();
+  const active = await evidence(threadId);
+  evidence.mockResolvedValueOnce({ ...active, state: "completed" });
+  await expect(change()).rejects.toThrow("BINDING_CHANGED");
+  evidence.mockImplementationOnce(async () => {
+    localStorage.setItem(key, "new-binding");
+    return active;
+  });
+  await expect(change()).rejects.toThrow("BINDING_CHANGED");
+  await expect(change()).rejects.toThrow("BINDING_CHANGED");
+  expect(post).not.toHaveBeenCalled();
+  expect(cloud.issueManagedModelGrant).not.toHaveBeenCalled();
 });

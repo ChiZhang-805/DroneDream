@@ -15,10 +15,10 @@ from dronedream_agent_core.contracts import (
     OnboardPerceptionFrame,
     Vector3,
 )
+from dronedream_agent_core.control.motion_envelope import finite_scalar
 from dronedream_agent_core.localization.map_alignment import MapAlignmentLimits, MapSurfaceIndex
 from dronedream_agent_core.maps.collision import (
     _clearance,
-    _finite,
     _validated_primitive,
     primitive_bounds,
 )
@@ -60,7 +60,7 @@ class _StaticPrimitiveIndex:
         if (
             not isinstance(primitives, list)
             or len(primitives) > 100_000
-            or not _finite(exclusion_m)
+            or not finite_scalar(exclusion_m)
             or exclusion_m < 0
         ):
             raise ValueError("DEPTH_TRACK_STATIC_GEOMETRY_INVALID")
@@ -71,6 +71,7 @@ class _StaticPrimitiveIndex:
         self._large_primitives: list[int] = []
         self._large_primitive_bins: list[tuple[int, VoxelKey, VoxelKey]] = []
         self._candidate_cache: OrderedDict[QueryKey, tuple[int, ...]] = OrderedDict()
+        self._single_bounds = None
         entries = 0
         for index, primitive in enumerate(self.primitives):
             # 曲面净空使用点探针的对角半径；普通格与大基元旁表都必须包住同一包络。
@@ -83,6 +84,8 @@ class _StaticPrimitiveIndex:
                 raise ValueError("DEPTH_TRACK_STATIC_GEOMETRY_INVALID")
             first = self._key(low)
             last = self._key(high)
+            if len(self._primitives) == 1:
+                self._single_bounds = low, high
             needed = math.prod(last[i] - first[i] + 1 for i in range(3))
             if needed > self._MAX_BINS_PER_PRIMITIVE or entries + needed > self._MAX_BIN_ENTRIES:
                 # 超预算仅改变索引策略，不删除建筑物或把未知区域判为空闲。
@@ -174,18 +177,28 @@ class _StaticPrimitiveIndex:
     #   contained：端点是否处于静态排除区。
     def contains_known_static(self, point: Point, *, uncertainty_m: float = 0.0) -> bool:
         if (
-            not _finite(uncertainty_m)
+            not finite_scalar(uncertainty_m)
             or uncertainty_m < 0
             or not isinstance(point, (tuple, list))
             or len(point) != 3
-            or not all(_finite(value) for value in point)
-            or not all(
-                math.isfinite(value + sign * uncertainty_m) for value in point for sign in (-1, 1)
-            )
             or not math.isfinite(self.exclusion_m + uncertainty_m)
         ):
             raise ValueError("DEPTH_TRACK_STATIC_QUERY_INVALID")
+        # The high-rate depth path tests both ends of every axis. Validate all
+        # three even when an earlier axis is already outside the sole primitive.
+        for value in point:
+            if (not finite_scalar(value) or not math.isfinite(value - uncertainty_m)
+                    or not math.isfinite(value + uncertainty_m)):
+                raise ValueError("DEPTH_TRACK_STATIC_QUERY_INVALID")
         # 定位不确定度可能跨格；不能只查端点中心所在的单格。
+        # Mesh scenes often expose just a launch pad as a primitive. Its
+        # padded bounds already include the probe. Boundary and near hits
+        # still require the exact same clearance test as any other map.
+        if self._single_bounds is not None:
+            lower, upper = self._single_bounds
+            for i in range(3):
+                if point[i] - uncertainty_m > upper[i] or point[i] + uncertainty_m < lower[i]:
+                    return False
         low = self._key(tuple(value - uncertainty_m for value in point))
         high = self._key(tuple(value + uncertainty_m for value in point))
         contained = False
@@ -299,7 +312,7 @@ class DepthMotionTracker:
             raise ValueError("depth tracker minimum points must be a bounded positive integer")
         if (
             not all(
-                _finite(value) and value > 0.0
+                finite_scalar(value) and value > 0.0
                 for value in (
                     voxel_size_m,
                     association_distance_m,
@@ -309,7 +322,7 @@ class DepthMotionTracker:
                     maximum_dynamic_acceleration_mps2,
                 )
             )
-            or not _finite(static_exclusion_m)
+            or not finite_scalar(static_exclusion_m)
             or static_exclusion_m < 0
         ):
             raise ValueError("depth tracker bounds must be finite and valid")
@@ -383,15 +396,18 @@ class DepthMotionTracker:
             batch = points[start:start + 512]
             endpoints = np.asarray(batch, dtype=float)
             origins = np.asarray([rays[point] for point in batch], dtype=float)
-            lengths = np.linalg.norm(endpoints - origins, axis=1)
+            displacements = endpoints - origins
+            lengths = np.linalg.norm(displacements, axis=1)
             # 零长度及越过关联器坐标域的点不适于首交证明，但不会从原始帧删掉。
             eligible = ((lengths >= 1e-6)
                         & (np.abs(endpoints).max(axis=1) <= 1e6)
                         & (np.abs(origins).max(axis=1) <= 1e6))
             if not eligible.any():
                 continue
+            selection = slice(None) if eligible.all() else np.flatnonzero(eligible)
+            distances = lengths[selection]
             matches = self._static_surfaces.match(
-                endpoints[eligible], limits, sensor_origins_world_m=origins[eligible],
+                endpoints[selection], limits, sensor_origins_world_m=origins[selection],
                 # 定位误差沿斜视射线可放大；旧的等长深度前缀会先截掉真实首交。
                 # 非零误差使用既有完整首交，仍受局部候选及网格工作量预算约束。
                 observed_range_prefix=uncertainty_m == 0.0,
@@ -400,8 +416,7 @@ class DepthMotionTracker:
                 continue
             # 法向距离小不足以证明身份：切向很远、位于网格孔洞后方或静态面
             # 前方的独立目标仍须保留。必须同时吻合真实射线的首交深度。
-            directions = ((endpoints[eligible] - origins[eligible])
-                          / lengths[eligible, None])
+            directions = displacements[selection] / distances[:, None]
             incidence = np.abs(np.sum(matches.normals * directions, axis=1))
             usable_incidence = incidence > 1e-12
             # 平移定位误差投影到射线距离为 sigma/|n·ray|；固定的测距表面余量
@@ -411,9 +426,10 @@ class DepthMotionTracker:
                 where=usable_incidence,
             )
             accepted = (matches.valid & usable_incidence
-                        & (np.abs(lengths[eligible] - matches.surface_ranges_m)
+                         & (np.abs(distances - matches.surface_ranges_m)
                            <= range_tolerance))
-            selected = np.flatnonzero(eligible)[accepted]
+            selected = (np.flatnonzero(accepted) if isinstance(selection, slice)
+                        else selection[accepted])
             explained.update(batch[int(index)] for index in selected)
         return explained
 
@@ -433,15 +449,25 @@ class DepthMotionTracker:
         uncertainty_m = 3.0 * math.sqrt(frame.localization_covariance_m2)
         quality_by_point: dict[Point, float] = {}
         origins_by_point: dict[Point, Point] = {}
+        bounds = self._static._single_bounds if self._static is not None else None
+        if bounds:
+            low, high = bounds
         for ray in frame.range_rays:
             if not ray.hit or ray.confidence < 0.35:
                 continue
             point = _point(ray.endpoint_m)
-            if self._static is not None and self._static.contains_known_static(
-                point,
-                uncertainty_m=uncertainty_m,
-            ):
-                continue
+            if self._static is not None:
+                # Only miss the primitive when the full uncertainty box is
+                # outside. Keep these rays for optical surfaces and clustering.
+                if bounds:
+                    x, y, z = point
+                    outside = (x - uncertainty_m > high[0] or x + uncertainty_m < low[0]
+                               or y - uncertainty_m > high[1] or y + uncertainty_m < low[1]
+                               or z - uncertainty_m > high[2] or z + uncertainty_m < low[2])
+                if (not bounds or not outside) and self._static.contains_known_static(
+                    point, uncertainty_m=uncertainty_m
+                ):
+                    continue
             if point not in quality_by_point:
                 quality_by_point[point] = ray.confidence
                 origins_by_point[point] = _point(ray.origin_m)
@@ -468,9 +494,9 @@ class DepthMotionTracker:
             component = [root]
             queue: deque[VoxelKey] = deque([root])
             while queue:
-                current = queue.popleft()
-                for offset in neighbor_offsets:
-                    neighbor = tuple(current[index] + offset[index] for index in range(3))
+                x, y, z = queue.popleft()
+                for dx, dy, dz in neighbor_offsets:
+                    neighbor = (x + dx, y + dy, z + dz)
                     if neighbor in pending:
                         pending.remove(neighbor)
                         component.append(neighbor)
@@ -531,8 +557,13 @@ class DepthMotionTracker:
         observed_at_monotonic_seconds: float,
     ) -> PreparedDepthTracks:
         frame = OnboardPerceptionFrame.model_validate(frame.model_dump(mode="python"), strict=True)
+        return self._prepare_validated(frame, observed_at_monotonic_seconds)
+
+    def _prepare_validated(self, frame: OnboardPerceptionFrame,
+                           observed_at_monotonic_seconds: float) -> PreparedDepthTracks:
+        """Internal only. Fusion already owns a freshly validated frozen graph."""
         if (
-            not _finite(observed_at_monotonic_seconds)
+            not finite_scalar(observed_at_monotonic_seconds)
             or (observed_at_monotonic_seconds < 0)
             or (
                 self._last_frame_time is not None

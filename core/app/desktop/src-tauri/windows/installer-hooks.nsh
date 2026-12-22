@@ -20,6 +20,7 @@ Var AutonomyWelcomeTitle
 Function AutonomyWelcomeAnimationStart
   InitPluginsDir
   SetOutPath "$PLUGINSDIR\autonomy-animation"
+  File "${__FILEDIR__}\..\installer\sidebar.bmp"
   File "${__FILEDIR__}\..\installer\animation\sidebar-frame-*.bmp"
   SetOutPath "$INSTDIR"
   FindWindow $AutonomyWelcomeDialog "#32770" "" $HWNDPARENT
@@ -39,6 +40,9 @@ FunctionEnd
 Function AutonomyWelcomeAnimationTick
   IntFmt $0 "%02d" $AutonomyAnimationFrame
   StrCpy $0 "$PLUGINSDIR\autonomy-animation\sidebar-frame-$0.bmp"
+  ; Static slots share the welcome page bitmap. Keep all 125 timer ticks.
+  IfFileExists "$0" +2 0
+    StrCpy $0 "$PLUGINSDIR\autonomy-animation\sidebar.bmp"
 
   ${If} $AutonomyAnimationBitmap P<> 0
     ${NSD_FreeImage} $AutonomyAnimationBitmap

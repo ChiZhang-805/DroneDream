@@ -18,13 +18,11 @@ from app.json_boundaries import pretty_bytes as _json_bytes  # noqa: E402
 from app.orchestration.harness_ablation import (  # noqa: E402
     build_harness_ablation_artifact,
 )
-from scripts.evidence_output import write_new_evidence_files  # noqa: E402
+from scripts.evidence_output import BENCHMARKS, write_new_evidence_files  # noqa: E402
 
-DEFAULT_JSON_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / "harness-contract-ablation-v2.json"
-DEFAULT_CSV_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / "harness-contract-ablation-v2.csv"
-DEFAULT_SHA256_OUTPUT = (
-    BACKEND_ROOT / "evaluation_artifacts" / "harness-contract-ablation-v2.sha256"
-)
+DEFAULT_JSON_OUTPUT = BENCHMARKS / "harness.json"
+DEFAULT_CSV_OUTPUT = BENCHMARKS / "harness.csv"
+DEFAULT_SHA256_OUTPUT = BENCHMARKS / "harness.sha256"
 
 CSV_FIELDS = (
     "component",

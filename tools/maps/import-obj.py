@@ -26,14 +26,50 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def index_directory(path, cache=None):
+    """Keep workspace indexes out of the publisher's extracted model."""
+    path = Path(path).resolve()
+    dataset = path.parent.parent
+    if path.parent.name == "extracted" and dataset.parent.name == "photogrammetry":
+        assets = dataset.parent.parent.parent
+        if (
+            assets.name == "Assets"
+            and dataset.parent.parent.name == "maps"
+            and (cache is None or Path(cache).resolve() == dataset / "index")
+        ):
+            return assets.parent / "Caches" / "geometry" / dataset.name
+    if cache is None:
+        raise ValueError("Specify --cache for an OBJ outside the workspace map inputs")
+    return Path(cache)
+
+
+def complete_index(data, cache, signature):
+    sizes = {"v": 24, "vt": 8, "f": 24}
+    try:
+        arrays = data["arrays"]
+        if data["source"] != signature or not {"v", "vt"}.issubset(arrays):
+            return False
+        for entry in arrays.values():
+            path = cache / entry["file"]
+            if (path.parent != cache or not path.is_file()
+                    or path.stat().st_size != entry["count"] * sizes[entry["kind"]]):
+                return False
+    except (KeyError, OSError, TypeError, AttributeError):
+        return False
+    return True
+
+
 def index_obj(path, cache):
     path, cache = Path(path), Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
     signature = {"bytes": path.stat().st_size, "sha256": digest(path)}
     receipt = cache / "index.json"
     if receipt.exists():
-        data = json.loads(receipt.read_text())
-        if data["source"] == signature:
+        try:
+            data = json.loads(receipt.read_bytes())
+        except (ValueError, OSError):
+            data = None
+        if complete_index(data, cache, signature):
             return data
     streams, counts = {}, {}
     material, kind, rows, seen = None, None, [], set()
@@ -223,7 +259,7 @@ def write_glb(path, xyz, uv, indices, texture):
 
 
 def convert(path, cache, output, cell_size, wait_textures=False, spatial_textures=False):
-    path, cache, output = Path(path), Path(cache), Path(output)
+    path, cache, output = Path(path), index_directory(path, cache), Path(output)
     index = index_obj(path, cache)
     arrays = index["arrays"]
     xyz = np.memmap(cache / arrays["v"]["file"], dtype="<f8", mode="r").reshape(-1, 3)
@@ -331,7 +367,9 @@ def convert(path, cache, output, cell_size, wait_textures=False, spatial_texture
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument(
+        "--cache", type=Path, help="Binary index directory (automatic for workspace maps)"
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--cell-size", type=float, required=True, help="In original OBJ units, not assumed metres"

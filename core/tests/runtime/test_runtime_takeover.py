@@ -23,10 +23,10 @@ from dronedream_agent_core.hashing import sha256_json
 #   tmp_path：隔离测试目录。
 # 输出：
 #   fixture：管理器、任务标识、控制目录、消息、悬停回执及分类决策。
-def _takeover_fixture(tmp_path):
+def _takeover_fixture(tmp_path, text="请求人工接管"):
     manager = _manager(tmp_path / "store", tmp_path / "resources")
     thread_id = manager.store.create_thread("takeover boundary", "gpt-5.4")["thread_id"]
-    message = _message("请求人工接管").model_copy(update={"conversation_id": thread_id})
+    message = _message(text).model_copy(update={"conversation_id": thread_id})
     acknowledgement = _ack(message)
     now = datetime.now(UTC)
     session = RuntimeControlSession(
@@ -103,6 +103,35 @@ def _control_arguments(fixture, operator_id="owner"):
         duration_seconds=0.25,
     )
     return arguments
+
+
+def test_cockpit_needs_executor_ack_and_neutral_handback(tmp_path):
+    fixture = _takeover_fixture(tmp_path, "/pilot takeover")
+    manager, _, directory, message, *_ = fixture
+    args = {**_control_arguments(fixture), "action": "manual"}
+    with pytest.raises(RuntimeBridgeError, match="PILOT_NOT_READY"):
+        manager.submit_operator_control(**args)
+    (directory.parent / "runtime-phase.json").write_text('{"phase":"HOLDING"}')
+    for seq, mode in enumerate(("manual", "assist", "resume")):
+        manager._atomic_json(directory / "pilot.json", {
+            "message_id": message.message_id, "mode": "hold", "sequence": seq,
+        })
+        args["action"] = mode
+        if mode == "resume":
+            with pytest.raises(RuntimeBridgeError, match="NEUTRAL"):
+                manager.submit_operator_control(**args)
+            args["north_mps"] = 0.
+        assert manager.submit_operator_control(**args)["sequence"] == seq+1
+        with pytest.raises(RuntimeBridgeError, match="PILOT_NOT_READY"):
+            manager.submit_operator_control(**args)
+        name = f"{message.message_id}-{seq+1:08d}.json"
+        assert (directory / "operator-commands" / name).is_file()
+
+
+def test_legacy_takeover_cannot_inject_cockpit_inputs(tmp_path):
+    fixture = _takeover_fixture(tmp_path)
+    with pytest.raises(RuntimeBridgeError, match="PILOT_GRANT_REQUIRED"):
+        fixture[0].submit_operator_control(**{**_control_arguments(fixture), "action": "manual"})
 
 
 # 功能：

@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import models, schemas
 from app.db import Base, _build_engine
 from app.json_boundaries import canonical_json as _canonical_json
+from app.json_boundaries import finite_number
 from app.json_boundaries import json_digest as _sha256
 from app.optimization.candidate_evidence import (
     candidate_evidence_chain_matches_current,
@@ -119,13 +120,6 @@ def _network_connect_guard() -> Iterator[_NetworkConnectMeasurement]:
         patch.object(socket, "create_connection", measurement.block),
     ):
         yield measurement
-
-
-def _finite(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    numeric = float(value)
-    return numeric if math.isfinite(numeric) else None
 
 
 def _normalized_json(value: object) -> object:
@@ -301,7 +295,7 @@ def _candidate_projection(
         "rank_in_job": candidate.rank_in_job,
         "parameters": _normalized_json(candidate.parameter_json or {}),
         "optimizer_metadata": metadata_projection,
-        "aggregated_score": _finite(candidate.aggregated_score),
+        "aggregated_score": finite_number(candidate.aggregated_score),
         "trial_count": candidate.trial_count,
         "completed_trial_count": candidate.completed_trial_count,
         "failed_trial_count": candidate.failed_trial_count,
@@ -318,14 +312,14 @@ def _trial_projection(
     metric = trial.metric
     metric_projection = (
         {
-            "rmse": _finite(metric.rmse),
-            "max_error": _finite(metric.max_error),
+            "rmse": finite_number(metric.rmse),
+            "max_error": finite_number(metric.max_error),
             "overshoot_count": metric.overshoot_count,
-            "completion_time": _finite(metric.completion_time),
+            "completion_time": finite_number(metric.completion_time),
             "crash_flag": metric.crash_flag,
             "timeout_flag": metric.timeout_flag,
-            "score": _finite(metric.score),
-            "final_error": _finite(metric.final_error),
+            "score": finite_number(metric.score),
+            "final_error": finite_number(metric.final_error),
             "pass_flag": metric.pass_flag,
             "instability_flag": metric.instability_flag,
         }
@@ -338,9 +332,9 @@ def _trial_projection(
         "scenario_type": trial.scenario_type,
         "seed": trial.seed,
         "holdout": config.get("holdout") is True,
-        "scenario_weight": _finite(config.get("scenario_weight")),
-        "optimizer_requested_fidelity": _finite(config.get("optimizer_requested_fidelity")),
-        "optimizer_fidelity": _finite(config.get("optimizer_fidelity")),
+        "scenario_weight": finite_number(config.get("scenario_weight")),
+        "optimizer_requested_fidelity": finite_number(config.get("optimizer_requested_fidelity")),
+        "optimizer_fidelity": finite_number(config.get("optimizer_fidelity")),
         "status": trial.status,
         "failure_code": trial.failure_code,
         "simulator_backend": trial.simulator_backend,
@@ -407,7 +401,7 @@ def _normalize_outcome(db: Session, job_id: str) -> dict[str, Any]:
         else {}
     )
     holdout = best_aggregate.get("holdout")
-    holdout_loss = _finite(holdout.get("scalar_loss")) if isinstance(holdout, dict) else None
+    holdout_loss = finite_number(holdout.get("scalar_loss")) if isinstance(holdout, dict) else None
     terminal_trial_count = sum(trial.status in _TERMINAL_TRIALS for trial in job.trials)
     complete_trial_evidence_count = sum(_trial_evidence_complete(trial) for trial in job.trials)
     complete_candidate_evidence_count = sum(
@@ -439,7 +433,7 @@ def _normalize_outcome(db: Session, job_id: str) -> dict[str, Any]:
         {
             "candidate_key": candidate_keys[best.id],
             "parameters": _normalized_json(best.parameter_json or {}),
-            "aggregated_score": _finite(best.aggregated_score),
+            "aggregated_score": finite_number(best.aggregated_score),
             "rank_in_job": best.rank_in_job,
         }
         if best is not None

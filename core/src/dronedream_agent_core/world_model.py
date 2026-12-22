@@ -418,14 +418,14 @@ class MetricVoxelMap:
     # 输出：
     #   inside：边界包含关系。
     def _inside(self, point: Point) -> bool:
-        inside = len(point) == 3 and all(
-            type(point[index]) in (int, float)
-            and abs(point[index]) <= 1e9
-            and math.isfinite(point[index])
-            and self._minimum[index] <= point[index] <= self._maximum[index]
-            for index in range(3)
-        )
-        return inside
+        if len(point) != 3:
+            return False
+        for index, value in enumerate(point):
+            if (type(value) not in (int, float) or abs(value) > 1e9
+                    or not math.isfinite(value)
+                    or not self._minimum[index] <= value <= self._maximum[index]):
+                return False
+        return True
 
     # 功能：
     #   将界内坐标映射到当前分辨率的体素索引。
@@ -525,7 +525,11 @@ class MetricVoxelMap:
             ):
                 self._non_static_evidence_count += 1
             chunk = self._chunk_for_key(key)
-            self._evidence_keys_by_chunk.setdefault(chunk, set()).add(key)
+            members = self._evidence_keys_by_chunk.get(chunk)
+            if members is None:
+                members = self._evidence_keys_by_chunk[chunk] = set()
+                self._oldest_by_chunk[chunk] = observed_at
+            members.add(key)
             if observed_at < self._oldest_by_chunk.get(chunk, -math.inf):
                 self._oldest_by_chunk[chunk] = observed_at
             self._navigation_blocks.pop(chunk, None)
@@ -590,14 +594,15 @@ class MetricVoxelMap:
         ):
             raise ValueError("METRIC_SCAN_SAMPLE_INVALID")
         distance = math.dist(origin, endpoint)
-        if not math.isfinite(distance) or distance / (self.resolution_m * 0.45) > 2_000_000:
+        traversal = distance / (self.resolution_m * 0.45)
+        if not math.isfinite(distance) or traversal > 2_000_000:
             raise ValueError("METRIC_SCAN_TRAVERSAL_BUDGET_EXCEEDED")
-        count = max(1, math.ceil(distance / (self.resolution_m * 0.45)))
+        count = max(1, math.ceil(traversal))
         sample = MetricRaySample(
             origin,
             endpoint,
             count,
-            distance / (self.resolution_m * 0.45) + 2,
+            traversal + 2,
             observation.hit,
             observation.confidence,
             observation.observed_at_monotonic_seconds,
@@ -794,6 +799,8 @@ class MetricVoxelMap:
         self, observations: Iterable[RangeRayObservation]
     ) -> PreparedMetricScan:
         rays, stamp, work = [], None, 0.0
+        last_confidence = -1.0
+        strength = 0.0
         for count, observation in enumerate(observations, start=1):
             if count > 250_000:
                 raise ValueError("METRIC_SCAN_EVIDENCE_BUDGET_EXCEEDED")
@@ -810,8 +817,12 @@ class MetricVoxelMap:
                 and stamp <= self.latest_observation_monotonic_seconds
             ):
                 raise ValueError("METRIC_SCAN_SOURCE_NOT_NEW")
-            bounded = max(0.5, min(0.99, ray.confidence))
-            strength = math.log(bounded / (1.0 - bounded))
+            # Rays from the same camera frame commonly carry identical quality.
+            # Keep the exact scalar log odds, including at the clamp boundaries.
+            if ray.confidence != last_confidence:
+                bounded = max(0.5, min(0.99, ray.confidence))
+                strength = math.log(bounded / (1.0 - bounded))
+                last_confidence = ray.confidence
             rays.append((ray.origin, ray.endpoint, ray.steps, strength, ray.hit))
         if not rays:
             raise ValueError("METRIC_SCAN_EMPTY")
@@ -932,24 +943,31 @@ class MetricVoxelMap:
         removed = 0
         # Bucket membership depends only on integer spatial coordinates.
         # Inserts and removals cannot shift another bucket past the cursor.
-        for chunk, chunk_keys in list(self._evidence_keys_by_chunk.items()):
-            if partitions > 1 and hash(chunk) % partitions != partition:
-                continue
-            inside_local_cube = all(
-                minimum_chunk[axis] <= chunk[axis] <= maximum_chunk[axis] for axis in range(3)
-            )
+        chunks = self._evidence_keys_by_chunk
+        # Snapshot just the keys to be pruned, not (key, set) pairs for all
+        # partitions. Deleting an emptied chunk must not shift the scan cursor.
+        chosen = (list(chunks) if partitions == 1 else
+                  [key for key in chunks if hash(key) % partitions == partition])
+        edge = self._NAVIGATION_CHUNK_EDGE_VOXELS
+        margin = max(1e-9, retained_radius * 1e-12)
+        for chunk in chosen:
+            chunk_keys = chunks[chunk]
+            x, y, z = chunk
+            inside_local_cube = (minimum_chunk[0] <= x <= maximum_chunk[0]
+                                 and minimum_chunk[1] <= y <= maximum_chunk[1]
+                                 and minimum_chunk[2] <= z <= maximum_chunk[2])
             if not inside_local_cube:
                 removable = tuple(chunk_keys)
             else:
                 # 整桶严格位于保留球内时只检查年龄；边界桶最多 16³ 个体素，
                 # 批量计算距离，球面附近仍按原标量平方和裁决。
-                edge = self._NAVIGATION_CHUNK_EDGE_VOXELS
-                low = self._center_point_for_key(tuple(value * edge for value in chunk))
-                high = self._center_point_for_key(tuple((value + 1) * edge - 1 for value in chunk))
+                x, y, z = x*edge, y*edge, z*edge
+                low = self._center_point_for_key((x, y, z))
+                high = self._center_point_for_key((x+edge-1, y+edge-1, z+edge-1))
                 farthest = math.hypot(
                     *(max(abs(low[i] - center[i]), abs(high[i] - center[i])) for i in range(3))
                 )
-                wholly_inside = farthest < retained_radius - max(1e-9, retained_radius * 1e-12)
+                wholly_inside = farthest < retained_radius - margin
                 # Never skip geometry on the moving boundary. A complete
                 # interior chunk only needs a rescan once its oldest possible
                 # observation can expire. Equality is still a live sample.
@@ -1657,6 +1675,15 @@ class MetricVoxelMap:
         valid = True
         return valid
 
+    def _qualified_free(self, key: VoxelKey) -> bool:
+        # A qualification stands only until contradicted. If measured, the
+        # voxel needs positive free evidence, not just an absence of hits.
+        return (key in self._known_static_free_keys
+                and key not in self._invalidated_static_free_keys
+                and key not in self._known_static_occupied_keys
+                and not self._traversability_blocks(key)
+                and (key not in self._evidence or key in self._observed_free_keys))
+
     # 功能：
     #   检查完整线段是否处于已资格化的静态机体中心走廊；原始测距空体素不能冒充此先验。
     # 输入：
@@ -1673,6 +1700,26 @@ class MetricVoxelMap:
             return False
         work = 0
         reach = math.ceil(extra_clearance_m / self.resolution_m) + 1
+        # Densely sampled control paths often remain within just a few voxels.
+        # A clear enclosing volume proves all segments in one pass. Keep the
+        # original work cap even here. A mixed volume needs the exact sweep.
+        if len(points) >= 4:
+            axes = tuple(zip(*map(_point, points), strict=True))
+            lower, upper = tuple(map(min, axes)), tuple(map(max, axes))
+            diameter = math.dist(lower, upper)
+            steps = max(1, math.ceil(diameter / (self.resolution_m / 2)))
+            bound = (len(points) - 1) * (steps + 1) * (2 * reach + 1) ** 3
+            if (bound <= _MAX_GRID_WORK
+                    and self._inside(tuple(x - extra_clearance_m for x in lower))
+                    and self._inside(tuple(x + extra_clearance_m for x in upper))):
+                low, high = self._swept_key_bounds(
+                    lower, upper, self.resolution_m / 2.0 + extra_clearance_m
+                )
+                spans = [range(a, b + 1) for a, b in zip(low, high, strict=True)]
+                if math.prod(map(len, spans)) <= min(512, bound) and all(
+                    self._qualified_free(key) for key in product(*spans)
+                ):
+                    return True
         clear_keys: set[VoxelKey] = set()
         segments = list(zip(points, points[1:], strict=False)) or [(points[0], points[0])]
         for start, end in segments:
@@ -1706,12 +1753,7 @@ class MetricVoxelMap:
                     if candidate in clear_keys or candidate in checked:
                         continue
                     checked.add(candidate)
-                    if (
-                        candidate in self._known_static_free_keys
-                        and candidate not in self._invalidated_static_free_keys
-                        and self.is_observed_free(candidate)
-                        and not self.is_occupied(candidate)
-                    ):
+                    if self._qualified_free(candidate):
                         clear_keys.add(candidate)
                         continue
                     if _segment_hits_box(
@@ -1864,19 +1906,24 @@ class MetricVoxelMap:
             raise ValueError("local occupancy time must be finite and nonnegative")
         center = _point(center_m)
         candidates: list[VoxelKey] = []
+        half = self.resolution_m / 2.0
+        radius_squared = radius_m**2
         for key in self._occupied_keys:
             evidence = self._evidence[key]
             age = now_monotonic_seconds - evidence.latest_monotonic_seconds
             if age < -0.05 or age > maximum_age_seconds:
                 continue
-            voxel_center = _point(self.center_for(key))
+            x, y, z = self._center_point_for_key(key)
             # Include cells touching the query sphere even if their center is
             # outside it. Omitting the near face would erase measured volume.
-            distance_squared = sum(
-                max(abs(a - b) - self.resolution_m / 2.0, 0.0) ** 2
-                for a, b in zip(center, voxel_center, strict=True)
-            )
-            if distance_squared <= radius_m**2:
+            dx = abs(x - center[0]) - half
+            dy = abs(y - center[1]) - half
+            dz = abs(z - center[2]) - half
+            if dx > radius_m or dy > radius_m or dz > radius_m:
+                continue
+            # Keep the same sum (including compensated float summation) on
+            # the boundary. Spatial keys already belong to this metric map.
+            if sum((max(dx, 0.)**2, max(dy, 0.)**2, max(dz, 0.)**2)) <= radius_squared:
                 candidates.append(key)
         result: list[dict[str, float | str]] = []
         origin = _point(self.minimum_bound_m)

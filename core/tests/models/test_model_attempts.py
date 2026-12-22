@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel, ValidationError, field_validator
 
-from dronedream_agent_core.contracts import IntentArtifact, TaskGraphArtifact
+from dronedream_agent_core.contracts import CompletionAssessment, IntentArtifact, TaskGraphArtifact
 from dronedream_agent_core.model_harness.model_port import (
     FailoverStructuredModelPort,
     ModelConfigurationError,
@@ -56,6 +56,46 @@ def test_model_invocation_reason_code_is_machine_safe() -> None:
             attempts_used=1,
             reason_code="1_non-machine-code",
         )
+
+
+def test_single_capture_schema_binds_references_but_leaves_the_verdict_open(monkeypatch):
+    port = StructuredModelPort(
+        "local", api_key="test", settings=ProviderSettings(
+            name="local", model="local", api_key_env="TEST_API_KEY",
+            base_url="https://example.invalid/v1", api_style="chat-completions",
+            supports_json_schema=True,
+        ),
+    )
+    frame = {"step_id": "capture", "record_sha256": "a" * 64, "image_sha256": "b" * 64}
+    requests = []
+
+    def submit(**request):
+        requests.append(request["response_format"]["json_schema"]["schema"])
+        answer = {"accepted": False, "observations": [{
+            **frame, "status": "uncertain", "findings": "Haze", "limitations": "Low contrast",
+        }]}
+        return SimpleNamespace(
+            id="capture", usage=None,
+            choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(answer)))],
+        )
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=submit)))
+    monkeypatch.setattr(port, "_request_client", lambda *_: client)
+    monkeypatch.setattr(port, "_chat_input", lambda text, media: text)
+    for frames in ([frame], [frame, {**frame, "step_id": "second"}]):
+        result, *_ = port._chat_call(
+            output_type=CompletionAssessment, instructions="Assess the provided image.",
+            input_json=json.dumps({"observation_evidence_scope": {"frames": frames}}),
+            repair_errors=[], multimodal=[{}],
+        )
+        assert not result.accepted
+    single, multiple = requests
+    assert multiple == CompletionAssessment.model_json_schema()
+    assert "observations" in single["required"]
+    citation = single["$defs"]["CompletionObservationAssessment"]["properties"]
+    assert {name: citation[name]["const"] for name in frame} == frame
+    assert "const" not in citation["status"]
+    assert "const" not in single["properties"]["accepted"]
 
 
 def test_model_output_diagnostic_records_shape_without_content() -> None:
@@ -639,6 +679,7 @@ def test_responses_json_mode_preserves_dynamic_task_arguments() -> None:
         ("deepseek", "deepseek-v4-flash", "max_tokens"),
         ("openai", "gpt-5.4", "max_completion_tokens"),
         ("openai", "gpt-4.1", "max_completion_tokens"),
+        ("local", "vision", "max_tokens"),
     ],
 )
 def test_chat_calls_use_provider_token_budget_and_thinking_policy(
@@ -653,6 +694,7 @@ def test_chat_calls_use_provider_token_budget_and_thinking_policy(
             api_key_env="TEST_API_KEY",
             base_url="https://example.invalid/v1",
             api_style="chat-completions",
+            supports_json_schema=provider == "local",
         ),
         api_key="not-a-real-secret",
     )
@@ -696,6 +738,13 @@ def test_chat_calls_use_provider_token_budget_and_thinking_policy(
 
     assert artifact.goal == "inspect gate"
     assert completions.request[token_key] == 1152
+    if provider == "local":
+        assert completions.request["response_format"] == {
+            "type": "json_schema",
+            "json_schema": {"name": "IntentArtifact", "schema": IntentArtifact.model_json_schema()},
+        }
+    else:
+        assert completions.request["response_format"] == {"type": "json_object"}
     assert ("max_tokens" in completions.request) != ("max_completion_tokens" in completions.request)
     if provider == "kimi":
         assert completions.request["extra_body"] == {"thinking": {"type": "disabled"}}

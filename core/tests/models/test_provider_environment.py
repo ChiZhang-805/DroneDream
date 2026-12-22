@@ -4,6 +4,18 @@ import pytest
 from dronedream_agent_core.model_harness.model_port import ModelConfigurationError, ProviderSettings
 
 
+def test_custom_schema_decoding_requires_explicit_capability(monkeypatch):
+    monkeypatch.setenv("LOCAL_BASE_URL", "http://127.0.0.1:8080/v1")
+    monkeypatch.delenv("LOCAL_SUPPORTS_JSON_SCHEMA", raising=False)
+    assert not ProviderSettings.from_env("local").supports_json_schema
+    monkeypatch.setenv("LOCAL_SUPPORTS_JSON_SCHEMA", "true")
+    assert ProviderSettings.from_env("local").supports_json_schema
+    assert not ProviderSettings.from_env("openai").supports_json_schema
+    monkeypatch.setenv("LOCAL_SUPPORTS_JSON_SCHEMA", "yes")
+    with pytest.raises(ModelConfigurationError, match="SUPPORTS_JSON_SCHEMA"):
+        ProviderSettings.from_env("local")
+
+
 @pytest.mark.parametrize("provider,prefix,url", [
     ("kimi", "KIMI", "https://api.moonshot.ai/v1"),
     ("deepseek", "DEEPSEEK", "https://api.deepseek.com"),

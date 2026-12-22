@@ -95,7 +95,7 @@ _SCENARIO_CONFIGS: dict[str, dict[str, Any]] = {
     "actuator_delay": {"delay_ms": 80.0},
     "custom": {"profile": "synthetic-cross-scenario"},
 }
-_PARAMETER_CHOICES: dict[str, tuple[float, ...]] = {
+LANDSCAPE_CHOICES: dict[str, tuple[float, ...]] = {
     "kp_xy": (0.8, 1.0, 1.1, 1.2, 1.3, 1.4),
     "kd_xy": (0.2, 0.25, 0.3, 0.35, 0.4),
     "ki_xy": (0.03, 0.05, 0.07),
@@ -103,7 +103,7 @@ _PARAMETER_CHOICES: dict[str, tuple[float, ...]] = {
     "accel_limit": (4.0, 4.5, 5.0),
     "disturbance_rejection": (0.5, 0.75, 1.0),
 }
-_BASELINE_PARAMETERS = {
+LANDSCAPE_BASELINE = {
     "kp_xy": 1.0,
     "kd_xy": 0.2,
     "ki_xy": 0.05,
@@ -159,7 +159,7 @@ class SimulationCoverageArtifact(_FrozenModel):
     failed_requirements: tuple[str, ...]
 
 
-def _canonical_sha256(value: object) -> str:
+def landscape_digest(value: object) -> str:
     payload = json.dumps(
         canonical_optimizer_seed_value(value),
         sort_keys=True,
@@ -201,20 +201,20 @@ def _optimizer_transcript_evidence_payload(
 
 
 def _optimizer_transcript_sha256(transcript: list[dict[str, object]]) -> str:
-    return _canonical_sha256(_optimizer_transcript_evidence_payload(transcript))
+    return landscape_digest(_optimizer_transcript_evidence_payload(transcript))
 
 
-def _search_space() -> SearchSpace:
+def landscape_space() -> SearchSpace:
     return SearchSpace(
         [
             ParameterDomain(
                 name=name,
-                baseline=_BASELINE_PARAMETERS[name],
+                baseline=LANDSCAPE_BASELINE[name],
                 minimum=min(choices),
                 maximum=max(choices),
                 choices=choices,
             )
-            for name, choices in _PARAMETER_CHOICES.items()
+            for name, choices in LANDSCAPE_CHOICES.items()
         ]
     )
 
@@ -242,7 +242,7 @@ def _scenario_suite() -> ScenarioSuiteConfig:
     return ScenarioSuiteConfig(cases=[*training, *holdout])
 
 
-def _job_config() -> JobConfig:
+def landscape_job() -> JobConfig:
     return JobConfig(
         track_type="circle",
         start_point_x=0.0,
@@ -269,8 +269,8 @@ def _campaign_spec() -> dict[str, object]:
         "initial_design_size": _INITIAL_DESIGN_SIZE,
         "generation_count": _GENERATION_COUNT,
         "batch_size": _BATCH_SIZE,
-        "parameter_choices": {name: list(values) for name, values in _PARAMETER_CHOICES.items()},
-        "baseline_parameters": _BASELINE_PARAMETERS,
+        "parameter_choices": {name: list(values) for name, values in LANDSCAPE_CHOICES.items()},
+        "baseline_parameters": LANDSCAPE_BASELINE,
         "scenario_suite": suite.model_dump(mode="json"),
         "job_config": {
             "track_type": "circle",
@@ -298,7 +298,7 @@ def _evaluate_parameters(
     holdout: bool,
 ) -> tuple[float, dict[str, float], bool]:
     adapter = MockSimulatorAdapter()
-    job = _job_config()
+    job = landscape_job()
     by_scenario: dict[str, float] = {}
     all_pass = True
     for case in suite.cases:
@@ -470,8 +470,8 @@ def _exhaustive_oracle(
     best_feasibility_rank = 1
     tie_count = 0
     candidate_count = 0
-    names = tuple(_PARAMETER_CHOICES)
-    for values in itertools.product(*(_PARAMETER_CHOICES[name] for name in names)):
+    names = tuple(LANDSCAPE_CHOICES)
+    for values in itertools.product(*(LANDSCAPE_CHOICES[name] for name in names)):
         parameters = dict(zip(names, values, strict=True))
         candidate_count += 1
         loss, _by_scenario, all_pass = _evaluate_parameters(
@@ -508,7 +508,7 @@ def run_simulation_coverage_campaign() -> SimulationCoverageArtifact:
     """Run optimizer search, disjoint holdout, and the exact finite oracle."""
 
     suite = _scenario_suite()
-    space = _search_space()
+    space = landscape_space()
     baseline = _point(space.baseline(), suite=suite)
     selected, transcript = _optimizer_search(space=space, suite=suite)
     oracle, oracle_count, oracle_tie_count = _exhaustive_oracle(suite=suite)
@@ -590,7 +590,7 @@ def run_simulation_coverage_campaign() -> SimulationCoverageArtifact:
         simulator_backend="mock",
         mock_landscape_schema=MOCK_LANDSCAPE_SCHEMA_VERSION,
         physical_fidelity=False,
-        campaign_spec_sha256=_canonical_sha256(_campaign_spec()),
+        campaign_spec_sha256=landscape_digest(_campaign_spec()),
         optimizer_transcript_sha256=_optimizer_transcript_sha256(transcript),
         optimizer_strategy="optimizer_portfolio",
         optimizer_seed=_OPTIMIZER_SEED,

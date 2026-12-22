@@ -738,6 +738,26 @@ def _frame(*, sequence: int = 1, observed_at_unix_ms: int = 1_000) -> OnboardPer
     )
 
 
+def test_tracking_and_fusion_share_validated_rays_and_reject_stale_frames():
+    from dronedream_agent_core.sensors.depth_tracker import DepthMotionTracker
+
+    tracker = DepthMotionTracker()
+    fusion = RuntimePerceptionFusion(world=_world(), accepted_sensor_ids={"front-lidar"},
+                                     minimum_rays_per_frame=8)
+    frame = _frame()
+    with pytest.raises(ValueError, match="PERCEPTION_FRAME_STALE"):
+        fusion.ingest(frame, tracker=tracker, received_at=1., now_unix_ms=9999)
+    assert tracker._sequence == 0 and fusion.frozen_frame is None
+    fusion.ingest(frame, tracker=tracker, received_at=1., now_unix_ms=1000)
+    assert tracker._sequence == fusion.frozen_frame.sequence == 1
+    frame.range_rays.clear()
+    assert len(fusion.frozen_frame.range_rays) >= 8
+    with pytest.raises(ValueError, match="SCAN_CLOCK_MISMATCH"):
+        fusion.ingest(_frame(sequence=2, observed_at_unix_ms=1100),
+                      tracker=tracker, received_at=1.2, now_unix_ms=1100)
+    assert tracker._sequence == fusion.frozen_frame.sequence == 1
+
+
 def _tracked_frame(
     *, sequence: int, observed_at_unix_ms: int, obstacle_x: float, obstacle_speed_x: float
 ) -> OnboardPerceptionFrame:

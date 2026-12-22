@@ -21,6 +21,25 @@ spec.loader.exec_module(city_obj)
 
 
 class SceneParsingTest(unittest.TestCase):
+    def test_map_index_lives_outside_inputs_and_recovers_missing_arrays(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            scene = root / "Assets/maps/photogrammetry/shore"
+            source = scene / "extracted/shore.obj"
+            source.parent.mkdir(parents=True)
+            source.write_text("v 0 0 0\nvt 0 0\nusemtl wall\nf 1/1/1 1/1/1 1/1/1\n")
+            cache = root / "Caches/geometry/shore"
+            self.assertEqual(city_obj.index_directory(source), cache)
+            self.assertEqual(city_obj.index_directory(source, scene / "index"), cache)
+            self.assertEqual(city_obj.index_directory(source, root / "custom"), root / "custom")
+            expected = city_obj.index_obj(source, cache)
+            (cache / "v.bin").unlink()
+            (cache / "vt.bin").write_bytes(b"x")
+            self.assertEqual(city_obj.index_obj(source, cache), expected)
+            self.assertEqual((cache / "v.bin").stat().st_size, 24)
+            self.assertEqual((cache / "vt.bin").stat().st_size, 8)
+            self.assertFalse((scene / "index").exists())
+
     def test_external_scene_cannot_expand_xml_entities(self):
         path = Path(__file__).resolve().parents[1] / "simulators/benchmark-city.py"
         spec = importlib.util.spec_from_file_location("city_benchmark", path)

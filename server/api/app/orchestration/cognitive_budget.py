@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -32,6 +31,7 @@ from app.benchmarking.adaptive_triggers import (
     BENCHMARK_ADAPTIVE_TRIGGER_POLICY_VERSION,
 )
 from app.json_boundaries import canonical_json as canonical_json
+from app.json_boundaries import finite_number
 from app.json_boundaries import json_digest as sha256_json
 from app.optimization.outcome_taxonomy import (
     classify_trial_outcome,
@@ -909,17 +909,10 @@ def cognitive_turn_counts(
     return attempted, succeeded
 
 
-def _number(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    numeric = float(value)
-    return numeric if math.isfinite(numeric) else None
-
-
 def _near_threshold(job: models.Job, snapshot: HarnessEvidenceSnapshot) -> bool:
     for candidate in snapshot.candidates:
-        rmse = _number(candidate.metrics.get("rmse"))
-        max_error = _number(candidate.metrics.get("max_error"))
+        rmse = finite_number(candidate.metrics.get("rmse"))
+        max_error = finite_number(candidate.metrics.get("max_error"))
         if (
             job.target_rmse is not None
             and rmse is not None
@@ -947,9 +940,9 @@ def _usable_metric(trial: models.Trial) -> bool:
     return bool(
         trial.status == "COMPLETED"
         and metric is not None
-        and _number(metric.rmse) is not None
-        and _number(metric.max_error) is not None
-        and _number(metric.completion_time) is not None
+        and finite_number(metric.rmse) is not None
+        and finite_number(metric.max_error) is not None
+        and finite_number(metric.completion_time) is not None
     )
 
 

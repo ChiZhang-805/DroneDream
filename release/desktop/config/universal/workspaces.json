@@ -108,14 +108,14 @@
     },
     {
       "path": "apps/web/src/pages/ExperimentAssistant.tsx",
-      "sha256": "0ddce04c0c9b7d4573e7023984900308f5169a51728017a4c4d2c1aa27235f19",
+      "sha256": "8ccc37fb2743be24eea59530d2b61d5dfab239bde539c7cec3d93f15a013eef8",
       "donorEdition": "lab",
       "donorBlob": "c0bcfc6042582014a35e28ce2ff1f01bde3f44ad",
       "integration": "semantic-active-universal-workspace-theme"
     },
     {
       "path": "apps/web/src/styles.css",
-      "sha256": "421570112271ae85467fc8cdab660ffd0c3ac2f92c593d4a7f65ec3ed58bc87b",
+      "sha256": "c767b213b42e00ed90d2490300debbec0a93e2c4482b9537de3b9fc1de61a730",
       "donorEdition": "lab",
       "donorBlob": "96deedb311f92dc2b7a058f9a61324509f9dd702",
       "integration": "semantic-universal-workspaces-and-canonical-navigation-theme"
@@ -129,7 +129,7 @@
     },
     {
       "path": "apps/web/src/router.tsx",
-      "sha256": "2bf01f2fc98536edea00a5f3eccf2848682cc0321e7773698b3842927f247fd0",
+      "sha256": "9b193be97c8d0f6ead082aead9762dd0c3c39f546613ee0264c4ab25140a95bc",
       "donorEdition": "universal",
       "donorBlob": "307f4e0784ff125f883031daefe7d2c1cd4ea7dc",
       "integration": "semantic-universal-workspace-routing-and-shared-locale"

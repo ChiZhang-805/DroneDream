@@ -101,11 +101,11 @@ function numberedBuildingFootprints(footprints: CatalogBuildingFootprint[]): Arr
     .map((footprint, index) => ({ ...footprint, number: String(index + 1).padStart(3, "0") }));
 }
 
-export function catalogMapModel(geometry: CatalogMapGeometry, space: "preview" | "enu" = "preview"): { root: THREE.Group; buildings: THREE.Mesh[] } {
+export function catalogMapModel(geometry: CatalogMapGeometry, space: "preview" | "enu" = "preview", localTexture?: string): { root: THREE.Group; buildings: THREE.Mesh[] } {
   const root = new THREE.Group();
   const base = import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
   const terrainTexture = geometry.texture_url
-    ? new THREE.TextureLoader().load(`${base}${geometry.texture_url}`)
+    ? new THREE.TextureLoader().load(localTexture ?? `${base}${geometry.texture_url}`)
     : null;
   if (terrainTexture) {
     terrainTexture.colorSpace = THREE.SRGBColorSpace;

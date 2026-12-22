@@ -8,6 +8,7 @@ DroneDream is a unified workspace for natural-language drone missions and PX4 pa
 
 ## Updates
 
+- **Dec 20, 2026** — Added Free Flight with manual, assisted and autonomous controls.
 - **Dec 18, 2026** — Updated the shared Runtime for all five editions.
 - **Dec 17, 2026** — Added four flight views. Give Orbit a spin!
 - **Dec 17, 2026** — Open-sourced the flight engine.

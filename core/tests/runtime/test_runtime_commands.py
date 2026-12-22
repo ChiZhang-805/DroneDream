@@ -254,6 +254,25 @@ def test_local_safety_target_uses_stable_content_identity_without_route_context(
     assert first["navigation_goal_position_m"] == first["target_position_m"]
 
 
+@pytest.mark.parametrize(("anchor", "recovery", "heading", "forward"), [
+    (None, False, None, False), ([12., 10.], True, None, False),
+    ([12., 10.], False, 30., False), ([12., 10.], False, None, True),
+])
+def test_cruise_feedback_reaches_inspection_approach_only(tmp_path, anchor, recovery,
+                                                         heading, forward):
+    executor = _load_executor()
+    path = tmp_path / "target.json"
+    executor._publish_local_safety_target(
+        path=path, setpoint=SimpleNamespace(north_m=1., east_m=2., down_m=-.7, yaw_deg=0.),
+        coordinate_contract=_two_segment_track().coordinate_contract,
+        navigation_goal_id="observation-leg", control_profile="precision",
+        action_checkpoint_goal=True, tracking_recovery_active=recovery,
+        navigation_goal_heading_ned_deg=heading, inspection_xy=anchor,
+        cruise_receipt={"sequence": 9},
+    )
+    assert ("cruise_receipt" in json.loads(path.read_text())) is forward
+
+
 @pytest.mark.parametrize("mode", ["model-rate", "route-heading-assist"])
 def test_zero_model_yaw_hands_over_only_with_explicit_assistance(mode: str) -> None:
     executor = _load_executor()
@@ -1065,8 +1084,9 @@ def test_local_safety_slowdown_advances_after_one_safe_controller_tick(
     )
 
 
-def test_local_safety_recovery_window_rolls_over_without_terminal_landing(
-    tmp_path: Path,
+@pytest.mark.parametrize("expired", [False, True])
+def test_local_repair_retry_requires_usable_observations(
+    tmp_path: Path, expired: bool,
 ) -> None:
     executor = _load_executor()
     command = _safety_command_fixture(
@@ -1080,6 +1100,8 @@ def test_local_safety_recovery_window_rolls_over_without_terminal_landing(
         command_position_m=Vector3(x=0.1, y=0.2, z=1.5),
         observation_sequence=12,
     )
+    if expired:
+        command.decision.issue_codes[:] = ["OBSERVATION_CONTROL_BUDGET_EXHAUSTED"]
     executor._read_local_safety_command = lambda _args: command
 
     async def ignore_identity_refresh(**_kwargs: Any) -> None:
@@ -1102,6 +1124,7 @@ def test_local_safety_recovery_window_rolls_over_without_terminal_landing(
                 local_safety_command=tmp_path / "command.json",
                 local_safety_repair_timeout_seconds=15.0,
                 local_safety_repair_absolute_timeout_seconds=1e-9,
+                local_safety_required=True,
                 setpoint_rate_hz=1000.0,
             ),
             base=SimpleNamespace(
@@ -1123,6 +1146,10 @@ def test_local_safety_recovery_window_rolls_over_without_terminal_landing(
         )
         return client, applied
 
+    if expired:
+        with pytest.raises(executor.UserDirectedLanding, match="PERCEPTION_RECOVERY_TIMEOUT"):
+            asyncio.run(asyncio.wait_for(exercise(), timeout=2))
+        return
     client, applied = asyncio.run(exercise())
     assert 1 <= len(client.commands) <= 2
     assert applied is client.commands[-1]
@@ -1984,6 +2011,98 @@ def test_controlled_landing_holds_xy_until_near_ground_handoff(monkeypatch, gap)
     assert timing["controlled_offboard_landing"]["status"] == "handoff-ready"
 
 
+@pytest.mark.parametrize("inspection", [False, True])
+def test_refresh_only_coalesces_live_repeat_and_yields_to_new_brake(monkeypatch, inspection):
+    executor = _load_executor()
+    stamp = int(datetime.now(UTC).timestamp()*1000)
+    old = _safety_command_fixture(
+        navigation_goal_id="leg", generated_at_unix_ms=stamp-100,
+        valid_until_unix_ms=stamp+60, decision=SimpleNamespace(action="continue"),
+    )
+    stop = _safety_command_fixture(
+        navigation_goal_id="leg", observation_sequence=2,
+        decision=SimpleNamespace(action="hold"),
+    )
+    observed = SimpleNamespace(stream_healthy=True, dynamic_obstacles=[])
+    packets = iter([old, stop])
+    args = SimpleNamespace(
+        _pace_input=old, _cruise_receipt=dict(goal="leg", command_sha256=sha256_json(old)),
+        _local_safety_receiver=SimpleNamespace(read_latest=lambda: (observed, next(packets))),
+        _measured_transport_reserve_ms=65, setpoint_rate_hz=20.,
+    )
+    sleeps = []
+    client = SimpleNamespace()
+    if inspection:
+        client._observation_heading_active = True
+        client._observation_goal_id = "leg"
+        args._refresh_receipt, args._cruise_receipt = args._cruise_receipt, None
+    async def pause(seconds):
+        sleeps.append(seconds)
+    async def check():
+        await executor._await_route_refresh(
+            args, goal="leg", client=client, base=None,
+            deadline=asyncio.get_running_loop().time()+1.,
+        )
+    monkeypatch.setattr(executor.asyncio, "sleep", pause)
+    monkeypatch.setattr(executor.time, "time", lambda: stamp / 1000.)
+    asyncio.run(check())
+    assert len(sleeps) == 1 and 0 < sleeps[0] <= .003
+    assert old.valid_until_unix_ms == stamp+60
+    monkeypatch.setattr(executor.time, "time", lambda: (stamp+61)/1000.)
+    asyncio.run(check())
+    assert len(sleeps) == 1
+
+
+@pytest.mark.parametrize("bound_ms, peak, waits", [(60, 0, 1), (0, 0, 0), (85, 90, 1), (85, 0, 0)])
+def test_refresh_respects_both_clocks_and_the_actual_dispatch_reserve(
+    monkeypatch, bound_ms, peak, waits,
+):
+    executor = _load_executor()
+    stamp = 1700000000000
+    old = _safety_command_fixture(
+        navigation_goal_id="leg", generated_at_unix_ms=stamp-50,
+        valid_until_unix_ms=stamp+140, decision=SimpleNamespace(action="continue"),
+    )
+    identity = old.observation_sequence, old.generated_at_unix_ms, old.observation_sha256
+    observed = SimpleNamespace(stream_healthy=True, dynamic_obstacles=[])
+    packets = iter([(observed, old), None])
+    args = SimpleNamespace(
+        _pace_input=old, _cruise_receipt=dict(goal="leg", command_sha256=sha256_json(old)),
+        _local_safety_receiver=SimpleNamespace(read_latest=lambda: next(packets)),
+        _measured_transport_reserve_ms=65, setpoint_rate_hz=20.,
+        _channel_deadline=(identity, 10 + bound_ms / 1000),
+        _inspection_last_peak=(old.observation_sequence, peak),
+    )
+    sleeps = []
+
+    async def pause(seconds):
+        sleeps.append(seconds)
+
+    async def check():
+        await executor._await_route_refresh(
+            args, goal="leg", client=SimpleNamespace(), base=None,
+            deadline=asyncio.get_running_loop().time()+1.,
+        )
+
+    monkeypatch.setattr(executor, "monotonic", lambda: 10.)
+    monkeypatch.setattr(executor.asyncio, "sleep", pause)
+    monkeypatch.setattr(executor.time, "time", lambda: stamp / 1000.)
+    asyncio.run(check())
+    assert len(sleeps) == waits
+    assert old.valid_until_unix_ms == stamp + 140
+    assert args._channel_deadline == (identity, 10 + bound_ms / 1000)
+
+
+def test_sitl_lookahead_rolls_but_stops_at_each_barrier():
+    select = _load_executor()._grouped_control_target_index
+    def target(i):
+        return select(schedule_index=i, schedule_length=120, setpoint_rate_hz=20.,
+                      barrier_indices={0, 72, 80}, rolling=True)
+    assert [target(i) for i in (0, 39, 40, 41, 71, 72, 73, 119)] == [
+        0, 67, 68, 69, 72, 72, 80, 119,
+    ]
+
+
 def test_independent_sitl_reference_backpressure_is_bounded_and_yields_to_recovery():
     due = _load_executor()._reference_due
     args = SimpleNamespace(independent_route_control=True, gazebo_vehicle_model_name="sim")
@@ -1995,6 +2114,9 @@ def test_independent_sitl_reference_backpressure_is_bounded_and_yields_to_recove
     ]
     assert not due(args, tracking_ready=False, lag_m=2.2, limit_m=2.)
     assert args._lag_wait_ticks == 0
+    args._last_tracking_goal_distance_m = .8
+    assert not due(args, tracking_ready=True, lag_m=.2, limit_m=1.5, speed=.1)
+    assert due(args, tracking_ready=True, lag_m=.04, limit_m=1.5, speed=.2)
     args.gazebo_vehicle_model_name = None
     assert due(args, tracking_ready=True, lag_m=1.7, limit_m=2.)
 
@@ -4045,6 +4167,21 @@ def test_independent_route_control_rejects_truth_fitted_offset() -> None:
         args=args,
         command=command(Vector3(x=0.0, y=0.0, z=0.01)),
     )
+
+
+def test_amended_ceiling_rejects_pending_fast_command():
+    executor = _load_executor()
+    args = SimpleNamespace(independent_route_control=True, _speed_ceiling_mps=1.2)
+    command = _safety_command_fixture(
+        decision=SimpleNamespace(
+            action="continue", selected_velocity_mps=Vector3(x=1., y=1., z=0.),
+        ),
+        estimator_to_world_position_offset_m=Vector3(x=0., y=0., z=0.),
+    )
+    check = executor._local_safety_command_matches_required_authority
+    assert not check(args=args, command=command)
+    args._speed_ceiling_mps = 1.5
+    assert check(args=args, command=command)
 
 
 def test_model_authority_gap_holds_live_px4_position_not_corrected_gazebo_pose(

@@ -1,5 +1,6 @@
 """3D Tiles selection must not duplicate LODs or lose georeferencing."""
 
+import hashlib
 import json
 import struct
 import sys
@@ -11,10 +12,48 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "maps"))
-from helsinki_photogrammetry import IDENTITY, TileSource, map_region, multiply, unpack_b3dm
+from helsinki_photogrammetry import (
+    IDENTITY,
+    TileSource,
+    map_region,
+    multiply,
+    read_glb,
+    unpack_b3dm,
+)
 
 
 class PhotogrammetryTest(unittest.TestCase):
+    def test_workspace_selection_reuses_only_the_exact_local_tile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "photogrammetry"
+            folder = root / "interactive/park"
+            folder.mkdir(parents=True)
+            source = root / "helsinki/leaf.b3dm"
+            source.parent.mkdir()
+            glb = struct.pack("<4sII", b"glTF", 2, 12)
+            raw = struct.pack("<4s6I", b"b3dm", 1, 40, 0, 0, 0, 0) + glb
+            source.write_bytes(raw)
+            tile = {
+                "glb": "park.glb",
+                "url": "https://kartta.hel.fi/3d/mesh/Helsinki_2024/leaf.b3dm",
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "bytes": len(raw),
+                "rtc_center_ecef_m": [0, 0, 0],
+            }
+            self.assertEqual(read_glb(folder, tile), glb)
+            self.assertFalse((folder / "park.glb").exists())
+            for key, value in (
+                ("sha256", "0" * 64), ("rtc_center_ecef_m", [1, 0, 0]),
+                ("url", tile["url"].replace("leaf", "../leaf")), ("glb", "../park.glb"),
+            ):
+                with self.subTest(field=key), self.assertRaises(ValueError):
+                    read_glb(folder, {**tile, key: value})
+            source.unlink()
+            with self.assertRaises(FileNotFoundError):
+                read_glb(folder, tile)
+            (root / "park.glb").write_bytes(glb)
+            self.assertEqual(read_glb(root, tile), glb)
+
     def test_finest_selection_descends_even_when_parent_reports_zero_error(self):
         region = [-0.01, -0.01, 0.01, 0.01, 0, 100]
         leaf = {

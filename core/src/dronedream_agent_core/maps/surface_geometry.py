@@ -314,16 +314,8 @@ def _quadratic_roots(origin, direction, radius):
     return result
 
 
-# 功能：
-#   用三轴平板求交计算盒表面，保留边缘遮挡，同时标记不宜用于配准的边缘或内部起点。
-# 输入：
-#   origin：盒局部坐标中的射线原点，最后一维为 xyz。
-#   direction：同坐标系的射线方向。
-#   half：盒的三个半尺寸。
-#   margin：配准对应点须离边缘留出的距离。
-# 输出：
-#   result：进入参数、法向、面内部标记、面标识和起点位于盒内的标记。
-def _box_hits(origin, direction, half, margin):
+def _box_intervals(origin, direction, half):
+    """Compute ray entry, inside mask and per-axis entries in box coordinates."""
     # 分轴批量计算避免反复建立 N×M×3 中间张量；仍逐轴求交，不能跳过
     # 遮挡面。严格大于比较保留原 argmax 的 x→y→z 同值优先顺序。
     entries, exits, outside, contained = [], [], [], []
@@ -340,6 +332,13 @@ def _box_hits(origin, direction, half, margin):
     leave = np.minimum(np.minimum(exits[0], exits[1]), exits[2])
     hit = ((leave >= np.maximum(enter, 0.)) & (enter > 0.)
            & ~(outside[0] | outside[1] | outside[2]))
+    inside = contained[0] & contained[1] & contained[2]
+    return np.where(hit, enter, np.inf), inside, entries
+
+
+def _box_hits(origin, direction, half, margin):
+    """Keep edge occlusion but reject correspondences within the face margin."""
+    enter, inside, entries = _box_intervals(origin, direction, half)
     axis = np.where(entries[1] > entries[0], 1, 0)
     axis = np.where(entries[2] > np.maximum(entries[0], entries[1]), 2, axis)
     component = np.where(axis == 0, direction[..., 0],
@@ -347,13 +346,11 @@ def _box_hits(origin, direction, half, margin):
     sign = -np.sign(component)
     normals = np.zeros_like(origin)
     interior = np.ones(enter.shape, dtype=bool)
-    distance = np.where(hit, enter, 0.)
+    distance = np.where(np.isfinite(enter), enter, 0.)
     for dim in range(3):
         normals[..., dim] = np.where(axis == dim, sign, 0.)
         point = origin[..., dim] + direction[..., dim] * distance
         interior &= (axis == dim) | (half[..., dim] - np.abs(point) > margin)
-    enter = np.where(hit, enter, np.inf)
-    inside = contained[0] & contained[1] & contained[2]
     result = enter, normals, interior, axis * 2 + (sign > 0), inside
     return result
 

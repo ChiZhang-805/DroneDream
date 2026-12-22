@@ -6,8 +6,8 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const output = path.resolve(process.env.DRONEDREAM_MAP_TEST_OUTPUT || path.join(root, '../artifacts/test-runs/map-library'));
-await mkdir(output, { recursive: true });
+const output = process.env.DRONEDREAM_MAP_TEST_OUTPUT;
+if (output) await mkdir(output, { recursive: true });
 const previews = JSON.parse(await readFile(path.join(root, 'src/features/autonomy/retiredMaps.json'), 'utf8'));
 process.env.VITE_PUBLIC_DEMO_CONSOLE = 'true';
 process.env.VITE_API_BASE_URL = 'http://127.0.0.1:5204';
@@ -21,7 +21,7 @@ const candidatePlugin = {
     if (!candidatePublic) return;
     server.middlewares.use(async (req, res, next) => {
       const pathname = new URL(req.url, 'http://localhost').pathname.replace(/^\/console(?=\/)/, '');
-      if (!/^\/asset-(geometry|previews)\/maps\/[a-z0-9-]+\.(json|jpg|webp)$/.test(pathname)) return next();
+      if (!/^\/assets\/maps\/(?:geometry\/[a-z0-9-]+\.json|images\/[a-z0-9-]+\.(?:jpg|webp))$/.test(pathname)) return next();
       const file = path.join(path.resolve(candidatePublic), pathname.slice(1));
       if (!(await stat(file).catch(() => null))?.isFile()) return next();
       const bytes = await readFile(file);
@@ -34,13 +34,54 @@ const candidatePlugin = {
 };
 const server = await createServer({ root, configFile: path.join(root, 'vite.console.config.ts'), plugins: [candidatePlugin], logLevel: 'warn', server: { host: '127.0.0.1', port: 5204, strictPort: true } });
 let browser;
-const clearDialog = page => page.evaluate(() => {
-  document.querySelector('.account-dialog-backdrop')?.remove();
-  document.querySelectorAll('[inert]').forEach(e => e.removeAttribute('inert'));
-});
+async function clearDialog(page, ready = '.autonomy-repository-grid article') {
+  await page.locator(ready).first().waitFor();
+  await page.evaluate(() => {
+    document.querySelector('.account-dialog-backdrop')?.remove();
+    document.querySelectorAll('[inert]').forEach(e => e.removeAttribute('inert'));
+  });
+}
+
+async function checkImport(browser) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.addInitScript(() => localStorage.setItem("drone-dream:locale", "zh-CN"));
+  await page.goto("http://127.0.0.1:5204/console/autonomy/maps", { waitUntil: "networkidle" });
+  await clearDialog(page);
+  await page.evaluate(() => {
+    window.mapUploadCalls = [];
+    window.__TAURI_INTERNALS__ = { invoke: async (command) => {
+      window.mapUploadCalls.push(command);
+      if (command === "plugin:dialog|open") return "fixture/campus.world";
+      throw new Error(command);
+    } };
+    window.__TAURI__ = { core: { invoke: async (command, args) => {
+      window.mapUploadCalls.push(command);
+      if (command === "stage_map_import_file") return { role: args.role, filePath: "cache/campus.world", name: "campus.world", fileCount: 1 };
+      throw new Error(command);
+    } } };
+  });
+  await page.locator('.autonomy-repository-import > button').click();
+  const dialog = page.locator("dialog.map-import-dialog");
+  await dialog.waitFor({ state: "visible" });
+  if ((await page.evaluate(() => window.mapUploadCalls)).length) throw new Error("Opening Import must not open a picker");
+  if (await dialog.locator("p").count()) throw new Error("Import must not contain explanation paragraphs");
+  if (await dialog.locator(".map-import-slot").count() !== 4) throw new Error("Expected four upload slots");
+  if (output) await page.screenshot({ path: path.join(output, "map-import-waiting.png") });
+  await dialog.locator('.map-import-slot').first().locator('button').click();
+  await dialog.locator('[data-state="uploaded"]').waitFor();
+  for (const width of [1440, 1100, 1920]) {
+    await page.setViewportSize({ width, height: width === 1100 ? 700 : 900 });
+    const bounds = await dialog.boundingBox();
+    if (!bounds || bounds.x < 0 || bounds.x + bounds.width > width + 1) throw new Error(`Dialog overflow at ${width}`);
+    if (output) await page.screenshot({ path: path.join(output, `map-import-uploaded-${width}.png`) });
+  }
+  await page.close();
+}
+
 try {
   await server.listen();
-  browser = await chromium.launch({ channel: 'msedge', headless: true });
+  browser = await chromium.launch({ ...(process.platform === 'win32' && { channel: 'msedge' }), headless: true });
+  await checkImport(browser);
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.addInitScript(() => localStorage.setItem('drone-dream:locale', 'en'));
   await page.goto('http://127.0.0.1:5204/console/autonomy/maps', { waitUntil: 'networkidle' });
@@ -56,6 +97,7 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   await clearDialog(page);
   const grid = page.locator('.autonomy-repository-grid');
+  await grid.locator('article').nth(5).waitFor();
   assert.equal(await grid.locator('article').count(), 6); // Current six maps only; retired demos must not return.
   assert.equal(await grid.locator('.autonomy-repository-delete').count(), 6);
   assert.equal(await page.locator('.autonomy-repository-toolbar').count(), 1);
@@ -87,8 +129,8 @@ try {
     await page.mouse.move(bounds.x + bounds.width / 2 + 120, bounds.y + bounds.height / 2 + 40, { steps: 12 });
     await page.mouse.up();
     await page.waitForTimeout(300);
-    assert.notEqual((await mapCanvas.screenshot()).toString('base64'), initial.toString('base64'), `${name}: 3-D scene must render and rotate`);
-    await page.screenshot({ path: path.join(output, `${name.toLowerCase().replaceAll(' ', '-')}-detail.png`) });
+    assert(!(await mapCanvas.screenshot()).equals(initial), `${name}: 3-D scene must render and rotate`);
+    if (output) await page.screenshot({ path: path.join(output, `${name.toLowerCase().replaceAll(' ', '-')}-detail.png`) });
     await mapDialog.getByRole('button', { name: 'Close', exact: true }).click();
   }
   await grid.locator('article').filter({ hasText: 'Kumpula Campus' }).locator('.autonomy-repository-card-surface').dblclick();
@@ -105,7 +147,7 @@ try {
   await page.mouse.move(canvasBounds.x + canvasBounds.width / 2 + 80, canvasBounds.y + canvasBounds.height / 2 + 30, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(250);
-  assert.notEqual((await canvas.screenshot()).toString('base64'), beforeRotation.toString('base64'));
+  assert(!(await canvas.screenshot()).equals(beforeRotation));
   for (const viewport of [{ width: 1100, height: 700 }, { width: 1920, height: 1080 }]) {
     await page.setViewportSize(viewport);
     assert(await detail.evaluate(el => {
@@ -113,19 +155,19 @@ try {
       const rect = el.getBoundingClientRect();
       return copy.scrollHeight <= copy.clientHeight + 1 && rect.bottom <= innerHeight && rect.top >= 0;
     }));
-    await page.screenshot({ path: path.join(output, `campus-detail-${viewport.width}.png`) });
+    if (output) await page.screenshot({ path: path.join(output, `campus-detail-${viewport.width}.png`) });
   }
   await detail.getByRole('button', { name: 'Close', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.reload({ waitUntil: 'networkidle' }); await clearDialog(page);
-  await page.screenshot({ path: path.join(output, 'map-library.png') });
+  if (output) await page.screenshot({ path: path.join(output, 'map-library.png') });
   const first = grid.locator('article').filter({ hasText: 'Kumpula Campus' });
   await first.locator('.autonomy-repository-delete').click();
   assert.equal(await first.count(), 0);
   await page.reload({ waitUntil: 'networkidle' }); await clearDialog(page);
   assert.equal(await grid.locator('article').filter({ hasText: 'Kumpula Campus' }).count(), 0, 'Deleted default map must remain deleted after reload');
   await page.goto('http://127.0.0.1:5204/console/autonomy', { waitUntil: 'networkidle' });
-  await clearDialog(page);
+  await clearDialog(page, '.assistant-add-button');
   await page.locator('.assistant-add-button').click();
   await page.getByRole('menuitem', { name: 'Select map', exact: true }).hover();
   assert.equal(await page.getByRole('menuitemradio', { name: 'Kumpula Campus', exact: true }).count(), 0, 'Deleted maps must not remain in Select Map');
@@ -137,6 +179,6 @@ try {
       assert.deepEqual(await response.body(), await readFile(path.join(candidatePublic, url.slice(1))));
     }
   }
-  await writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, checkedMaps: mapNames, candidatePublic: candidatePublic || null, retiredDemosRemoved: 7, deletionPersists: true, detailWidths: [1100, 1920] }, null, 2));
-  console.log(output);
+  if (output) await writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, checkedMaps: mapNames, candidatePublic: candidatePublic || null, importWidths: [1440, 1100, 1920], mockedNativeTransport: true, retiredDemosRemoved: previews.length, deletionPersists: true, detailWidths: [1100, 1920] }, null, 2));
+  console.log(output || 'Map library passed');
 } finally { await browser?.close(); await server.close(); }

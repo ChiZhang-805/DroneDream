@@ -8,6 +8,27 @@ from dronedream_agent_core.plugins.files import check_plain_plugin_path, read_pl
 from dronedream_plugin_sdk.protocol import decode_json
 
 
+def plugin_failure_detail(issue: str, *, english: bool) -> tuple[str, str] | None:
+    """Explain only recognized snapshot failures without exposing a user's paths."""
+    if issue in {"PLUGIN_DRIVE_NOT_MOUNTED", "PLUGIN_DRIVE_AMBIGUOUS",
+                 "PLUGIN_DRIVE_UNREADABLE", "WINDOWS_PATH_CANNOT_MAP_TO_WSL"}:
+        return issue, (
+            "Runtime cannot locate the plugin drive. Check that the drive is connected "
+            "and readable by this Windows account, then restart Runtime and retry."
+            if english else "仿真环境无法定位插件所在的磁盘。"
+            "请检查磁盘连接和当前 Windows 账户的读取权限，重启 Runtime 后重试。"
+        )
+    if issue in {"PLUGIN_SNAPSHOT_BUNDLE_MISSING", "PLUGIN_SNAPSHOT_FILE_HASH_DRIFT",
+                 "PLUGIN_SNAPSHOT_DRIFT", "PLUGIN_SNAPSHOT_BUNDLE_UNREADABLE"}:
+        return issue, (
+            "The planned plugin is missing, unreadable or changed. Check the installed "
+            "plugins in this account, then plan the mission again."
+            if english else "任务所需的插件缺失、无法读取或已变更。"
+            "请检查当前账户的插件安装情况，然后重新规划任务。"
+        )
+    return None
+
+
 def mission_outcome_detail(outcome: MissionOutcome | None, *, english: bool) -> str | None:
     """Explain unresolved goal evidence without misreporting a verified flight as a crash."""
     if (outcome is None or not outcome.execution_requirements_met

@@ -1,11 +1,30 @@
 """Select a stable process-local WSL renderer without changing global settings."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 from dronedream_agent_core.graphics.lifetime import prepare_render_process_environment
+
+
+def pace_camera(selected: dict[str, str], original: dict[str, str], profile: str) -> None:
+    """Bound software sensor work in the private Gazebo child environment."""
+    if selected.get("GALLIUM_DRIVER") not in (None, "llvmpipe"):
+        return
+    active = profile == "responsive-control"
+    if "LP_NUM_THREADS" not in original:
+        cores = os.cpu_count() or 4
+        selected["LP_NUM_THREADS"] = str(min(6, max(1, cores - 2))) if active else "4"
+    if active and "LP_NATIVE_VECTOR_WIDTH" not in original:
+        # Keep first-use SIMD compilation bounded when the camera starts
+        # moving. Other renderers and explicit process settings win above.
+        selected["LP_NATIVE_VECTOR_WIDTH"] = "128"
+    if active and "GALLIVM_PERF" not in original:
+        # Avoid long first-use LLVM optimisation stalls during takeoff and
+        # translation. This flag affects llvmpipe, never the PX4 clock.
+        selected["GALLIVM_PERF"] = "nopt"
 
 
 # 功能：
@@ -60,13 +79,12 @@ def select_render_process_environment(environment: dict[str, str]) -> tuple[dict
         # memory over a multi-hour camera session. Long-run acceptance reproduced
         # linear anonymous render-buffer growth on a correctly selected NVIDIA
         # D3D12 adapter. Do not spend a probe or select it in the stable default.
-        # llvmpipe otherwise creates one worker per visible logical CPU; eight
-        # workers preserve real pixels and leave capacity for PX4/MAVSDK.
+        # Bound llvmpipe workers without replacing an explicit CPU budget.
         selected.update(
             GALLIUM_DRIVER="llvmpipe",
             LIBGL_ALWAYS_SOFTWARE="1",
-            LP_NUM_THREADS="8",
         )
+        selected.setdefault("LP_NUM_THREADS", "8")
         receipt.update(
             selection="stable-wsl-software",
             renderer="llvmpipe",

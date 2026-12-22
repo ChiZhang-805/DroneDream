@@ -762,6 +762,13 @@ export interface FlightPerception {
 }
 
 export interface AgentCoreLiveTelemetry {
+  plan_revision_id?: string;
+  pilot?: {
+    mode: "manual" | "assist" | "auto" | "hold";
+    message_id: string | null;
+    sequence: number;
+    outcome: string;
+  };
   simulation_time_ns?: number;
   phase?: string;
   review?: { stage: string; stamp: number };
@@ -1447,10 +1454,29 @@ export function issueAgentCoreCustomModelGrant(
 export function submitAgentCoreRuntimeMessage(
   threadId: string,
   text: string,
-): Promise<Record<string, unknown>> {
+  executionId: string,
+  planRevisionId: string,
+): Promise<{ accepted: boolean; message_id: string; host_execution_id: string }> {
   return requestJson(`/v1/threads/${encodeURIComponent(threadId)}/runtime-message`, {
     method: "POST",
-    body: { text },
+    body: { text, expected_execution_id: executionId, expected_plan_revision_id: planRevisionId },
+  });
+}
+
+export function claimPilot(thread: string, message_id: string) {
+  return requestJson<{ grant_token: string }>(
+    `/v1/threads/${encodeURIComponent(thread)}/operator-takeover-grant`,
+    { method: "POST", body: { message_id, duration_seconds: 300 } },
+  );
+}
+
+export function steerPilot(thread: string, message_id: string, grant_token: string,
+  action: "manual" | "assist" | "resume", axes: number[]) {
+  const [north_mps, east_mps, down_mps, yaw_rate_dps] = axes;
+  return requestJson<{ sequence: number }>(`/v1/threads/${encodeURIComponent(thread)}/operator-control`, {
+    method: "POST",
+    body: { message_id, grant_token, action, north_mps, east_mps, down_mps, yaw_rate_dps,
+      duration_seconds: 0.18 },
   });
 }
 

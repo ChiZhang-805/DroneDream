@@ -106,9 +106,12 @@ def _jsonable_mcp_value(value: Any) -> Any:
 #   path：尚未完成归属、存在性和负载校验的本机路径。
 def _snapshot_bundle_path(value: str) -> Path:
     if os.name != "nt" and (PureWindowsPath(value).drive or value.startswith("\\\\")):
-        from dronedream_agent_core.runtime.windows import windows_drive_path_to_wsl
+        from dronedream_agent_core.runtime.windows import mounted_drive_path
 
-        return Path(windows_drive_path_to_wsl(value))
+        try:
+            return mounted_drive_path(value)
+        except OSError as exc:
+            raise ValueError("PLUGIN_DRIVE_UNREADABLE") from exc
     path = Path(value)
     return path
 
@@ -154,11 +157,14 @@ def _verified_external_manifest(entry: PluginSnapshotEntry) -> tuple[PluginManif
     if manifest.runtime.kind != "mcp-stdio":
         raise ValueError(f"PLUGIN_RUNTIME_NOT_REBUILDABLE:{entry.plugin_id}")
     installed_root = _snapshot_bundle_path(entry.bundle_root)
-    check_plain_plugin_path(installed_root)
-    root = installed_root.resolve()
-    if not root.is_dir():
-        raise ValueError(f"PLUGIN_SNAPSHOT_BUNDLE_MISSING:{entry.plugin_id}")
-    resolve_plugin_command(root, manifest.runtime.command)
+    try:
+        check_plain_plugin_path(installed_root)
+        root = installed_root.resolve()
+        if not root.is_dir():
+            raise ValueError(f"PLUGIN_SNAPSHOT_BUNDLE_MISSING:{entry.plugin_id}")
+        resolve_plugin_command(root, manifest.runtime.command)
+    except PermissionError as exc:
+        raise ValueError(f"PLUGIN_SNAPSHOT_BUNDLE_UNREADABLE:{entry.plugin_id}") from exc
     try:
         verify_plugin_files(root, manifest.file_sha256)
     except (OSError, ValueError) as error:

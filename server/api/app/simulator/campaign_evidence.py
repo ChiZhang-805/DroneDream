@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from app.json_boundaries import file_digest
 from app.json_boundaries import json_digest as _sha256_value
 from app.json_boundaries import pretty_bytes as _pretty_bytes
 from app.simulator.telemetry_evidence import verify_telemetry_semantic_contract
@@ -163,14 +164,6 @@ DEFAULT_TRIAL_SPECS = (
 
 def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -719,7 +712,7 @@ def _validate_scenario(
             raise ValueError("static-obstacle Gazebo acknowledgement is invalid")
         sdf_sha = _require_sha256(entity.get("sdf_sha256"), field="obstacle SDF SHA-256")
         sdf_files = sorted((trial_dir / "scenario_obstacles").glob("*.sdf"))
-        if len(sdf_files) != 1 or _sha256_file(sdf_files[0]) != sdf_sha:
+        if len(sdf_files) != 1 or file_digest(sdf_files[0]) != sdf_sha:
             raise ValueError("static-obstacle SDF bytes do not match applied evidence")
     else:
         raise ValueError(f"unsupported campaign scenario {scenario}")
@@ -728,7 +721,7 @@ def _validate_scenario(
         "verification_status": "verified_applied",
         "requested_effects": effect_ids,
         "applied_effects": [effect_id],
-        "evidence_sha256": f"sha256:{_sha256_file(trial_dir / 'scenario_effects.applied.json')}",
+        "evidence_sha256": f"sha256:{file_digest(trial_dir / 'scenario_effects.applied.json')}",
     }
 
 
@@ -752,7 +745,7 @@ def _validate_success_trial(
     if ulog_sha256 is None:
         if not ulog_path.is_file():
             raise ValueError(f"{trial_dir} is missing retained PX4 ULog")
-        ulog_sha = _sha256_file(ulog_path)
+        ulog_sha = file_digest(ulog_path)
     else:
         ulog_sha = _require_sha256(ulog_sha256, field=f"{spec.directory} ULog SHA-256")
 
@@ -922,7 +915,7 @@ def _inventory_and_retain(
     )
     for relative, path in source_files:
         size = path.stat().st_size
-        digest = _sha256_file(path)
+        digest = file_digest(path)
         source_bytes += size
         record: dict[str, Any] = {
             "source_path": relative,
@@ -1149,7 +1142,7 @@ def export_physical_campaign_evidence(
             summary["post_fix_reprocessing"] = {
                 "processor_commit": subject_commit,
                 "path": ("failure-history/probe-nominal-attempt-4/telemetry.reprocessed.json"),
-                "sha256": _sha256_file(reprocessed_path),
+                "sha256": file_digest(reprocessed_path),
                 "bytes": reprocessed_path.stat().st_size,
                 **reprocessed_summary,
                 "claim": (
@@ -1337,7 +1330,7 @@ def _verify_retained_inventory(
             if (
                 not source_file.is_file()
                 or source_file.stat().st_size != source_bytes
-                or _sha256_file(source_file) != source_sha
+                or file_digest(source_file) != source_sha
             ):
                 raise ValueError(f"source inventory file drifted: {source_path}")
         if item.get("retained") is True:
@@ -1354,7 +1347,7 @@ def _verify_retained_inventory(
             if (
                 not retained_file.is_file()
                 or retained_file.stat().st_size != retained_bytes
-                or _sha256_file(retained_file) != retained_sha
+                or file_digest(retained_file) != retained_sha
             ):
                 raise ValueError(f"retained evidence file drifted: {retained_path}")
             compression = item.get("compression")
@@ -1658,7 +1651,7 @@ def verify_physical_campaign_evidence(
             expected_post_fix = {
                 "processor_commit": manifest.get("subject_commit"),
                 "path": ("failure-history/probe-nominal-attempt-4/telemetry.reprocessed.json"),
-                "sha256": _sha256_file(reprocessed_path),
+                "sha256": file_digest(reprocessed_path),
                 "bytes": reprocessed_path.stat().st_size,
                 **telemetry_summary,
                 "claim": (
@@ -1715,7 +1708,7 @@ def verify_physical_campaign_evidence(
         if (
             not path.is_file()
             or path.stat().st_size != artifact.get("bytes")
-            or _sha256_file(path) != artifact.get("sha256")
+            or file_digest(path) != artifact.get("sha256")
         ):
             raise ValueError(f"retained Runtime artifact drifted: {label}")
     runtime_manifest = _load_json(

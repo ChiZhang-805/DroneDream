@@ -203,6 +203,8 @@ pub struct RuntimeStatusReport {
     ready: bool,
     version: Option<String>,
     data_root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_bytes: Option<u64>,
     components: Vec<RuntimeComponent>,
     diagnostics: Vec<String>,
 }
@@ -536,6 +538,7 @@ pub(crate) fn probe_runtime() -> Result<RuntimeStatusReport, String> {
         ready: false,
         version: None,
         data_root: None,
+        image_bytes: None,
         components: vec![RuntimeComponent {
             id: "windows".to_string(),
             label: "Windows 11".to_string(),
@@ -764,6 +767,16 @@ pub(crate) fn probe_runtime() -> Result<RuntimeStatusReport, String> {
             ownership_matches_manifest,
         ),
         version,
+        // Report the logical file length, never a scan of the user's folders.
+        image_bytes: registry_probe
+            .base_path
+            .as_deref()
+            .filter(|_| ownership_matches_manifest)
+            .and_then(|root| {
+                std::fs::symlink_metadata(std::path::Path::new(root).join("ext4.vhdx")).ok()
+            })
+            .filter(|info| info.is_file())
+            .map(|info| info.len()),
         data_root: registry_probe.base_path,
         components,
         diagnostics,

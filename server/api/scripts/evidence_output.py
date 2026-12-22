@@ -3,8 +3,28 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterable
+import csv
+import io
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
+
+BENCHMARKS = Path(__file__).resolve().parents[3] / "artifacts" / "test-runs" / "benchmarks"
+
+
+def csv_bytes(fields: Sequence[str], rows: Iterable[Mapping[str, object]]) -> bytes:
+    """Keep evidence column order and line endings identical on every host."""
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=list(fields), lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    return buffer.getvalue().encode("utf-8")
+
+
+def check_stem(root: Path, name: str, legacy: str) -> str:
+    """Read a historical group only when no part of the current group exists."""
+    if any((root / f"{name}.{ext}").exists() for ext in ("json", "csv", "manifest.json", "sha256")):
+        return name
+    return legacy if (root / f"{legacy}.json").is_file() else name
 
 
 def write_new_evidence_files(

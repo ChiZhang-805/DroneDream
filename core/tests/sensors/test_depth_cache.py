@@ -40,8 +40,13 @@ def test_same_bin_never_reuses_point_containment_result():
     assert index.contains_known_static((.2, .2, .2))
     key = ((0, 0, 0), (0, 0, 0))
     cached = index._candidate_cache[key]
-    assert not index.contains_known_static((1.8, 1.8, 1.8))
+    # 位于同一个包围盒内、球面外，必须复用候选并重新计算精确距离。
+    assert not index.contains_known_static((.29, .29, .29))
     assert index._candidate_cache[key] is cached
+    # 单基元的远端查询应在进入缓存之前被排除，定位余量触及球面时仍须命中。
+    assert not index.contains_known_static((5., .2, .2))
+    assert list(index._candidate_cache) == [key]
+    assert index.contains_known_static((5., .2, .2), uncertainty_m=4.71)
 
 
 # 功能：
@@ -52,14 +57,22 @@ def test_same_bin_never_reuses_point_containment_result():
 #   None：缓存越界或淘汰改变几何结果时测试失败。
 def test_candidate_cache_is_bounded_and_preserves_evicted_geometry(monkeypatch):
     monkeypatch.setattr(_StaticPrimitiveIndex, "_MAX_CACHED_QUERIES", 2)
+    # 不同格中各有可命中的障碍，避免单基元包围盒提前返回。
+    points = [(.2, .2, .2), (5., 5., 5.), (9., 9., 9.)]
     index = _StaticPrimitiveIndex(
-        [dict(center_x=.2, center_y=.2, center_z=.2, radius_m=.1)], exclusion_m=0.)
-    assert index.contains_known_static((.2, .2, .2))
-    index.contains_known_static((5., 5., 5.))
-    assert index.contains_known_static((.2, .2, .2))  # 刷新最近使用顺序。
-    index.contains_known_static((9., 9., 9.))
-    assert len(index._candidate_cache) == 2
-    assert ((2, 2, 2), (2, 2, 2)) not in index._candidate_cache
+        [dict(center_x=x, center_y=y, center_z=z, radius_m=.1) for x, y, z in points],
+        exclusion_m=0.,
+    )
+    first, second, third = [(index._key(point),) * 2 for point in points]
+    assert index.contains_known_static(points[0])
+    assert index.contains_known_static(points[1])
+    assert list(index._candidate_cache) == [first, second]
+    assert index.contains_known_static(points[0])
+    assert list(index._candidate_cache) == [second, first]
+    assert index.contains_known_static(points[2])
+    assert list(index._candidate_cache) == [first, third]
+    assert index.contains_known_static(points[1])
+    assert list(index._candidate_cache) == [third, second]
     for x in range(20, 100):
         assert not index.contains_known_static((float(x), 0., 0.))
         assert len(index._candidate_cache) <= 2

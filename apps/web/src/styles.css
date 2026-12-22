@@ -1368,6 +1368,31 @@ body:has(.autonomy-platform-page),
 }
 
 .flight-screen > .flight-canvas { touch-action: none; object-fit: fill; }
+.flight-pilot {
+  position: absolute;
+  z-index: 6;
+  inset: .6rem auto auto 50%;
+  transform: translateX(-50%);
+  display: flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgb(14 26 32 / 88%);
+  color: white;
+  white-space: nowrap;
+}
+.flight-pilot:focus-visible { outline: 2px solid #afead5; }
+.flight-view .flight-pilot button { padding-inline: .8rem; min-height: 34px; }
+.flight-pilot button[aria-pressed="true"] { background: #acf1d6; color: #103b30; }
+.flight-pilot span:not(:empty) {
+  position: absolute;
+  top: calc(100% + .35rem);
+  left: 50%;
+  translate: -50%;
+  background: rgb(14 26 32 / 85%);
+  padding: .35rem .6rem;
+  border-radius: 7px;
+  font-size: .74rem;
+}
 .flight-bar {
   gap: 0.5rem;
   padding: 0.38rem 0.55rem;

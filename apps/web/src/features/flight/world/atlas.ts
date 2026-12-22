@@ -1,0 +1,716 @@
+// Shared by the simulator worker and the renderer. All geometry is expressed
+// in east/north/up metres. No closures, Three objects or random state on the wire.
+export type Form="box"|"orb"|"drum"|"cone"|"gem"|"roof"|"hoop";
+export type Finish="matte"|"glass"|"light"|"metal"|"water"|"leaf"|"brick"|"wood";
+export type Part=[Form,number,number,number,number,number,number,string,number?,Finish?,number?,number?,number?,number?,number?,number?,number?];
+type Family="village"|"city"|"grove";
+export type Motif={name:string;family?:Family;neighbours?:Family;parts:Part[];asset?:string;spaced?:boolean;facing?:number;lift?:number;float?:number;rare?:boolean;anchor?:number;reach?:number;inverted?:boolean;island?:boolean;cascade?:1|-1};
+export type Design={
+  title:string; sky:string; horizon:string; ground:string; accent:string;
+  ink:number; gloss:number; haze:number; water:number; cover:number; relief:number;
+  watershed?:boolean;habitat?:boolean;slope?:number;motifs:Motif[];foliage?:string;broadleaf?:boolean;
+  street?:number;cloudSea?:boolean;orbital?:boolean;aurora?:boolean;flock?:boolean;next?:Design;
+};
+export type Atlas={seed:number;design:Design;density:number};
+export type Block={
+  form:Form; asset?:string; fork?:boolean; sapling?:boolean; door?:"village"|"city"; x:number;y:number;z:number; w:number;d:number;h:number;
+  yaw:number; color:string; finish:Finish; wave:number; phase:number; group:number;
+  inverted?:boolean;
+  flow?:1|-1;
+  leaded?:boolean;
+  crag?:boolean;
+  arc?:number;
+};
+export const span=96;
+export const sector=(x:number)=>Math.floor((x+span/2)/span);
+export const limit=32768;
+export const roof=91;
+const bounded=(n:unknown,min:number,max:number):n is number=>
+  typeof n==="number" && Number.isFinite(n) && n>=min && n<=max;
+const paint=(x:unknown):x is string=>typeof x==="string" && /^#[a-f0-9]{6}$/i.test(x);
+const title=(x:unknown):x is string=>typeof x==="string" && x.length<=40 &&
+  /^[\p{L}\p{N}][\p{L}\p{N} ·'’-]*$/u.test(x);
+const forms=["box","orb","drum","cone","gem","roof","hoop"];
+const finishes=["matte","glass","light","metal","water","leaf","brick","wood"];
+const number=(v:unknown,defaultValue:number)=>bounded(v,0,1)?v:defaultValue;
+
+// Both imported tours and device suggestions pass through this parser. Never
+// accept URLs, executable tools, shader source or an unbounded repetition loop.
+export function design(input:unknown):Design|undefined {
+  if(!input || typeof input!=="object") return;
+  const a=input as Design;
+  if(!title(a.title)|| !Array.isArray(a.motifs)||a.motifs.length<1||a.motifs.length>8) return;
+  const motifs:Motif[]=[];
+  let budget=0;
+  for(const m of a.motifs) {
+    if(!m || !title(m.name) || motifs.some(o=>o.name.toLowerCase()===m.name.toLowerCase()) ||
+       !Array.isArray(m.parts) || !m.parts.length || m.parts.length>48) return;
+    if(!bounded(m.lift??0,0,48)||!bounded(m.float??0,0,4)) return;
+    const parts:Part[]=[];
+    const seen=new Set<string>();
+    for(const p of m.parts) {
+      if(!Array.isArray(p) || p.length<8 || p.length>17 || p.some(v=>v===null) || !forms.includes(p[0]) ||
+         !bounded(p[1],-40,40)||!bounded(p[2],-40,40)||!bounded(p[3],0,64)||
+         ![p[4],p[5],p[6]].every(n=>bounded(n,.02,64)) || !paint(p[7]) ||
+         !bounded(p[8]??0,-720,720)||!finishes.includes(p[9]??"matte")||
+         !Number.isInteger(p[10]??1)||!bounded(p[10]??1,1,24)||
+         !p.slice(11,14).every(n=>bounded(n,-30,30))||!bounded(p[14]??0,-360,360)||
+         !bounded(p[15]??0,-360,360)||!bounded(p[16]??1,.1,3)) return;
+      // Coincident copies cause flicker. Keep the first surface and avoid
+      // spending either the GPU or the column budget on zero-length arrays.
+      const part=p.slice() as Part;
+      if((part[10]??1)>1 && !part.slice(11,15).some(Boolean)) part[10]=1;
+      const identity=JSON.stringify([...part.slice(0,7),part[8]??0,...((part[10]??1)>1?part.slice(10):[])]);
+      if(seen.has(identity)) continue;
+      seen.add(identity);
+      const repeat=part[10]??1;
+      if(p[3]+(repeat-1)*(p[13]??0)<0) return;
+      budget+=repeat*(p[0]==="hoop"?24:1);
+      if(budget>384) return;
+      parts.push(part);
+    }
+    // A local neural surface has a single immutable, conservative envelope.
+    // Rendering or losing a cached asset can never change a collision column.
+    if(m.asset!==undefined && (typeof m.asset!=="string" || !/^[a-f0-9]{64}$/.test(m.asset) ||
+      parts.length!==1 || parts[0][0]!=="box" || parts[0].length!==8)) return;
+    motifs.push({name:m.name,parts,...(m.asset?{asset:m.asset}:{}),
+      ...(m.asset && bounded(m.facing,-Math.PI,Math.PI)?{facing:m.facing}:{}),
+      ...(m.cascade===1 || m.cascade===-1?{cascade:m.cascade}:{}),
+      ...(m.inverted===true?{inverted:true}:{}),...(m.island===true?{island:true}:{}),
+      ...(!m.asset && (m.family==="village" || m.family==="city" || m.family==="grove")?{family:m.family}:{}),
+      ...(m.asset && m.spaced && (m.neighbours==="village" || m.neighbours==="city" ||
+        m.neighbours==="grove")?{neighbours:m.neighbours}:{}),
+      ...(m.spaced===true?{spaced:true}:{}),lift:m.lift??0,float:m.float??0,rare:m.rare===true,
+      ...(bounded(m.anchor,0,7) && Number.isInteger(m.anchor)?{anchor:m.anchor}:{}),
+      ...(bounded(m.reach,0,1)?{reach:m.reach}:{})});
+  }
+  // Only one crossing. Both sides use the same geometry and mesh ID validation.
+  if(a.next!==undefined && (!a.next || a.next.next!==undefined)) return;
+  const next=a.next && design(a.next);
+  if(a.next && !next) return;
+  const result={title:a.title,sky:paint(a.sky)?a.sky:"#609dd4",horizon:paint(a.horizon)?a.horizon:"#ffe2b8",
+    ground:paint(a.ground)?a.ground:"#80a276",accent:paint(a.accent)?a.accent:"#ffd481",
+    ...(bounded(a.street,.15,1)?{street:a.street}:{}),
+    ...(a.cloudSea===true?{cloudSea:true}:{}),...(a.orbital===true?{orbital:true}:{}),
+    ...(a.aurora===true?{aurora:true}:{}),...(a.flock===true?{flock:true}:{}),
+    ink:number(a.ink,0),gloss:number(a.gloss,.25),haze:number(a.haze,.32),
+    water:number(a.water,0),cover:number(a.cover,.36),relief:number(a.relief,.42),
+    ...(paint(a.foliage)?{foliage:a.foliage}:{}),
+    ...(a.broadleaf===true?{broadleaf:true}:{}),
+    ...(a.watershed===true?{watershed:true}:{}),
+    ...(a.habitat===true?{habitat:true}:{}),...(bounded(a.slope,.15,1.7)?{slope:a.slope}:{}),motifs,...(next?{next}:{})};
+  if(JSON.stringify(result).length<=(next?14440:7200)) return result;
+}
+
+export const across=(scene:Design,name:string)=>
+  scene.motifs.some(m=>m.name===name)?"云海彼岸 "+name:name;
+
+export const motifsOf=(scene?:Design)=>scene?.next?
+  [...scene.motifs,...scene.next.motifs]:scene?.motifs??[];
+
+// UI indices are dense. Physics uses two separate groups of eight so
+// adding a motif in the first district cannot relabel an existing block.
+export function withMotifs(scene:Design,motifs:Motif[]) {
+  const n=scene.motifs.length;
+  return scene.next?{...scene,motifs:motifs.slice(0,n),next:{...scene.next,motifs:motifs.slice(n)}}:
+    {...scene,motifs};
+}
+
+export function seedFor(seed:number,x:number,y:number) {
+  let v=(seed^Math.imul(x,0x9e3779b1))>>>0;
+  v=Math.imul(v^(v>>>16),0x85ebca6b)^Math.imul(y,0xc2b2ae35);
+  v=Math.imul(v^(v>>>16),0x7feb352d);
+  v=Math.imul(v^(v>>>15),0x846ca68b);
+  return (v^(v>>>16))>>>0;
+}
+export function randomAt(seed:number,x:number,y:number) {
+  let v=seedFor(seed,x,y);
+  return ()=>((v=Math.imul(v,1664525)+1013904223>>>0)/4294967296);
+}
+export type Site={x:number;y:number;z:number;name:string;distance:number;overview?:boolean;facing?:number};
+type Band={base:number;top:number};
+export type Tile={x:number;y:number;blocks:Block[];sites:Site[];cells:Float32Array;bands:Map<number,Band[]>};
+const cache=new WeakMap<Atlas,Map<number,Tile>>();
+const key=(x:number,y:number)=>x*65536+y;
+const side=(b:Block)=> {
+  const co=Math.abs(Math.cos(b.yaw)),si=Math.abs(Math.sin(b.yaw));
+  return [(b.w*co+b.d*si)/2,(b.w*si+b.d*co)/2];
+};
+function mark(t:Tile,b:Block) {
+  const [east,north]=side(b),to=b.z+b.h+b.wave;
+  if(to<.22) return;
+  const bottom=Math.max(0,b.z-b.wave);
+  // Each solid stays inside its owner tile. Test cell centres against
+  // the inflated oriented footprint so even thin beams stop a scan.
+  const x=b.x-t.x+span/2,y=b.y-t.y+span/2;
+  const co=Math.cos(b.yaw),si=Math.sin(b.yaw),padding=(Math.abs(co)+Math.abs(si))*.5;
+  for(let j=Math.max(0,Math.floor(y-north));j<Math.min(span,Math.ceil(y+north));j++) {
+    for(let i=Math.max(0,Math.floor(x-east));i<Math.min(span,Math.ceil(x+east));i++){
+      const dx=i+.5-x,dy=j+.5-y;
+      const u=Math.max(0,Math.abs(dx*co+dy*si)-padding)*2/b.w;
+      const v=Math.max(0,Math.abs(dy*co-dx*si)-padding)*2/b.d;
+      if(u>1 || v>1 || (["orb","cone","drum","gem"].includes(b.form) && u*u+v*v>1)) continue;
+      const k=j*span+i;
+      t.cells[k]=Math.max(t.cells[k],to);
+      const column=t.bands.get(k)??[];
+      const prior=column.find(s=>s.top+.01>=bottom && s.base<=to+.01);
+      if(prior) {prior.base=Math.min(prior.base,bottom);prior.top=Math.max(prior.top,to);}
+      else column.push({base:bottom,top:to});
+      t.bands.set(k,column);
+    }
+  }
+}
+
+function assemble(m:Motif,group:number) {
+  const out:Block[]=[];
+  for(const [form,x,y,z,w,d,h,color,yaw=0,finish="matte",count=1,dx=0,dy=0,dz=0,spin=0,bend=0,taper=1] of m.parts) {
+    let east=x,north=y;
+    for(let i=0;i<count;i++){
+      const a=(yaw+i*spin)*Math.PI/180;
+      const f=1+(taper-1)*i/Math.max(1,count-1),angle=i*bend*Math.PI/180;
+      const base={form,...(m.family==="grove" && form==="drum" && z>0?{fork:true}:{}),...(m.asset?{asset:m.asset}:{}),x:east,y:north,z:z+i*dz,w:w*f,d:d*f,h:h*f,yaw:a,color,finish,wave:0,phase:0,group};
+      east+=dx*Math.cos(angle)-dy*Math.sin(angle);
+      north+=dx*Math.sin(angle)+dy*Math.cos(angle);
+      if(form!=="hoop") out.push(base);
+      else for(let j=0;j<24;j++) {
+        const theta=j*Math.PI/12,along=Math.cos(theta)*base.w*.5;
+        const thick=Math.max(base.d,Math.max(base.w,base.h)*.14);
+        out.push({...base,form:"orb",arc:j,x:base.x+along*Math.cos(a),y:base.y+along*Math.sin(a),
+          z:base.z+(1+Math.sin(theta))*base.h*.5-thick*.5,w:thick,d:base.d,h:thick});
+      }
+    }
+  }
+  return out;
+}
+function grove(m:Motif,x:number,y:number,phase:number):Part[]{
+  const rand=randomAt(Math.floor(phase*1e5),Math.floor(x),Math.floor(y));
+  const p:Part[]=[];
+  const trees=1+Math.floor(rand()*3);
+  for(let k=0;k<trees;k++){
+    const a=k*2.4+phase;
+    const r=trees===1?0:3.8+rand()*1.6;
+    const east=r*Math.cos(a),north=r*Math.sin(a);
+    const scale=(k?.44:.76)+rand()*.39;
+    const w=scale*(2.7+rand()*2.4);
+    const height=scale*(2.1+rand()*2.3);
+    const trunk=m.parts[0][7];
+    p.push(["drum",east,north,0,w*.16,w*.16,height,trunk,0,"wood"],
+      ["drum",east,north,height,w,w,scale*4.3,trunk,0,"wood"]);
+    const count=4+Math.floor(rand()*4);
+    for(let n=0;n<count;n++){
+      const t=a+n*2.4,d=w*(.9+rand()*.52);
+      const branch=n===count-1?0:w*.39;
+      p.push(["orb",east+branch*Math.cos(t),north+branch*Math.sin(t),height+scale*(1.37+n*.45),
+        d,d,scale*(3.4+rand()*2.5),m.parts.at(-1)![7],0,"leaf"]);
+    }
+    // Young growth below the canopy breaks up exposed trunks along banks.
+    const bushes=Math.floor(rand()*5);
+    for(let b=0;b<bushes;b++){
+      const t=a+b*2.03,d=1.3+rand()*2;
+      p.push(["orb",east+w*.67*Math.cos(t),north+w*.67*Math.sin(t),0,d,d,d*.62,"#637e37",0,"leaf"]);
+    }
+  }
+  return p;
+}
+
+// A cluster of lanterns shares a plinth. Change the silhouette, tiers and
+// offsets together; the leaded glass is shaded in the same local frame.
+export function spires(height:number,seed:number):Part[]{
+  const rand=randomAt(seed,13,37),parts:Part[]=[];
+  const gold="#f9b85a",ivory="#fff4cd";
+  const palette=["#26ced5","#7172ed","#f85d98","#43b6f5","#aa69ed"];
+  const base=Math.floor(rand()*palette.length);
+  const colour=(i:number)=>palette[(i+base)%palette.length];
+  const broad=height>28;
+  const wings=broad?5:3;
+  parts.push(["drum",0,0,0,14,15,1.1,ivory,0,"matte"],
+    ["drum",0,0,1.1,14.2,15.2,.22,gold,0,"metal"]);
+  const lantern=(x:number,y:number,d:number,h:number,i:number)=>{
+    const cap=d*(.94+rand()*.82),tone=colour(i);
+    const sill=1.32+(h-1.32)*(.34+rand()*.26);
+    parts.push(["drum",x,y,1.32,d,d,sill-1.32,blend(tone,"#142d57",.58),0,"glass"],
+      ["drum",x,y,sill,d*1.12,d*1.12,.38,ivory,0,"matte"],
+      ["drum",x,y,sill+.38,d*.86,d*.86,h-sill-.38,tone,0,"glass"],
+      ["drum",x,y,h,d*1.04,d*1.04,.4,gold,0,"metal"],
+      ["cone",x,y,h+.4,d*1.04,d*1.04,cap,colour(i+1),0,"glass"],
+      ["orb",x,y,h+cap+.28,.44,.44,.65,gold,0,"light"]);
+  };
+  lantern(0,0,broad?6.4:5.6,height,0);
+  for(let i=1;i<=wings;i++){
+    const a=i*Math.PI*2/wings+seed*.01;
+    const h=height*(.29+.49*rand());
+    lantern(Math.cos(a)*4.7,Math.sin(a)*4.7,2.2+rand()*1.5,h,i);
+  }
+  return parts;
+}
+
+// Give each parcel its own random stream so the number of windows cannot
+// move neighbours or landing corridors. All trim goes through mark().
+function residence(m:Motif,x:number,y:number,phase:number,habitat=false):Part[]{
+  const rand=randomAt(Math.floor(phase*1e6),Math.floor(x),Math.floor(y));
+  const pick=(colors:string[])=>colors[Math.floor(rand()*colors.length)];
+  const urban=m.family==="city";
+  if(urban && m.parts[0][0]==="drum" && m.parts.some(a=>a[0]==="cone" && a[9]==="glass"))
+    return spires(10+rand()*27,Math.floor(rand()*1e5));
+  const plaster=pick(urban?["#bbc6cd","#e2d2b4","#9cabae","#e6e1d7"]:
+    ["#faebce","#f4cf9f","#e2b383","#e4e6cf","#d69065","#ffefd6"]);
+  const walls=blend(plaster,m.parts[0][7],.21);
+  const trim=pick(["#694032","#48322d","#415957","#835432"]);
+  const tiles=pick(["#35404a","#753e36","#ab5530","#395e61","#55616b"]);
+  const pane=pick(["#284955","#365968","#456477","#325452"]);
+  const p:Part[]=[];
+  const box=(a:number,b:number,z:number,w:number,d:number,h:number,color:string,finish:Finish="matte")=>
+    p.push(["box",a,b,z,w,d,h,color,0,finish]);
+  const wing=(a:number,b:number,z:number,w:number,d:number,floors:number,entrance:boolean)=>{
+    const height=3.35*floors+(entrance || urban?0:-.26),top=z+height;
+    box(a,b,z,w,d,height,walls,rand()<.3?"brick":"matte");
+    box(a,b,z,w+.16,d+.16,entrance?.42:.36,"#968673","brick");
+    const bays=w>10?5:3,step=w/bays;
+    const facade=b-d/2;
+    for(let k=0;k<floors;k++){
+      const sill=z+k*3.35+.82;
+      for(const side of [-1,1]){
+        const face=b+side*(d/2+.055);
+        const door=side<0 && !k && entrance;
+        if(urban){
+          box(a,face,sill,w-.85,.13,1.99,pane,"glass");
+          box(a,face,sill-.15,w+.06,.39,.15,trim,"metal");
+        } else {
+          const count=door?(bays-1)/2:bays;
+          for(let n=0;n<(door?2:1);n++){
+            const first=a-w/2+step*(.5+n*(count+1));
+            p.push(["box",first,face,sill,step*.57,.13,1.72,pane,0,"glass",count,step],
+              ["box",first,face,sill-.12,step*.69,.34,.12,"#ede2c9",0,"matte",count,step]);
+          }
+        }
+      }
+      for(const side of [-1,1])
+        p.push(["box",a+side*(w/2+.055),b-d*.23,sill,.14,d*.23,1.77,pane,0,"glass",2,0,d*.46]);
+    }
+    if(entrance){
+      box(a,facade-.12,z,1.54,.22,2.61,trim,"wood");
+      box(a,facade-.3,z,2.3,.7,.18,"#b1a48c");
+      const porch=rand()<.45?w*.84:3.16;
+      box(a,facade-.77,z+2.67,porch,1.67,.19,tiles,urban?"metal":"wood");
+      for(const s of [-1,1])
+        box(a+s*(porch/2-.25),facade-1.32,z,.17,.17,2.67,trim,"wood");
+      if(habitat){
+        const life=randomAt(947,Math.floor(x*7),Math.floor(y*9));
+        const side=life()<.5?1:-1;
+        const bench=a+side*step*(bays-1)*.5;
+        const rail=urban?"metal":"wood";
+        const paint=life()<.5?"#a34025":"#316763";
+        // Porches share the building frame. Keep steps and the doorway clear.
+        box(a,facade-.26,z+2.29,1.23,.09,.18,"#ffc777","light");
+        box(bench,facade-.71,z+.44,1.62,.52,.11,trim,rail);
+        box(bench,facade-.48,z+.49,1.62,.09,.44,trim,rail);
+        for(const offset of [-.64,.64]) box(bench+offset,facade-.71,z,.12,.43,.44,trim,rail);
+        const pots=a-side*step*(bays-1)*.5;
+        const petals=life()<.35?"#e8aace":life()<.6?"#ed6c52":"#ffd374";
+        box(pots,facade-.59,z,1.62,.6,.46,paint,"brick");
+        p.push(["orb",pots-.57,facade-.59,z+.35,.57,.51,.52,"#568234",0,"matte",3,.57],
+          ["orb",pots-.59,facade-.59,z+.77,.2,.21,.17,petals,0,"matte",5,.29]);
+        if(!urban && floors>1 && life()>.3){
+          box(a,facade-.55,z+3.32,w*.67,1.14,.15,trim,"wood");
+          box(a,facade-1.04,z+4.27,w*.67,.09,.1,paint,"wood");
+          p.push(["box",a-w*.32,facade-1.04,z+3.46,.07,.08,.82,trim,0,"wood",9,w*.08]);
+          for(const sign of [-1,1]) box(a+sign*w*.32,facade-.56,z+3.46,.09,1,.81,paint,"wood");
+        }else{
+          const stripe=urban?.36:.29;
+          for(let j=0;j<7;j++) box(pots+(j-3)*stripe,facade-.52,z+2.68,stripe,1.12,.16,
+            j%2?paint:"#fff2cd");
+        }
+      }
+    }
+    if(urban){
+      box(a,b,top,w+.54,d+.54,.32,"#737b81","metal");
+      const fins=2+Math.floor(rand()*4);
+      p.push(["box",a-w/2+.27,facade-.18,z,.19,.4,height,"#e2ded6",0,"metal",fins,(w-.54)/(fins-1)]);
+      return top+.32;
+    }
+    const pitch=1.35+rand()*1.46;
+    box(a,b,top,w+.86,d+.89,.23,trim,"wood");
+    p.push(["roof",a,b,top+.23,w+1.05,d+1.14,pitch,tiles]);
+    if(rand()<.62){
+      const cx=a+w*(rand()<.5?-.31:.31),cy=b+d*.19;
+      box(cx,cy,top,.72,.72,pitch+.67,"#9c6952","brick");
+      box(cx,cy,top+pitch+.67,.9,.9,.15,"#654c45");
+    }
+    return top+pitch+.23;
+  };
+  const width=8+rand()*6,depth=6.4+rand()*4.2;
+  const floors=urban?2+Math.floor(rand()*5):1+Math.floor(rand()*2.3);
+  const high=wing(0,0,0,width,depth,floors,true);
+  if(urban){
+    const setback=rand()<.7?wing(width*.08,0,high,width*.73,depth*.76,2+Math.floor(rand()*5),false):high;
+    box(0,0,setback,width*.39,depth*.42,1.61,trim,"metal");
+  }else if(rand()<.65){
+    const side=rand()<.5?-1:1;
+    wing(side*(width/2+3.15),depth*(rand()-.46),0,6.3,depth*.83,Math.max(1,floors-1),false);
+  }
+  return p;
+}
+
+function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:number,phase:number,landmark:boolean,vary:boolean,habitat=false){
+  const build=!landmark && m.family && !m.asset;
+  if(build && m.family!=="grove") {
+    const lane=.12*Math.sin(x/147+y/95);
+    turn=Math.round(turn/(Math.PI/2))*Math.PI/2+lane;
+  }
+  const layout=m.family==="grove"?grove:residence;
+  const parts=assemble(build?{...m,parts:layout(m,x,y,phase,habitat)}:m,index);
+  // Vary the proportions of a whole residence, including its window bays,
+  // instead of moving windows independently of their supports.
+  if(!build && !landmark && !m.asset && vary && parts.some(b=>b.form==="roof") && parts.every(b=>!b.yaw)) {
+    const width=.93+.21*Math.sin(phase);
+    const height=.97+.14*Math.cos(phase);
+    for(const b of parts){
+      b.x*=width;b.w*=width;
+      b.z*=height;b.h*=height;
+      if(b.finish==="glass") b.color=blend(b.color,phase>3?"#102e46":"#3b5142",.35);
+    }
+  }
+  if(!landmark && t.blocks.length+parts.length+(m.island?21+(m.cascade?6:0):0)>512) return;
+  if(!m.lift && !m.float && !m.island && !m.inverted && (m.family==="village" || m.family==="city")){
+    const door=parts.find(b=>b.finish==="wood" && b.z===0 && b.w>1 && b.h>b.w);
+    if(door) door.door=m.family;
+  }
+  let l=Infinity,r=-Infinity,b=Infinity,f=-Infinity,z=Infinity,top=-Infinity;
+  for(const a of parts) {
+    a.yaw+=turn;
+    const [w,d]=side(a),east=a.x*Math.cos(turn)-a.y*Math.sin(turn);
+    a.y=a.x*Math.sin(turn)+a.y*Math.cos(turn);a.x=east;
+    l=Math.min(l,east-w);r=Math.max(r,east+w);
+    b=Math.min(b,a.y-d);f=Math.max(f,a.y+d);
+    z=Math.min(z,a.z);top=Math.max(top,a.z+a.h);
+  }
+  const wave=m.float??0;
+  const variation=m.island && !landmark?8+10*Math.sin(phase*5)+7*Math.cos(x*.042-y*.016):0;
+  const lift=Math.max((m.lift??0)+variation,wave+(m.inverted?5:m.island?14:0));
+  if(m.island && m.inverted && landmark) scale=Math.min(scale,16/(top-z));
+  scale=Math.min(scale,24/(r-l),24/(f-b),(roof-lift-wave-(m.island && m.inverted?4:0))/(top-z));
+  for(const a of parts) {
+    a.x=x+(a.x-(l+r)/2)*scale;a.y=y+(a.y-(b+f)/2)*scale;
+    a.z=lift+(m.inverted?top-a.z-a.h:a.z-z)*scale;
+    if(m.inverted) a.inverted=true;
+    a.w*=scale;a.d*=scale;a.h*=scale;
+    if(!build && !landmark && !m.asset && a.form==="roof")
+      a.color=blend(a.color,phase>3?"#913f2a":"#225b53",.18+.45*Math.abs(Math.sin(phase)));
+    if(!landmark && a.finish==="wood")
+      a.color=blend(a.color,phase>3?"#4d2f20":"#965837",.33);
+    if(m.family==="city" && a.finish==="glass" && m.parts[0][0]==="drum")a.leaded=true;
+    if(a.finish==="water" && a.h>2*Math.max(a.w,a.d) && m.cascade) a.flow=m.cascade;
+    a.wave=wave;a.phase=phase;
+    t.blocks.push(a);mark(t,a);
+  }
+  // Grow the support from the envelope after fitting the building. The rim
+  // moves with its payload and occupies the same swept volume in every LOD.
+  if(m.island){
+    const deck=lift+(m.inverted?(top-z)*scale:0);
+    const radius=Math.min(11.5,Math.max(4.7,Math.max(r-l,f-b)*scale*(.61+.09*Math.cos(phase))));
+    const stone=(form:Form,e:number,n:number,base:number,width:number,h:number,color:string,finish:Finish)=>{
+      const item:Block={form,x:x+e,y:y+n,z:deck+base,w:width,d:width,h,color,finish,
+        yaw:0,wave,phase,group:index};
+      if(form==="gem" && finish==="matte"){item.crag=true;item.inverted=!m.inverted;}
+      t.blocks.push(item);mark(t,item);
+    };
+    const seam=m.inverted?0:-.82;
+    const moss=blend("#4ac5bd","#ffa5cf",.48+.45*Math.sin(phase*4));
+    stone("drum",0,0,seam,radius*1.86,.64,"#67577d","matte");
+    stone("drum",0,0,seam+.64,radius*1.87,.18,moss,"matte");
+    if(m.cascade && !m.inverted && (landmark || Math.cos(phase*13)<.05)){
+      const arc=landmark?-Math.PI/2:phase;
+      // Share the island's actual heave and phase, including in the sweep
+      // used by the range sensor. No water above the deck or below the floor.
+      t.blocks.push({form:"orb",x:x+radius*.9*Math.cos(arc),y:y+radius*.9*Math.sin(arc),z:0,
+        w:3,d:5.4,h:.18,yaw:arc,wave:0,phase,group:index,finish:"water",color:"#52c8d2"});
+      for(let j=-2;j<=2;j++){
+        const angle=arc+j*.87/radius;
+        const drop=deck;
+        const item:Block={form:"drum",x:x+radius*.933*Math.cos(angle),y:y+radius*.933*Math.sin(angle),
+          z:deck-drop,w:.66,d:1.02,h:drop,yaw:angle,wave,phase,group:index,
+          finish:"water",flow:m.cascade,color:blend("#52addc","#b0fff7",.5+.46*Math.sin(j+phase))};
+        t.blocks.push(item);mark(t,item);
+      }
+    }
+    const core=m.inverted?3.2:4+radius*.43;
+    stone("gem",0,0,m.inverted?0:-core,radius*2,core,"#72558f","matte");
+    for(let i=0;i<9;i++){
+      const a=i*2.39996+phase,reach=(.43+.41*Math.abs(Math.cos(phase+i*3.53)))*radius;
+      const e=Math.cos(a)*reach,n=Math.sin(a)*reach;
+      const h=(1.7+.48*(radius-reach))*(1+.24*Math.cos(phase+i*8));
+      const base=m.inverted?.45:-h;
+      stone("gem",e,n,base,Math.min(2*(11.8-reach),radius*.85),m.inverted?2.4:h,
+        blend("#534486","#ec9db5",.32+.26*Math.sin(a*6)),"matte");
+      if(!m.inverted && i%2===0)
+        stone("gem",e,n,base-.83,.23+.3*Math.abs(Math.sin(a)),2,"#81f7ff","light");
+      else if(!m.inverted && m.family==="grove")
+        stone("orb",e,n,-.39,1.3,1.1,moss,"leaf");
+    }
+  }
+  t.sites.push({x,y,z:Math.max(.5,lift+(top-z)*scale*.54),name:m.name,
+    ...(m.asset && (m.facing!==undefined || top-z<.55*Math.max(r-l,f-b))?{overview:true}:{}),
+    ...(m.asset && landmark && !m.inverted && m.facing!==undefined?{facing:m.facing}:{}),
+    distance:Math.max(10,Math.max(r-l,f-b)*scale*.64+7)});
+}
+
+const slots=[[0,31],[-30,21],[30,21],[-30,-9],[30,-9],[0,-31],[-30,-36],[30,-36]];
+// One proposal per sector. Compete by distance across sector boundaries,
+// without relying on which neighbour was visited or rendered first.
+function landmark(a:Atlas,i:number,j:number){
+  const pick=(x:number,y:number)=>{
+    const rank=seedFor(a.seed^0x68bc21eb,x,y);
+    const slot=[1,2,3,4,6,7][rank%6];
+    return {slot,rank,x:x*span+slots[slot][0],y:y*span+slots[slot][1]};
+  };
+  const p=pick(i,j),gap=160-20*a.density;
+  // The launch tile reserves all eight user-selected anchors.
+  if(Math.hypot(p.x,p.y)<gap+48) return;
+  for(let y=j-2;y<=j+2;y++) for(let x=i-2;x<=i+2;x++){
+    if((x===i && y===j) || (!x && !y)) continue;
+    const q=pick(x,y);
+    if(q.rank<p.rank || (q.rank===p.rank && (x<i || (x===i && y<j)))) continue;
+    if(Math.hypot(p.x-q.x,p.y-q.y)<gap+7) return;
+  }
+  return p.slot;
+}
+
+// A crossing occupies the corridor between the first and second
+// northern tiles. Atmosphere follows the observer, collision never does.
+export function passage(d:Design,y:number) {
+  const n=d.next;
+  if(!n || y<=span) return d;
+  if(y>=span*2) return n;
+  const t=y/span-1,w=t*t*(3-2*t);
+  const mix=(a:number,b:number)=>a+(b-a)*w;
+  return {...d,sky:blend(d.sky,n.sky,w),horizon:blend(d.horizon,n.horizon,w),
+    ground:blend(d.ground,n.ground,w),foliage:blend(d.foliage??"#53894d",n.foliage??"#53894d",w),
+    street:mix(d.street??0,n.street??0),water:mix(d.water,n.water),ink:mix(d.ink,n.ink),cover:mix(d.cover,n.cover),
+    haze:mix(d.haze,n.haze),gloss:mix(d.gloss,n.gloss)};
+}
+
+function create(a:Atlas,i:number,j:number):Tile {
+  const crossing=j>=2 && a.design.next;
+  if(crossing) a={...a,design:crossing,seed:seedFor(a.seed,0,2)};
+  const x=i*span,y=j*span,rng=randomAt(a.seed,i,j);
+  const t:Tile={x,y,blocks:[],sites:[],cells:new Float32Array(span*span),bands:new Map()};
+  const {motifs,cover,relief,accent}=a.design;
+  const common=motifs.map((m,k)=>m.rare || (m.spaced && !m.neighbours)?-1:k).filter(k=>k>=0);
+  // Existing saves omit spaced and retain their exact geometry and RNG order.
+  const spaced=motifs.map((m,k)=>!m.rare && m.spaced?k:-1).filter(k=>k>=0);
+  const featured=spaced.length && (i || j)?landmark(a,i,j):undefined;
+  const centre=!i && j===(crossing?2:0);
+  const anchors=new Map<number,number>();
+  if(centre) {
+    const free=new Set(slots.keys());
+    for(const [k,m] of motifs.entries()){
+      const slot=m.anchor!==undefined && free.has(m.anchor)?m.anchor:free.values().next().value!;
+      anchors.set(slot,k);free.delete(slot);
+    }
+  }
+  const district=seedFor(a.seed,Math.floor(i/3),Math.floor(j/3));
+  const broad=a.design.broadleaf;
+  const add=(form:Form,x:number,y:number,z:number,w:number,d:number,h:number,color:string,finish:Finish,sapling=false)=>{
+    const fork=broad && form==="drum" && finish==="wood" && z>0;
+    const item={form,x,y,z,w,d,h,yaw:0,...(sapling?{sapling}:{}),...(fork?{fork}:{}),color,finish,wave:0,phase:0,group:-1};
+    t.blocks.push(item);mark(t,item);
+  };
+  for(const [k,[east,north]] of slots.entries()) {
+    const hero=anchors.has(k);
+    // Smooth, correlated districts span the seams. A motif's reach describes
+    // where along this gradient it thrives. Never use flight order as entropy.
+    const siteX=x+east+(hero?0:rng()*5-2.5);
+    const siteY=y+north+(hero||north===-36?0:rng()*2-1);
+    const belt=.5+.27*Math.sin(siteX/147+a.seed%991)+.23*Math.cos(siteY/116+siteX/218);
+    let n=anchors.get(k),score=-Infinity;
+    if(!hero) for(const id of k===featured?spaced:common) {
+      const bias=motifs[id].reach??(id+.5)/motifs.length;
+      const weight=rng()*.68-Math.abs(bias-belt);
+      if(weight>score){score=weight;n=id;}
+    }
+    if(n!==undefined && (hero || k===featured || (!centre && rng()<(.085+.14*belt)*a.density && (east!==0 || rng()<.3)))) {
+      // Far districts grow related smaller structures, never another copy
+      // of a unique landmark. Local changes do not advance another tile's RNG.
+      // A generated inn remains a landmark. Ordinary parcels still produce
+      // homes, paths and gardens, independently of the local model service.
+      const source=motifs[n];
+      const motif=source.neighbours && !hero && k!==featured ?
+        {...source,asset:undefined,family:source.neighbours} : source;
+      place(t,motif,n,siteX,siteY,hero?1:.46+belt*.42+rng()*.43,hero?0:rng()*Math.PI*2,rng()*6.28,hero,a.design.slope!==undefined,a.design.habitat);
+    } else if(!centre && !common.length && !spaced.length && east && rng()<.16*a.density) {
+      // A world made entirely of unique monuments still has a hinterland.
+      // Carry a material and a silhouette outwards without cloning the subject.
+      const m=motifs[district%motifs.length],p=m.parts[k%m.parts.length];
+      const count=3+Math.floor(rng()*6),angle=rng()*Math.PI*2;
+      for(let k=0;k<count;k++) {
+        const phi=angle+k*2.4,rad=2+Math.sqrt(k)*1.9;
+        const h=(2+9*belt)*(1-k/(count+1));
+        add(p[0]==="hoop"?"drum":p[0],siteX+Math.sin(phi)*rad,siteY+Math.cos(phi)*rad,
+          0,2.6,2.6,h,blend(p[7],a.design.ground,.28),p[9]??"matte");
+      }
+      t.sites.push({x:siteX,y:siteY,z:1+4*belt,name:a.design.title,distance:16});
+    } else if(relief>.04 && rng()<relief*(a.design.slope && cover>.25?.7:1) && east) {
+      const base=relief*(3+rng()*16+15*belt);
+      const width=16+rng()*6,depth=13+rng()*6;
+      // Only new drafts have an explicit slope. Existing addresses retain
+      // their exact cell heights and PRNG sequence, including satellite hills.
+      const slope=a.design.slope,h=slope?Math.min(base,Math.min(width,depth)*slope):base;
+      // A long shoulder with overlapping spurs, instead of one conical
+      // mound and five identical rocks. Keep the same parcel and RNG stream
+      // on revisits. Old addresses retain their measured clearances.
+      if(a.design.watershed){
+        const geo=randomAt(a.seed^0x197a,Math.floor(siteX),Math.floor(siteY));
+        const ridgeX=geo()<.52;
+        const radiusX=Math.min(47.85-Math.abs(siteX-x),Math.abs(siteX-x)-9,14);
+        const radiusY=Math.min(47.85-Math.abs(siteY-y),north===-36?11:13);
+        const shoulder=geo()*1.6-1.14;
+        const rock=blend(a.design.ground,a.design.horizon,.25);
+        const peak=Math.min(h,Math.min(radiusX,radiusY)*(slope??.8)*1.8);
+        for(let part=0;part<6;part++){
+          const u=[0,-.47,.41,-.71,.68,.12][part];
+          const v=part===0?0:.2*Math.sin(u*4+shoulder)+.3*(geo()-.5);
+          const dx=ridgeX?u:v,dy=ridgeX?v:u;
+          const r=part===0?.86:part<3?.57:.38;
+          const wide=2*radiusX*Math.min(1-Math.abs(dx),r*(ridgeX?1:.72));
+          const deep=2*radiusY*Math.min(1-Math.abs(dy),r*(ridgeX?.72:1));
+          const rise=part===0?peak:peak*(.77-.54*Math.abs(u))*(.72+.49*geo());
+          add("gem",siteX+dx*radiusX,siteY+dy*radiusY,0,wide,deep,
+            Math.min(rise,Math.min(wide,deep)*(slope??.8)),rock,"matte");
+        }
+        for(let n=0;n<15;n++) rng();
+        continue;
+      }
+      add("gem",siteX,siteY,0,width,depth,h,blend(a.design.ground,a.design.horizon,.25),"matte");
+      for(let k=0;k<5;k++) {
+        const ex=siteX+rng()*12-6,ny=siteY+rng()*12-6;
+        const peak=h*(.25+rng()*.4);
+        add("gem",ex,ny,0,7,7,slope?Math.min(peak,7*slope):peak,a.design.ground,"matte");
+      }
+    } else {
+      // Patches instead of a uniform forest. Reserve a continuous flight
+      // corridor through the centre, plus the pedestrian lane near launch.
+      const trees=cover*(6+5*a.density)*rng()*(1.35-.7*belt);
+      for(let u=0;u<Math.floor(trees) && t.blocks.length<=(broad?507:508);u++){
+        const ex=siteX+rng()*18-9,ny=siteY+rng()*18-9;
+        if(Math.abs(ex-x)<6) continue;
+        const h=3+rng()*7;
+        if(t.cells[Math.floor(ny-y+48)*span+Math.floor(ex-x+48)]>0) continue;
+        add("drum",ex,ny,0,.38,.38,h*(broad?.23:.64),"#684b44","wood");
+        if(broad) add("drum",ex,ny,h*.22,2.5,2.5,h*.42,"#684b44","wood");
+        const color=blend(a.design.ground,accent,rng()*.46);
+        const variety=a.design.slope!==undefined;
+        const species=seedFor(a.seed,Math.floor(ex*.39),Math.floor(ny*.39));
+        const pine=!broad && (variety ? species%5<(district%2?4:2) : district%2);
+        const spread=variety ? Math.min(1.04,(pine?.67:.79)+(species%17)*.017) : 1;
+        for(let p=0;p<3;p++){
+          const angle=p*2.4+(variety?species%31:0);
+          const width=(3.4-p*.39)*spread*(broad?1.17:1);
+          const offset=variety && pine?.39:.65;
+          add(pine?"cone":"orb",ex+offset*Math.sin(angle),ny+offset*Math.cos(angle),
+            h*(broad?.35+p*.079:.33+p*.11),width,width,h*(broad?.37:variety && pine?.62:.53),color,"leaf");
+        }
+      }
+    }
+  }
+  // A second, independent seed scatters younger stands around clearings.
+  // Respect the original flight lane, banks, houses and existing crowns.
+  // Only new forest drafts opt in, preserving legacy collision fields.
+  if(cover>.25 && (a.design.habitat || motifs.some(m=>m.family==="grove"))){
+    const wild=randomAt(a.seed^0x41c6ce57,i,j);
+    const phase=(a.seed%8191)/115;
+    const patches=a.design.habitat?Math.floor(24*cover+31*cover**2+(a.design.watershed?32*cover:0)):Math.floor(17*cover);
+    for(let patch=0;patch<patches;patch++){
+      const cx=x+wild()*88-44,cy=y+wild()*88-44;
+      const pine=wild()<.44+.26*Math.sin((cx+cy)*.033) && !broad;
+      const rich=.5+.24*Math.sin(cx*.069+phase)+.26*Math.cos(cy*.084);
+      const base=3+6*wild();
+      for(let n=0;n<3+6*rich && t.blocks.length<=509;n++){
+        const t0=n*2.4+wild(),radius=2.4*Math.sqrt(n)+wild()*3;
+        const east=cx+radius*Math.cos(t0),north=cy+radius*Math.sin(t0);
+        if(Math.abs(east-x)<9 || Math.abs(east-x)>44 || Math.abs(north-y)>44) continue;
+        const channel=Math.abs(Math.sin(east*.014-Math.sin(north*.025-phase)*.38-.13*Math.sin(north*.06)));
+        if(a.design.water && channel<a.design.water*.93+.058) continue;
+        const riparian=a.design.habitat && a.design.water && channel<a.design.water+.13;
+        const bush=wild()<(riparian?.46:.27);
+        const w=bush?1.6+wild()*1.8:2.5+wild()*2.6;
+        const r=Math.ceil(w*.5),u=Math.floor(east-x+48),v=Math.floor(north-y+48);
+        let clear=true;
+        for(let row=v-r;row<=v+r && clear;row++)
+          for(let col=u-r;col<=u+r;col++) if(t.cells[row*span+col]){clear=false;break;}
+        if(!clear) continue;
+        const growth=bush?w*.68:base*(.65+wild()*.74)*(a.design.habitat?1.12+.22*rich:1);
+        const height=broad?Math.min(growth,w*1.45):growth;
+        const trunk=bush?0:height*(pine?.21:.35);
+        const shade=blend("#184b3c","#b4bc45",.18+.56*wild());
+        if(!bush) add("drum",east,north,0,w*.087,w*.087,trunk+height*.24,"#634334","wood");
+        add(pine && !bush?"cone":"orb",east,north,trunk,w,w,height-trunk,shade,"leaf",true);
+      }
+    }
+  }
+  if(crossing) for(const b of t.blocks) if(b.group>=0) b.group+=8;
+  if(centre) t.sites.sort((a,b)=>motifs.findIndex(m=>m.name===a.name)-motifs.findIndex(m=>m.name===b.name));
+  return t;
+}
+
+export function blend(a:string,b:string,k:number) {
+  return "#"+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-k)+
+    parseInt(b.slice(i,i+2),16)*k).toString(16).padStart(2,"0")).join("");
+}
+export function tile(a:Atlas,x:number,y:number) {
+  let list=cache.get(a);
+  if(!list) {list=new Map();cache.set(a,list);}
+  const id=key(x,y);
+  let t=list.get(id);
+  if(!t) {
+    t=create(a,x,y);
+    if(list.size>=64) list.delete(list.keys().next().value!);
+    list.set(id,t);
+  }
+  return t;
+}
+export function resident(a:Atlas) {return cache.get(a)?.size??0;}
+
+// A column can hold several disjoint vertical bands. The global route planner
+// uses the upper envelope. Rays and local driving can pass below a suspended part.
+export function elevation(a:Atlas,x:number,y:number,r:number,z=Infinity,above=false) {
+  if(!Number.isFinite(x+y+r)||r<0||r>span || Math.max(Math.abs(x),Math.abs(y))+r>=limit) return Infinity;
+  const left=Math.floor(x-r),right=Math.floor(x+r),bottom=Math.floor(y-r),top=Math.floor(y+r);
+  let high=above?Infinity:0;
+  for(let cy=sector(bottom);cy<=sector(top);cy++) for(let cx=sector(left);cx<=sector(right);cx++){
+    const t=tile(a,cx,cy),ox=t.x-span/2,oy=t.y-span/2;
+    for(let j=Math.max(bottom-oy,0);j<=Math.min(top-oy,span-1);j++)
+      for(let i=Math.max(left-ox,0);i<=Math.min(right-ox,span-1);i++){
+        const k=j*span+i;
+        if(z===Infinity || !t.cells[k]) {
+          if(!above) high=Math.max(high,t.cells[k]);
+          continue;
+        }
+        for(const band of t.bands.get(k)??[]){
+          if(above && band.base>z) high=Math.min(high,band.base);
+          if(!above && band.base<=z) high=Math.max(high,band.top);
+        }
+      }
+  }
+  return high;
+}
+// The launch catalogue remains stable for saves, tours and model indices.
+// Nearby suggestions instead query the same cells that the pilot can reach.
+export function nearby(a:Atlas,x:number,y:number) {
+  const i=sector(x),j=sector(y),sites:Site[]=[];
+  for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++)
+    for(const site of tile(a,i+dx,j+dy).sites) {
+      if(Math.max(Math.abs(site.x),Math.abs(site.y))+site.distance<limit &&
+          Math.hypot(site.x-x,site.y-y)<130) sites.push(site);
+    }
+  return sites;
+}
+export function windowGrid(a:Atlas,x:number,y:number) {
+  const w=span*3,cells=new Float32Array(w*w);
+  const i=sector(x),j=sector(y);
+  for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){
+    const local=tile(a,i+dx,j+dy);
+    for(let row=0;row<span;row++)
+      cells.set(local.cells.subarray(row*span,(row+1)*span),((dy+1)*span+row)*w+(dx+1)*span);
+  }
+  return {x:i*span-w/2,y:j*span-w/2,w,h:w,cells};
+}

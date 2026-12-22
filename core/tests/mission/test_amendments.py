@@ -156,7 +156,10 @@ def test_keyword_mentions_do_not_promote_irreversible_commands() -> None:
 #   text：包含负速度或冲突速度值的改令。
 # 输出：
 #   None：不返回业务数据。
-@pytest.mark.parametrize("text", ["速度-2 m/s", "speed -2 m/s", "speed 1 m/s then 2 m/s"])
+@pytest.mark.parametrize("text", [
+    "速度-2 m/s", "speed -2 m/s", "speed 1 m/s then 2 m/s",
+    "限速每秒-1.5米", "速度每秒0米", "速度每秒6.5米", "速度每秒1米，速度2 m/s",
+])
 def test_speed_parser_never_drops_a_minus_sign_or_picks_one_of_conflicting_values(text) -> None:
     with pytest.raises(ValueError, match="SPEED_AMBIGUOUS_OR_OUT_OF_RANGE"):
         _classified(text, "set_speed")
@@ -169,6 +172,12 @@ def test_speed_parser_never_drops_a_minus_sign_or_picks_one_of_conflicting_value
 # 输出：
 #   None：不返回业务数据。
 def test_speed_parser_and_directive_are_strict_without_aliasing_parameters() -> None:
+    limit = _classified("接下来把速度限制在每秒1.5米，其他任务照旧。", "set_speed")
+    assert limit["parameters"]["maximum_speed_mps"] == 1.5
+    directive = _conservative_directive(
+        classification=SimpleNamespace(**limit), acknowledgement=None, prepared=None
+    )
+    assert directive["issue_codes"] == []
     assert _classified("速度5.5米每秒", "set_speed")["parameters"]["maximum_speed_mps"] == 5.5
     parameters = {"maximum_speed_mps": True, "nested": [1]}
     classification = SimpleNamespace(

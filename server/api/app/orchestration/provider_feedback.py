@@ -10,11 +10,11 @@ feedback steer the next optimization decision.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from app import models, schemas
+from app.json_boundaries import finite_number
 from app.optimization.candidate_evidence import (
     candidate_evidence_chain_matches_current,
     candidate_evidence_receipt_required,
@@ -56,13 +56,6 @@ class CandidateFeedbackView:
         return self.feedback_status != "quarantined"
 
 
-def _finite(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    numeric = float(value)
-    return numeric if math.isfinite(numeric) else None
-
-
 def _legacy_learning_counts(
     candidate: models.CandidateParameterSet,
     scenario_suite: schemas.ScenarioSuiteConfig | None,
@@ -100,9 +93,9 @@ def _legacy_learning_counts(
         usable_metric = (
             trial.status == "COMPLETED"
             and metric is not None
-            and _finite(metric.rmse) is not None
-            and _finite(metric.max_error) is not None
-            and _finite(metric.completion_time) is not None
+            and finite_number(metric.rmse) is not None
+            and finite_number(metric.max_error) is not None
+            and finite_number(metric.completion_time) is not None
         )
         if not scenario_matched or scenario_holdout:
             continue
@@ -145,8 +138,8 @@ def _verified_score(projection: dict[str, Any]) -> float | None:
     selection_key = projection.get("selection_key")
     if not isinstance(selection_key, dict):
         return None
-    decision_loss = _finite(selection_key.get("decision_loss"))
-    failure_rate = _finite(projection.get("optimizer_learning_failure_rate"))
+    decision_loss = finite_number(selection_key.get("decision_loss"))
+    failure_rate = finite_number(projection.get("optimizer_learning_failure_rate"))
     if (
         decision_loss is None
         or failure_rate is None
@@ -187,7 +180,7 @@ def compile_candidate_feedback(
         feasible = raw_aggregate.get("feasible")
         return CandidateFeedbackView(
             aggregate=dict(raw_aggregate),
-            score=_finite(candidate.aggregated_score),
+            score=finite_number(candidate.aggregated_score),
             feedback_status="legacy_unsealed",
             learning_trial_count=counts[0],
             completed_trial_count=counts[1],
@@ -244,9 +237,9 @@ def compile_candidate_feedback(
     aggregate["aggregated_score"] = score
     # Preserve the existing provider schema while sourcing these compatibility
     # metrics from the verified training-only acceptance projection.
-    if (rmse := _finite(projection.get("acceptance_rmse"))) is not None:
+    if (rmse := finite_number(projection.get("acceptance_rmse"))) is not None:
         aggregate["rmse"] = rmse
-    if (max_error := _finite(projection.get("acceptance_max_error"))) is not None:
+    if (max_error := finite_number(projection.get("acceptance_max_error"))) is not None:
         aggregate["max_error"] = max_error
     feasible = projection.get("feasible")
     return CandidateFeedbackView(

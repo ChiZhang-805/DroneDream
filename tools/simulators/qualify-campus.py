@@ -747,7 +747,7 @@ def run_with_camera(scene, runtime, command, env, log):
     def wsl(path):
         return "/mnt/" + path.drive[0].lower() + path.as_posix()[2:]
 
-    training = WORKSPACE / "Caches/maps/training/Scripts/python.exe"
+    training = WORKSPACE / "Tools/scene/training/Scripts/python.exe"
     if scene in {"tum-downtown", "uiuc-engineering", "delft-aula-library"}:
         surface = WORKSPACE / "Build/CityMaps" / scene / "gaussians/scene.json"
         manifest = json.loads(surface.read_bytes())
@@ -770,7 +770,7 @@ def run_with_camera(scene, runtime, command, env, log):
             "--mesh-offset",
             WORKSPACE
             / (
-                "Caches/maps/photos/tum-campus-reference/TUM_Downtown_Photogrammetry_202412"
+                "Assets/maps/photos/tum-campus-reference/TUM_Downtown_Photogrammetry_202412"
                 "17_Mesh_offset.xyz"
             ),
         ]

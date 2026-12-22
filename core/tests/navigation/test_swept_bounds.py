@@ -46,6 +46,10 @@ def test_sweeps_match_exhaustive_boxes_with_turns_grazing_and_revisited_cells(qu
     rng = random.Random(772)
     paths = [[tuple(rng.uniform(.6, 3.4) for _ in range(3)) for _ in range(3)]
              for _ in range(60)]
+    paths += [[tuple(rng.uniform(.6, 3.4) for _ in range(3)) for _ in range(7)]
+              for _ in range(20)]
+    # The obstacle is inside the enclosing box but clear of this L-shaped turn.
+    paths.append([(1., 1., 2.25), (1., 2., 2.25), (1., 3., 2.25), (3., 3., 2.25)])
     paths += [[(1., 1., 2.25), (1., 3., 2.25), (2.25, 2.25, 2.25)]]
     paths += [[(1., 1.75 + epsilon, 2.25), (3., 1.75 + epsilon, 2.25)]
               for epsilon in (-1e-10, 0., 1e-10)]
@@ -71,6 +75,7 @@ def test_free_cell_reuse_ends_at_query_boundary(monkeypatch):
 
     monkeypatch.setattr(world, "is_occupied", occupied)
     assert world.path_clearance_valid(points, required_clearance_m=.1)
+    assert world.qualified_static_path_covered(points, extra_clearance_m=.1)
     assert len(calls) == len(set(calls))
     obstacle = Vector3(x=1.25, y=1.25, z=1.25)
     world.mark_box(minimum_m=obstacle, maximum_m=obstacle, occupied=True,
@@ -88,6 +93,9 @@ def test_aabb_clipping_retains_corner_touch_and_original_work_budget(monkeypatch
     assert low == [1, 1, 1] and high == [4, 4, 4]
     # Narrowing actual enumeration must not bypass the original bounded-work contract.
     monkeypatch.setattr("dronedream_agent_core.world_model._MAX_GRID_WORK", 1000)
+    dense = [Vector3(x=1.25, y=1.25, z=1.25)] * 32
+    with pytest.raises(ValueError, match="WORK_BUDGET"):
+        world.qualified_static_path_covered(dense)
     points = [Vector3(x=1., y=1., z=1.), Vector3(x=3., y=3., z=3.)] * 1000
     with pytest.raises(ValueError, match="WORK_BUDGET"):
         world.path_clearance_valid(points, required_clearance_m=.1)

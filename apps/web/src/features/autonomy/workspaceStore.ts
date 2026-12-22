@@ -889,6 +889,24 @@ export function defaultAutonomyWorkspace(now = new Date()): AutonomyWorkspaceSta
   };
 }
 
+function conversationWindow(mission: Partial<AutonomyMissionDraft>, contractId?: string) {
+  if (!Array.isArray(mission.messages)) return [];
+  const messages = mission.messages.filter((message): message is AutonomyConversationMessage => Boolean(
+    message && typeof message === "object" && (message.role === "user" || message.role === "assistant")
+    && typeof message.content === "string",
+  ));
+  if (!contractId || messages.length <= 100) return messages.slice(-100);
+  // The plan card owns status polling and the receipt owns the inline viewer.
+  const plan = messages.filter(item => item.role === "assistant" && item.planContractId === contractId).at(-1);
+  const receipt = messages.find(item => item.id === `execution-accepted:${mission.planningRunId}`);
+  let excess = messages.length - 100;
+  return messages.filter(item => {
+    if (item === plan || item === receipt || !excess) return true;
+    excess--;
+    return false;
+  });
+}
+
 export function normalizeAutonomyWorkspace(value: unknown): AutonomyWorkspaceState {
   const fallback = defaultAutonomyWorkspace();
   if (!value || typeof value !== "object") return fallback;
@@ -1238,13 +1256,7 @@ export function normalizeAutonomyWorkspace(value: unknown): AutonomyWorkspaceSta
       conversationId: typeof mission.conversationId === "string"
         ? boundedText(mission.conversationId, "", 160) || null
         : null,
-      messages: Array.isArray(mission.messages)
-        ? mission.messages.filter((message): message is AutonomyConversationMessage => Boolean(
-          message
-          && typeof message === "object"
-          && (message.role === "user" || message.role === "assistant")
-          && typeof message.content === "string",
-        )).slice(-100).map((message) => ({
+      messages: conversationWindow(mission, normalizedMissionPlan?.contractId).map((message) => ({
           id: boundedText(message.id, crypto.randomUUID(), 160),
           role: message.role,
           kind: message.kind === "error" ? "error" : "text",
@@ -1295,8 +1307,7 @@ export function normalizeAutonomyWorkspace(value: unknown): AutonomyWorkspaceSta
               byteSize: Math.round(boundedNumber(attachment.byteSize, 0, 0, 25 * 1024 * 1024)),
             }))
             : [],
-        }))
-        : [],
+        })),
       aircraftProfileId: normalizedAircraft.id,
       mapPackId: normalizedMap.id,
       compiledPlan: legacyBundledSceneMigrated ? null : normalizedMissionPlan,

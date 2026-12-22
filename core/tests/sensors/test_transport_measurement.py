@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from test_control_evidence import evidence
-from test_runtime_commands import _load_executor
+from test_runtime_commands import _load_executor, _safety_command_fixture
 
 from dronedream_agent_core.contracts import RuntimeLocalSafetyCommand
 
@@ -53,8 +53,11 @@ def test_measured_reserve_increases_without_renewing_input(combined, tmp_path):
     assert len(events) == 1
 
 
-@pytest.mark.parametrize("simulated,delay", [(True, .005), (False, .005), (True, 2.962)])
-def test_clock_step_requires_stable_sitl_brakes(tmp_path, simulated, delay):
+@pytest.mark.parametrize("simulated,delay,wall", [
+    (True, .005, 2.962), (False, .005, 2.962), (True, 2.962, 2.962),
+    (True, .005, -.032), (True, .15, .002),
+])
+def test_clock_step_requires_stable_sitl_brakes(tmp_path, simulated, delay, wall):
     executor = _load_executor()
     _, inputs = evidence()
     command = RuntimeLocalSafetyCommand.model_validate(inputs["command_records"][0]["command"])
@@ -65,13 +68,14 @@ def test_clock_step_requires_stable_sitl_brakes(tmp_path, simulated, delay):
     executor.asyncio = SimpleNamespace(
         get_running_loop=lambda: SimpleNamespace(time=lambda: tick[0]))
     executor._record_local_safety_executor_event = lambda _a, **row: events.append(row)
-    executor._record_model_control_application = lambda *_a, **_kw: None
+    records = []
+    executor._record_model_control_application = lambda *_a, **kw: records.append(kw)
 
     async def brake(**kwargs):
         holds.append(kwargs["status"])
 
     async def send(_value):
-        utc[0] += 2.962
+        utc[0] += wall
         tick[0] += delay
 
     executor._hold_during_control_input_gap = brake
@@ -82,6 +86,12 @@ def test_clock_step_requires_stable_sitl_brakes(tmp_path, simulated, delay):
         setpoint=SimpleNamespace(yaw_deg=0.), velocity_ned_mps=(.2, 0., 0.),
         command=command, coordinate_contract=None, phase_path=tmp_path / "phase.json"))
     assert result is None and holds == ["late-control-acceptance-braked"]
+    assert records[0]["transport_timely"] is False
+    assert records[0]["accepted_at_unix_ms"] == int(utc[0]*1000)
+    if wall < .1:
+        assert args._measured_transport_reserve_ms >= 97
+        assert not hasattr(args, "_sitl_clock_recovery")
+        return
     assert args._measured_transport_reserve_ms == 251
     assert command.valid_until_unix_ms == 1200
     if not simulated or delay > 1:
@@ -202,7 +212,9 @@ def test_sitl_lockout_requires_measured_brakes_before_reading_another_hold(stabl
                            _measured_transport_reserve_ms=251, _sitl_clock_recovery=(
                                81, None, None, None, 0),
                            local_safety_repair_timeout_seconds=5.)
-    ticks, targets = [], []
+    ticks, targets, receipts = [], [], []
+    args.run_dir = tmp_path
+    args._control_application_writer = SimpleNamespace(submit=lambda _, row: receipts.append(row))
     executor._publish_local_safety_target = lambda **k: targets.append(k["transport_ms"])
     executor._record_local_safety_executor_event = lambda *a, **k: None
     executor._publish_local_control_phase = lambda *a, **k: None
@@ -215,7 +227,7 @@ def test_sitl_lockout_requires_measured_brakes_before_reading_another_hold(stabl
         ticks.append(len(ticks))
 
     async def brake(**kwargs):
-        assert kwargs["reason"] == "clock-recovery"
+        assert kwargs["velocity_ned_mps"] == (0., 0., 0.)
         return 20001 + 100*len(ticks)
 
     async def pose(**kwargs):
@@ -230,7 +242,9 @@ def test_sitl_lockout_requires_measured_brakes_before_reading_another_hold(stabl
     executor._begin_local_control_tick = tick
     executor._refresh_px4_identity_telemetry = pose
     executor._hold_heading_or_brake = heading
-    executor._send_executor_brake = brake
+    # Exercise receipt validation too. Stubbing the entire brake used to
+    # conceal a schema rejection after PX4 had accepted the zero velocity.
+    executor._send_position_with_velocity = brake
     executor._read_local_safety_command = lambda _: pytest.fail("read before brake clock stable")
     with pytest.raises(StopAsyncIteration if stable else executor.UserDirectedLanding):
         asyncio.run(executor._apply_local_safety(
@@ -239,8 +253,91 @@ def test_sitl_lockout_requires_measured_brakes_before_reading_another_hold(stabl
             phase_path=tmp_path/"phase",
         ))
     assert targets == ([251, 81] if stable else [251])
+    assert len(receipts) == len(ticks) - 1
+    assert all(r["reason"] == "clock-recovery" and not r["model_authorized"]
+               and not r["execution_success_claimed"] for r in receipts)
     assert 11 <= len(ticks) <= 82
     assert not args._last_model_control_authorized
+
+
+@pytest.mark.parametrize("fault", [
+    None, "motion", "stall", "clock", "repeat", "goal", "late", "lockout", "regress",
+])
+def test_stationary_inspection_rechecks_only_a_single_latency_spike(fault):
+    executor = _load_executor()
+    events = []
+    executor._record_local_safety_executor_event = lambda _a, **kw: events.append(kw)
+    peak = 251 if fault == "lockout" else 110
+    args = SimpleNamespace(_measured_transport_reserve_ms=peak)
+    for i in range(36):
+        spike = fault == "late" and i == 16
+        executor._observe_inspection_transport(
+            args, goal="observation-other" if fault == "goal" and i == 12 else "observation-1",
+            sequence=1 if fault == "repeat" else (0 if fault == "regress" and i == 12 else 1+i//2),
+            tick=5 + i*.06 + (.3 if fault == "stall" and i == 14 else 0),
+            utc_ms=5000 + i*60 + (2000 if fault == "clock" and i == 10 else 0),
+            duration_ms=98 if i == 0 else (36 if spike else 3),
+            wall_ms=98 if i == 0 else (36 if spike else 3),
+            speed=.06 if fault == "motion" and i == 14 else .01,
+            prior=65 if i == 0 else peak, reserve=peak,
+        )
+        if i < 34:
+            assert args._measured_transport_reserve_ms == peak
+    if fault is None:
+        assert args._measured_transport_reserve_ms == 65
+        assert args._inspection_last_peak == (18, 110)
+        assert len(events) == 1 and not events[0]["details"]["deadline_extended"]
+    else:
+        assert not events and args._measured_transport_reserve_ms == peak
+
+
+@pytest.mark.parametrize("simulated", [False, True])
+def test_inspection_recovery_only_for_future_simulation_samples(tmp_path, simulated):
+    executor = _load_executor()
+    tick = [5.]
+    events, sends, holds = [], [], []
+    executor.time = SimpleNamespace(time=lambda: tick[0])
+    executor.asyncio = SimpleNamespace(
+        get_running_loop=lambda: SimpleNamespace(time=lambda: tick[0])
+    )
+    executor._record_local_safety_executor_event = lambda _a, **kw: events.append(kw["status"])
+    args = SimpleNamespace(
+        independent_route_control=True, gazebo_vehicle_model_name="x500" if simulated else None,
+        _last_px4_control_observation=SimpleNamespace(north_m_s=.01, east_m_s=0., down_m_s=0.),
+        _measured_transport_reserve_ms=65,
+    )
+
+    async def send(v):
+        tick[0] += .098 if not sends else .003
+        sends.append(v)
+
+    async def brake(**kw):
+        holds.append(kw["reason"])
+
+    executor._hold_during_control_input_gap = brake
+    client = SimpleNamespace(set_velocity_ned=send, _fusion_inputs_path=tmp_path,
+                             _observation_heading_active=True, _observation_goal_id="observation-1")
+
+    async def issue(seq, remaining):
+        stamp = int(tick[0]*1000)
+        command = _safety_command_fixture(
+            navigation_goal_id=client._observation_goal_id, observation_sequence=seq,
+            generated_at_unix_ms=stamp, valid_until_unix_ms=stamp+remaining,
+            decision=SimpleNamespace(action="continue"),
+        )
+        return await executor._dispatch_motion_or_brake(
+            args=args, base=SimpleNamespace(VelocitySetpoint=lambda **v: SimpleNamespace(**v)),
+            client=client, setpoint=SimpleNamespace(yaw_deg=0.), velocity_ned_mps=(.01, 0., 0.),
+            command=command, coordinate_contract=None, phase_path=tmp_path / "phase.json",
+        )
+
+    for i in range(35):
+        tick[0] += .057
+        assert asyncio.run(issue(i+1, 180)) is not None
+    assert ("inspection-transport-stable" in events) is simulated
+    assert asyncio.run(issue(35, 80)) is None
+    assert (asyncio.run(issue(36, 80)) is not None) is simulated
+    assert len(holds) == (1 if simulated else 2)
 
 
 def test_repeated_observation_cannot_extend_corridor_after_clock_step():

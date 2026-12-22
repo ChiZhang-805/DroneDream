@@ -183,8 +183,12 @@ Tool advice cannot override the mission contract or authorize an unavailable act
 Movement task targets may only be the contract target_node and return_node. Do not copy
 destinations from older plans, and do not add route-intermediate graph nodes: the
 qualified shortest-route tool owns all intermediate path selection.
-Use only actions declared in the supplied domain_action_catalog. Include explicit takeoff,
-mission movement, the requested domain action, requested return, and land when applicable.
+Use only actions declared in the supplied domain_action_catalog. Start with takeoff.
+After navigate, include the exact contract.payload_action at target_node unless it is none.
+For inspection.capture-rgb the observation and any second view are handled by ONE
+inspection.capture-rgb task. A movement past the subject cannot substitute for this action.
+For a round trip include return and then a separate land task. Always end with land.
+Set depends_on to [] for takeoff and [previous_task_id] on each subsequent task.
 Choose only one of each action's allowed_fallbacks. success_evidence is a required schema
 field, but Core replaces its wording with the installed action contract after this call;
 do not use evidence prose to change or omit a task.
@@ -488,6 +492,12 @@ effects, and established a stable hover before this call. Preserve the user's me
 distinguish an emergency stop, a destination/task amendment, a speed or motion adjustment,
 and a purely informational message. A destination, task, payload, route, or motion change
 requires a new plan revision. Set target_entity only when the user explicitly names one.
+For an explicit speed limit on the remaining route, use message_kind "motion_adjustment",
+requested_action "set_speed", requires_plan_revision true, and a numeric
+parameters.maximum_speed_mps in metres per second. Convert explicit units. Keep the
+destination, remaining observations and return point unless the user changes them.
+Do not invent a numeric limit for vague requests or turn a combined route and speed
+change into a speed-only update.
 For a route-changing action, select one to four route_planner_tool_ids only from
 available_route_planners. Re-evaluate the choice from the stable hold state, changed goal,
 map structure, vehicle, localization evidence, algorithm best_for fields, and tradeoffs;

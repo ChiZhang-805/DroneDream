@@ -1,5 +1,5 @@
 import * as T from "three";
-import { bodyFrame } from "./live";
+import { bodyFrame, poseInterval, sceneTime } from "./live";
 import { Course, perceptionLayer } from "./perception";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -50,7 +50,7 @@ export function measuredPose(value: AgentCoreLiveTelemetry, lastHeading = 0) {
       position.add(delta).sub(delta.applyQuaternion(rotation));
     }
   }
-  return { position, rotation, bearing, stamp: value.updated_at_unix_ms };
+  return { position, rotation, bearing, stamp: sceneTime(value) ?? value.updated_at_unix_ms };
 }
 
 type Pose = NonNullable<ReturnType<typeof measuredPose>>;
@@ -71,17 +71,17 @@ export function blendPose(a: Pose, b: Pose, fraction: number) {
 export class PoseBuffer {
   private queue: { pose: Pose; at: number }[] = [];
   private received = 0;
-  private execution?: string;
+  private source: AgentCoreLiveTelemetry | null = null;
   private cadence = 0;
 
   push(value: AgentCoreLiveTelemetry, now: number) {
     const tail = this.queue.at(-1);
-    const restart = this.execution !== value.execution_id;
+    const restart = this.source?.execution_id !== value.execution_id;
     const next = measuredPose(value, restart ? 0 : tail?.pose.bearing);
     if (!next || !Number.isFinite(now)) return;
-    if (!restart && tail && next.stamp <= tail.pose.stamp) return;
-    this.execution = value.execution_id;
-    const interval = tail ? next.stamp - tail.pose.stamp : 0;
+    const interval = poseInterval(this.source, value);
+    if (interval <= 0) return;
+    this.source = value;
     const cut = restart || !tail || now - this.received > 600 || interval > 600
       || tail.pose.position.distanceTo(next.position) > 20;
     this.received = now;
@@ -122,8 +122,8 @@ export function chaseOffset(bearing: number, distance: number, elevation = 0.31)
 
 // Batch the many vegetation footprints and walls for the flight viewport.
 // Keep individual bounds for near-camera obstruction checks.
-function terrain(geometry: CatalogMapGeometry) {
-  const { root } = catalogMapModel(geometry, "enu");
+export function terrain(geometry: CatalogMapGeometry, localTexture?: string) {
+  const { root } = catalogMapModel(geometry, "enu", localTexture);
   const obstacles: T.Mesh[] = [];
   const batches = new Map<string, T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[]>();
   for (const child of root.children) {
@@ -213,7 +213,7 @@ function routeLine(points: AutonomyVector3[]) {
   return line;
 }
 
-async function observerWorld(key: string, signal: AbortSignal, digest?: string) {
+export async function observerWorld(key: string, signal: AbortSignal, digest?: string) {
   if (import.meta.env.DEV && key === "haining" && digest) {
     const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
     const response = await fetch("/__campus/observer.glb", { signal, cache: "no-store" });
@@ -261,6 +261,18 @@ export function alignSun(target: T.Vector3, offset: T.Vector3, texel: number) {
     target.addScaledVector(axis, Math.round(p / texel) * texel - p);
   }
   return target;
+}
+
+// The failing program is still in use by Three during this callback. Ask
+// the owner to swap materials only after its render pass has completed.
+export function watchSurface(renderer: T.WebGLRenderer, failed: () => void) {
+  renderer.debug.onShaderError = (gl,program,vertex,fragment) => {
+    const detail = gl.getShaderSource(fragment)?.includes("vec3 detail(vec3 color, vec2 atlas)");
+    const foliage = gl.getShaderSource(vertex)?.includes("attribute vec4 leaf;");
+    if (detail || foliage) failed();
+    console.error("Observer shader error",gl.getProgramInfoLog(program),
+      gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment));
+  };
 }
 
 export function createObserver(canvas: HTMLCanvasElement, options: ObserverOptions) {
@@ -317,13 +329,7 @@ export function createObserver(canvas: HTMLCanvasElement, options: ObserverOptio
   let obstacles: T.Mesh[] = [];
   let nearby: ReturnType<typeof import("./campus").finishCampus> | undefined;
   let failedSurface = false;
-  renderer.debug.onShaderError = (gl,program,vertex,fragment) => {
-    const detail = gl.getShaderSource(fragment)?.includes("vec3 detail(vec3 color, vec2 atlas)");
-    const foliage = gl.getShaderSource(vertex)?.includes("attribute vec4 leaf;");
-    if (nearby && (detail || foliage)) failedSurface = true;
-    console.error("Observer shader error",gl.getProgramInfoLog(program),
-      gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment));
-  };
+  watchSurface(renderer, () => { if (nearby) failedSurface = true; });
   let span = 0.78;
   let center = new T.Vector3(0, 0.16, 0);
   let mode: View = "chase";
@@ -548,8 +554,7 @@ export function createObserver(canvas: HTMLCanvasElement, options: ObserverOptio
     setPose(value: AgentCoreLiveTelemetry) {
       const changedFlight = !!current && current.execution_id !== value.execution_id;
       const pose = measuredPose(value, changedFlight ? 0 : course.heading);
-      if (!pose || (current && value.execution_id === current.execution_id &&
-          pose.stamp <= current.updated_at_unix_ms)) return;
+      if (!pose || poseInterval(current ?? null, value) <= 0) return;
       const restart = !current || current.execution_id !== value.execution_id;
       current = value;
       const reset = course.update(pose.position,pose.stamp,pose.bearing,value.execution_id,

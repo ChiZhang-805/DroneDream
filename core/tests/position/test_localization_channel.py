@@ -178,7 +178,7 @@ def test_measurement_publication_has_independent_owner():
     code = ast.unparse(ast.parse(source))
     start = code.index("localization_producer.start()")
     assemble = code.index("frame = bridge.assemble(scan)", start)
-    track = code.index("prepared_tracks = tracker.prepare(", assemble)
+    track = code.index("fusion.ingest(frame, tracker=tracker", assemble)
     close = code.index("close_localization_producer())", track)
     assert start < assemble < track < close < code.index("close_native_sampler()", close)
     assert "localization_publisher.send(" not in code

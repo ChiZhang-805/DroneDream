@@ -86,6 +86,26 @@ def inputs(tmp_path):
     return result
 
 
+def test_imu_bridge_requires_pinned_pair(tmp_path, monkeypatch):
+    args = inputs(tmp_path)
+    root = args["px4_root"]
+    cpp = root / "src/modules/simulation/gz_bridge/GZBridge.cpp"
+    header = cpp.with_suffix(".hpp")
+    contract = sensors.magnetic_wire_contract(PX4_COMMIT, sensors.IMU_BRIDGE)
+    assert contract["imu_sample_time"] == "gz-header"
+    assert contract["header_sha256"] == sensors.IMU_HEADER
+    with pytest.raises(ValueError, match="WIRE_CONTRACT_UNSUPPORTED"):
+        sensors.verify_magnetic_bridge(root, contract)
+    monkeypatch.setattr(sensors, "IMU_BRIDGE", BRIDGE_SHA)
+    header.write_bytes(b"test queue")
+    monkeypatch.setattr(sensors, "IMU_HEADER", hashlib.sha256(header.read_bytes()).hexdigest())
+    bound = sensors.magnetic_wire_contract(PX4_COMMIT, BRIDGE_SHA)
+    assert sensors.verify_magnetic_bridge(root, bound) == cpp
+    header.write_bytes(b"changed queue")
+    with pytest.raises(ValueError, match="IMU_BRIDGE_HEADER_MISMATCH"):
+        sensors.verify_magnetic_bridge(root, bound)
+
+
 # 功能：
 #   核对静态磁场声明与探针结果各自留痕，唯一替换磁力计系统，并保持源文件不变。
 # 输入：

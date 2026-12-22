@@ -6,7 +6,8 @@ import json
 import math
 import urllib.request
 
-from campus_geometry import CACHE, load
+from campus_geometry import load
+from haining_paths import ASSETS
 from PIL import Image
 from pyproj import Transformer
 
@@ -44,7 +45,7 @@ def fetch():
             tile, [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
         ):
             out.paste(img, ((x - x0) * 256, (y - y0) * 256))
-    out.save(CACHE / "campus-aerial.jpg", quality=96)
+    out.save(ASSETS / "campus-aerial.jpg", quality=96)
     meta = dict(
         source=base,
         zoom=z,
@@ -58,9 +59,9 @@ def fetch():
             'date not verified.'
         ),
     )
-    (CACHE / "campus-aerial.json").write_text(json.dumps(meta, indent=2))
+    (ASSETS / "campus-aerial.json").write_text(json.dumps(meta, indent=2))
     out.thumbnail((900, 800))
-    out.save(CACHE / "campus-aerial-overview.jpg")
+    out.save(ASSETS / "campus-aerial-overview.jpg")
     print(out.size, meta)
 
 

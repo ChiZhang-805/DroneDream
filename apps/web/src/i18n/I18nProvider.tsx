@@ -3278,34 +3278,8 @@ const translations = {
 
 export type TranslationParams = Record<string, string | number>;
 
-const HAN_PATTERN = /\p{Script=Han}/u;
-
-/**
- * Keep dynamic backend/runtime errors inside the language selected by the
- * user. Technical identifiers remain visible because they are useful for
- * support, while prose from the other locale is replaced by authored copy.
- */
-// Error localization is part of this provider's closed bilingual contract.
 // eslint-disable-next-line react-refresh/only-export-components
-export function localeSafeError(
-  value: unknown,
-  locale: Locale,
-  fallback: { zh: string; en: string },
-): string {
-  const raw = value instanceof Error ? value.message : String(value ?? "");
-  const normalized = raw.trim();
-  const english = locale === "en";
-  const localizedFallback = english ? fallback.en : fallback.zh;
-  if (!normalized) return localizedFallback;
-
-  const technicalCode = /^[A-Z0-9_.:-]+$/u.test(normalized);
-  if (english) {
-    if (HAN_PATTERN.test(normalized)) return localizedFallback;
-    return technicalCode ? `${localizedFallback} (${normalized})` : normalized;
-  }
-  if (HAN_PATTERN.test(normalized)) return normalized;
-  return technicalCode ? `${localizedFallback}（${normalized}）` : localizedFallback;
-}
+export { localeSafeError } from "../utils/format";
 
 interface I18nValue {
   locale: Locale;

@@ -11,10 +11,9 @@ from gaussian_camera import rotation
 from gz.msgs10.image_pb2 import RGB_INT8, Image
 from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.transport13 import Node
-from haining_paths import STUDY
+from haining_paths import STUDY, WORKSPACE
 
 root = STUDY
-cache = root.parents[2] / "Caches/maps/campus/haining"
 gaussian_topic = "/haining/campus/gaussian/image"
 height, width = 540, 960
 focal = width / (2 * np.tan(1.18 / 2))
@@ -24,7 +23,7 @@ ptr = ct.c_void_p
 
 class CampusCamera:
     def __init__(self):
-        self.lib = ct.CDLL(str(cache / "campus_raster.so"))
+        self.lib = ct.CDLL(str(WORKSPACE / "Build/native/campus_raster.so"))
         self.lib.campus_open.argtypes = [ct.c_char_p]
         self.lib.campus_open.restype = ptr
         self.lib.campus_close.argtypes = [ptr]

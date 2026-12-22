@@ -381,13 +381,21 @@ class RuntimeMessageRequest(AppModel):
     """Submit bounded natural language for runtime interpretation, not raw actuator access."""
 
     text: str = Field(min_length=1, max_length=1_000)
+    expected_execution_id: str | None = Field(default=None, pattern=r"^execution-[0-9a-f]{32}$")
+    expected_plan_revision_id: str | None = Field(default=None, pattern=r"^plan-[0-9a-f]{32}$")
+
+    @model_validator(mode="after")
+    def _paired_binding(self) -> RuntimeMessageRequest:
+        if (self.expected_execution_id is None) != (self.expected_plan_revision_id is None):
+            raise ValueError("Runtime commands must identify both the run and the plan")
+        return self
 
 
 class OperatorTakeoverGrantRequest(AppModel):
     """Request a time-limited operator lease bound to an existing runtime message."""
 
     message_id: str = Field(pattern=r"^runtime-msg-[0-9a-f]{32}$")
-    operator_id: str = Field(min_length=1, max_length=160)
+    operator_id: str | None = Field(default=None, min_length=1, max_length=160)
     duration_seconds: int = Field(default=300, ge=10, le=600)
 
 
@@ -400,7 +408,7 @@ class OperatorControlRequest(AppModel):
 
     message_id: str = Field(pattern=r"^runtime-msg-[0-9a-f]{32}$")
     grant_token: str = Field(min_length=32, max_length=256)
-    action: Literal["velocity", "release"] = "velocity"
+    action: Literal["velocity", "release", "manual", "assist", "resume"] = "velocity"
     north_mps: float = Field(default=0.0, ge=-3.0, le=3.0)
     east_mps: float = Field(default=0.0, ge=-3.0, le=3.0)
     down_mps: float = Field(default=0.0, ge=-2.0, le=2.0)

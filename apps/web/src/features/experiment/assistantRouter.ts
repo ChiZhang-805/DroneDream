@@ -85,4 +85,26 @@ export function loadAutonomyHandoff(): string | null {
   return intent || null;
 }
 
+// Only the objective crosses from Free Flight. Game gains, flight records
+// and unreviewed free text stay out of PX4 experiments.
+const flightObjectives = {
+  balanced: ["平衡航时、能耗和稳定性", "balance flight time, energy use and stability"],
+  turn: ["减少转弯时的加速度突变", "reduce jerk in turns"],
+  speed: ["缩短航程用时并保持净空", "reduce travel time while preserving clearance"],
+  smooth: ["减少飞行抖动", "reduce jerk in flight"],
+  hover: ["减少悬停漂移", "reduce hover drift"],
+  landing: ["减小接地速度", "reduce touchdown speed"],
+  energy: ["降低单位航程能耗", "reduce energy use per metre"],
+  braking: ["平滑制动且不增加停车距离", "smooth braking without increasing stopping distance"],
+} as const;
+
+export function flightExperiment(objective: unknown, edition: BrandEditionId, chinese: boolean) {
+  if ((edition !== "sim" && edition !== "universal")
+    || typeof objective !== "string" || !Object.hasOwn(flightObjectives, objective)) return "";
+  const [zh, en] = flightObjectives[objective as keyof typeof flightObjectives];
+  return chinese
+    ? `请起草 PX4 和 Gazebo 仿真调优实验，目标是${zh}。对比默认参数，保留安全限制，并用独立航线验证。仅使用仿真。`
+    : `Draft a simulation-only PX4 and Gazebo experiment to ${en}. Compare against default gains, retain safety limits and validate on a separate route.`;
+}
+
 export const assistantTaskTypesByEdition = TASKS_BY_EDITION;

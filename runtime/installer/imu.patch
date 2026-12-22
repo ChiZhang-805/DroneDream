@@ -1,0 +1,91 @@
+diff --git a/src/modules/simulation/gz_bridge/GZBridge.hpp b/src/modules/simulation/gz_bridge/GZBridge.hpp
+--- a/src/modules/simulation/gz_bridge/GZBridge.hpp
++++ b/src/modules/simulation/gz_bridge/GZBridge.hpp
+@@ -40,2 +40,4 @@
+
++#include <deque>
++#include <mutex>
+ #include <px4_platform_common/atomic.h>
+@@ -157,2 +159,7 @@
+ 	matrix::Vector3f _euler_prev{};
++	void flushImu();
++	void publishImu(const gz::msgs::IMU &msg, hrt_abstime sample, hrt_abstime timestamp);
++	std::mutex _imu_mutex;
++	std::deque<std::pair<hrt_abstime, gz::msgs::IMU>> _pending_imu;
++	hrt_abstime _last_imu_sample{};
+ 	hrt_abstime _timestamp_prev{};
+diff --git a/src/modules/simulation/gz_bridge/GZBridge.cpp b/src/modules/simulation/gz_bridge/GZBridge.cpp
+--- a/src/modules/simulation/gz_bridge/GZBridge.cpp
++++ b/src/modules/simulation/gz_bridge/GZBridge.cpp
+@@ -193,2 +193,4 @@
+ 		px4_clock_settime(CLOCK_MONOTONIC, &ts);
++		const std::lock_guard<std::mutex> lock(_imu_mutex);
++		flushImu();
+ 	}
+@@ -299,3 +301,55 @@
+ {
+-	const uint64_t timestamp = hrt_absolute_time();
++	// /clock and IMU callbacks run independently. Keep the sensor acquisition
++	// time for the pair even if several frames arrive on the same PX4 tick.
++	const auto &stamp = msg.header().stamp();
++
++	if (stamp.sec() < 0 || stamp.nsec() < 0 || stamp.nsec() >= 1000000000
++	    || static_cast<uint64_t>(stamp.sec()) > (UINT64_MAX - 999999) / 1000000) {
++		return;
++	}
++
++	const uint64_t sample = static_cast<uint64_t>(stamp.sec()) * 1000000 + stamp.nsec() / 1000;
++	const std::lock_guard<std::mutex> lock(_imu_mutex);
++
++	flushImu();
++	const hrt_abstime now = hrt_absolute_time();
++
++	if (sample <= _last_imu_sample || sample > now + 32000) {
++		return;
++	}
++
++	// Late clock delivery must not create a future measurement in PX4.
++	// Queue only early samples, for at most eight 250 Hz ticks.
++	if (sample > now) {
++		if (_pending_imu.size() < 8 && (_pending_imu.empty() || sample > _pending_imu.back().first)) {
++			_pending_imu.emplace_back(sample, msg);
++		}
++
++		return;
++	}
++
++	publishImu(msg, sample, now);
++}
++
++void GZBridge::flushImu()
++{
++	while (!_pending_imu.empty()) {
++		const hrt_abstime now = hrt_absolute_time();
++		const auto &entry = _pending_imu.front();
++
++		if (entry.first > now) {
++			break;
++		}
++
++		if (entry.first > _last_imu_sample) {
++			publishImu(entry.second, entry.first, now);
++		}
++
++		_pending_imu.pop_front();
++	}
++}
++
++void GZBridge::publishImu(const gz::msgs::IMU &msg, hrt_abstime sample, hrt_abstime timestamp)
++{
++	_last_imu_sample = sample;
+
+@@ -318,3 +372,3 @@
+
+-	accel.timestamp_sample = timestamp;
++	accel.timestamp_sample = sample;
+ 	accel.timestamp = timestamp;
+@@ -336,3 +390,3 @@
+ 	sensor_gyro_s gyro{};
+-	gyro.timestamp_sample = timestamp;
++	gyro.timestamp_sample = sample;
+ 	gyro.timestamp = timestamp;

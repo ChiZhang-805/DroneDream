@@ -13,6 +13,7 @@ from dronedream_agent_core.contracts import (
     RouteCollision,
     Vector3,
 )
+from dronedream_agent_core.control.motion_envelope import finite_scalar
 from dronedream_agent_core.control.uncertainty import (
     LOCALIZATION_SIGMA_MULTIPLIER,
     PLANNING_LOCALIZATION_ALLOWANCE_M,
@@ -193,20 +194,6 @@ def _load(path: Path) -> tuple[dict[str, Any], str]:
 
 
 # 功能：
-#   判断几何标量是否为可表示的有限实数，排除真假开关和隐式字符串转换。
-# 输入：
-#   value：准备参与几何计算的值。
-# 输出：
-#   valid：数值类型与有限性是否通过。
-def _finite(value: object) -> bool:
-    try:
-        valid = type(value) in (int, float) and math.isfinite(value)
-    except OverflowError:
-        valid = False
-    return valid
-
-
-# 功能：
 #   验证唯一且完整的基础几何形状，保留名称等描述字段，独立保存参与计算的有限物理量。
 # 输入：
 #   primitive：箱体、球体、圆柱或胶囊的几何字典。
@@ -230,7 +217,7 @@ def _validated_primitive(primitive: dict[str, Any]) -> dict[str, Any]:
         "yaw_rad",
     }
     if not {"center_x", "center_y", "center_z"} <= primitive.keys() or any(
-        not _finite(primitive[name]) for name in fields & primitive.keys()
+        not finite_scalar(primitive[name]) for name in fields & primitive.keys()
     ):
         raise ValueError("collision primitive contains invalid physical values")
     sizes = {"size_x", "size_y", "size_z"}
@@ -303,7 +290,7 @@ def _box_half_sizes(primitive: dict[str, Any]) -> Point:
 #   bounds：世界 ENU 坐标的最小点与最大点二元组。
 def primitive_bounds(primitive: dict[str, Any], expansion_m: float = 0.0) -> tuple[Point, Point]:
     primitive = _validated_primitive(primitive)
-    if not _finite(expansion_m) or expansion_m < 0:
+    if not finite_scalar(expansion_m) or expansion_m < 0:
         raise ValueError("collision bounds expansion must be finite and nonnegative")
     center = tuple(primitive[f"center_{axis}"] for axis in "xyz")
     if "size_x" in primitive:
@@ -398,6 +385,11 @@ def _point_segment_distance(point: Point, start: Point, end: Point) -> float:
     return distance
 
 
+def _box_frame(primitive):
+    yaw = float(primitive.get("yaw_rad", 0.0))
+    return (_box_half_sizes(primitive), math.cos(yaw), math.sin(yaw))
+
+
 # 功能：
 #   计算已验证基元与无人机保守包络的有符号净空；倾斜箱体外包，倾斜圆柱按胶囊外包。
 # 输入：
@@ -413,6 +405,7 @@ def _clearance(
     *,
     radius_m: float,
     half_height_m: float,
+    box_frame=None,
 ) -> float:
     center = (
         float(primitive["center_x"]),
@@ -420,12 +413,9 @@ def _clearance(
         float(primitive["center_z"]),
     )
     if "size_x" in primitive:
-        half_x, half_y, half_z = _box_half_sizes(primitive)
+        (half_x, half_y, half_z), cosine, sine = box_frame or _box_frame(primitive)
         delta_x = point[0] - center[0]
         delta_y = point[1] - center[1]
-        yaw = float(primitive.get("yaw_rad", 0.0))
-        cosine = math.cos(yaw)
-        sine = math.sin(yaw)
         local_x = cosine * delta_x + sine * delta_y
         local_y = -sine * delta_x + cosine * delta_y
         outside_x = max(abs(local_x) - half_x, 0.0)
@@ -483,7 +473,7 @@ def vehicle_clearance(
     if (
         not isinstance(point, (tuple, list))
         or len(point) != 3
-        or not all(_finite(v) for v in point)
+        or not all(finite_scalar(v) for v in point)
     ):
         raise ValueError("collision point must contain three finite coordinates")
     primitive = _validated_primitive(primitive)
@@ -521,11 +511,15 @@ def minimum_vehicle_clearances(
         if (
             not isinstance(point, (tuple, list))
             or len(point) != 3
-            or not all(_finite(v) for v in point)
+            or not all(finite_scalar(v) for v in point)
         ):
             raise ValueError("collision point must contain three finite coordinates")
         frozen_points.append(tuple(point))
     frozen_primitives = [_validated_primitive(primitive) for primitive in primitives]
+    # One rotation and envelope per immutable box in this prediction. No
+    # geometry is shared across scans or reused after the caller mutates it.
+    frames = [_box_frame(p) if frozen_points and "size_x" in p else None
+              for p in frozen_primitives]
     samples = []
     previous_point = None
     for point in frozen_points:
@@ -535,7 +529,8 @@ def minimum_vehicle_clearances(
         minimum, nearest = 999.0, -1
         for index, primitive in enumerate(frozen_primitives):
             # 只消除重复校验，不换用近似形状、减少预测点或改变标量运算顺序。
-            clearance = _clearance(point, primitive, radius_m=radius_m, half_height_m=half_height_m)
+            clearance = _clearance(point, primitive, radius_m=radius_m, half_height_m=half_height_m,
+                                   box_frame=frames[index])
             if not math.isfinite(clearance):
                 raise ValueError("collision clearance overflow")
             if clearance < minimum:
@@ -636,7 +631,7 @@ def validate_route_clearance(
         raise ValueError("vehicle envelope dimensions must be positive")
     if not finite_positive_number(sample_interval_m):
         raise ValueError("sample interval must be positive")
-    if not _finite(penetration_tolerance_m) or penetration_tolerance_m < 0:
+    if not finite_scalar(penetration_tolerance_m) or penetration_tolerance_m < 0:
         raise ValueError("penetration tolerance must be finite and non-negative")
     route = GraphRoute.model_validate(route.model_dump(mode="python"), strict=True)
     if prepared is None:

@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 
-from haining_paths import CACHE, REVIEW
+from haining_paths import ASSETS, REVIEW
 from PIL import Image, ImageDraw, ImageFont
 
 
@@ -85,16 +85,16 @@ def main():
     modes = parser.add_subparsers(dest="mode", required=True)
     modes.add_parser("stations")
     modes.add_parser("verified")
-    modes.add_parser("video").add_argument("names", nargs="+", help="Cached MP4 file stems")
+    modes.add_parser("video").add_argument("names", nargs="+", help="Local MP4 file stems")
     args = parser.parse_args()
     REVIEW.mkdir(parents=True, exist_ok=True)
     if args.mode == "video":
         for name in args.names:
             if Path(name).name != name:
                 parser.error("Specify a video name without a directory")
-            video(CACHE / "video" / (name + ".mp4"), REVIEW)
+            video(ASSETS / "video" / (name + ".mp4"), REVIEW)
     else:
-        survey(CACHE / "tour-captures/campus", REVIEW, verified=args.mode == "verified")
+        survey(ASSETS / "tour-captures/campus", REVIEW, verified=args.mode == "verified")
 
 
 if __name__ == "__main__":

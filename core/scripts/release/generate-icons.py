@@ -395,7 +395,8 @@ def main() -> None:
     animation.mkdir(parents=True, exist_ok=True)
     for stale in animation.glob("sidebar-frame-*.bmp"):
         stale.unlink()
-    for index in range(INSTALLER_FRAME_COUNT):
+    # The welcome dialog reuses sidebar.bmp during the pause and at the loop seam.
+    for index in range(INSTALLER_STATIC_PREFIX_FRAMES, INSTALLER_FRAME_COUNT - 1):
         phase = index / INSTALLER_FRAME_COUNT
         build_installer_frame(
             mark_sprite,

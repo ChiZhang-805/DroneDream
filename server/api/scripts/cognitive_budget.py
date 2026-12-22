@@ -22,13 +22,12 @@ from app.orchestration.budget_ablation import (  # noqa: E402
     verify_cognitive_budget_ablation_artifact,
     verify_cognitive_budget_ablation_manifest,
 )
-from scripts.evidence_output import write_new_evidence_files  # noqa: E402
+from scripts.evidence_output import BENCHMARKS, write_new_evidence_files  # noqa: E402
 
-_STEM = "cognitive-budget-ablation-v1"
-DEFAULT_JSON_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.json"
-DEFAULT_CSV_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.csv"
-DEFAULT_MANIFEST_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.manifest.json"
-DEFAULT_SHA256_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.sha256"
+DEFAULT_JSON_OUTPUT = BENCHMARKS / "cognition.json"
+DEFAULT_CSV_OUTPUT = BENCHMARKS / "cognition.csv"
+DEFAULT_MANIFEST_OUTPUT = BENCHMARKS / "cognition.manifest.json"
+DEFAULT_SHA256_OUTPUT = BENCHMARKS / "cognition.sha256"
 
 CSV_FIELDS = (
     "case_id",

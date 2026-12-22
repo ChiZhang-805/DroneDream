@@ -56,6 +56,7 @@ import { accountAvatar, currentSession, issueModelGrant, loadAccountOverview, su
 import {
   I18nProvider,
   containsHan,
+  formatStorageBytes,
   initialLocale,
   localizedAssetName,
   localizedCategory,
@@ -1452,14 +1453,6 @@ function humanError(value: unknown, locale: AppLocale = "zh-CN", fallback?: stri
     return /^[A-Z0-9_.:-]+$/u.test(code) ? `操作失败（${code}）` : "操作失败，请稍后重试";
   }
   return code;
-}
-
-function formatStorageBytes(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const value = bytes / 1024 ** index;
-  return `${value >= 10 || index === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[index]}`;
 }
 
 export default App;

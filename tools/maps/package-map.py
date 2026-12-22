@@ -231,7 +231,7 @@ def uiuc(source, staging, imagery):
     ids, starts, counts = np.unique(cells[order], return_index=True, return_counts=True)
     heights = np.full(rows * cols, np.nan)
     heights[ids] = (z[order[starts + counts // 2]] + z[order[starts + (counts - 1) // 2]]) / 2
-    facade_source = WORKSPACE / "Caches/maps/photos/uiuc-engineering/facades"
+    facade_source = WORKSPACE / "Assets/maps/photos/uiuc-engineering/facades"
     facade_name = "Champaign-Urbana area IMG 1135.jpg"
     photo_credit = json.loads((facade_source / "sources.json").read_bytes())[facade_name]
     raw = (facade_source / facade_name).read_bytes()
@@ -722,7 +722,7 @@ def build(key, source, destination, imagery=None, streets=None):
         osm = (
             streets
             or WORKSPACE
-            / "Caches/maps/campus"
+            / "Assets/maps/campus"
             / ("uiuc" if key == "uiuc-engineering" else key)
             / "campus-streets.osm"
         )

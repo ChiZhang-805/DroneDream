@@ -3,7 +3,16 @@ import json
 
 import pytest
 
-from dronedream_agent_app.runtime.failure import executor_failure_detail
+from dronedream_agent_app.runtime.failure import executor_failure_detail, plugin_failure_detail
+
+
+def test_mount_and_snapshot_failures_are_actionable_without_untrusted_details():
+    for code in ("PLUGIN_DRIVE_NOT_MOUNTED", "PLUGIN_DRIVE_AMBIGUOUS",
+                 "PLUGIN_DRIVE_UNREADABLE", "PLUGIN_SNAPSHOT_BUNDLE_UNREADABLE",
+                 "PLUGIN_SNAPSHOT_BUNDLE_MISSING", "PLUGIN_SNAPSHOT_FILE_HASH_DRIFT"):
+        assert "账户" in plugin_failure_detail(code, english=False)[1]
+        assert "account" in plugin_failure_detail(code, english=True)[1]
+    assert plugin_failure_detail("PLUGIN_DRIVE_NOT_MOUNTED:private", english=True) is None
 
 
 # 功能：

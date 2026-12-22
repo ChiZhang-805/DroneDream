@@ -417,6 +417,30 @@ class KnownMapMetricPlanner:
                       (bounds[1][0], bounds[1][1], allowed_high[2]))
         return bounds
 
+    def connect(self, start: Vector3, goal: Vector3) -> GraphRoute:
+        """Join two measured metric poses, without snapping either to a graph node."""
+        a = checked_point((start.x, start.y, start.z))
+        b = checked_point((goal.x, goal.y, goal.z))
+        domain = self.traversability.bounds_m
+        if not self.traversability.active or domain is None:
+            raise ValueError("airspace required for inflight planning")
+        query = RouteQuery(start_node="current", goal_node="rejoin")
+        if self._segment_is_free(a, b):
+            return self._route_from_points(query, [a, b])
+        padding = self.policy.search_padding_m
+        low = (min(a[0], b[0]) - padding, min(a[1], b[1]) - padding, domain[0][2])
+        high = (max(a[0], b[0]) + padding, max(a[1], b[1]) + padding, domain[1][2])
+        duration = self.policy.maximum_search_seconds
+        budget = _SearchBudget(self.policy.maximum_expansions,
+                               time.monotonic() + duration if duration is not None else None)
+        for left, right in self._search_windows((low, high)):
+            try:
+                return self._plan_in_bounds(query, a, b, left, right, budget, None)
+            except ValueError as error:
+                if str(error) != "no metric route satisfies operational clearance":
+                    raise
+        raise ValueError("no safe rejoin path")
+
     def _search_windows(self, initial: tuple[Point, Point]):
         """Expand to the mapped domain when an endpoint box misses a real detour."""
         low, high = initial

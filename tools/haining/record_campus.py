@@ -15,7 +15,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from haining_paths import STUDY
+from haining_paths import FRAMES, STUDY
 
 os.environ.update(
     GZ_PARTITION="haining_campus_" + str(os.getpid()),
@@ -55,10 +55,10 @@ if (lakeside or grounds) and evidence == folder:
 evidence.mkdir(parents=True, exist_ok=True)
 os.environ["GZ_SIM_RESOURCE_PATH"] = str(folder)
 # Frames are joined into a film afterwards. Every recorded frame comes directly from the sensor.
-frames_dir = here.parents[2] / "Caches/maps/campus/haining/camera-frames"
+frames_dir = FRAMES / "camera-frames"
 if evidence != folder:
     frames_dir = evidence / "frames"
-frames_dir.mkdir(exist_ok=evidence == folder)
+frames_dir.mkdir(parents=True, exist_ok=evidence == folder)
 keys = [
     (0, (-110, -1300, 1370), (-110, -105, 0)),
     (18, (-235, -835, 425), (-210, -420, 8)),
@@ -400,13 +400,13 @@ def main():
     interactive = "--interactive" in sys.argv
     using_gaussian = "--gaussian" in sys.argv or interactive
     if using_gaussian:
-        from campus_sensor import CampusCamera, cache, gaussian_topic
+        from campus_sensor import CampusCamera, gaussian_topic
 
         splats = CampusCamera()
         stream = FrameStream()
         node.subscribe(Msg, gaussian_topic, stream.image)
-        splat_dir = cache / "camera-gaussian-frames"
-        splat_dir.mkdir(exist_ok=True)
+        splat_dir = FRAMES / "camera-gaussian-frames"
+        splat_dir.mkdir(parents=True, exist_ok=True)
     meta = []
     if interactive:
 

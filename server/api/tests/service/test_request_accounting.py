@@ -15,6 +15,15 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 
+def test_json_numbers_reject_flags_and_unrepresentable_measurements() -> None:
+    from app.json_boundaries import finite_number
+
+    for invalid in (True, "0", 10**350, float("nan"), float("inf")):
+        assert finite_number(invalid) is None
+    assert finite_number(0) == 0.0
+    assert finite_number(-0.25) == -0.25
+
+
 def test_receipt_formats_keep_exact_unicode_and_whitespace() -> None:
     from app.json_boundaries import ascii_json, canonical_bytes, json_digest, pretty_bytes
 

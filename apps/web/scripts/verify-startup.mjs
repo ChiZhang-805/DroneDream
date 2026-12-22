@@ -20,6 +20,7 @@ assert(
   ["universal", "sim", "lab", "autonomy", "field"].includes(edition),
   `Unsupported shared desktop launcher edition: ${edition}`,
 );
+const settingsOnly = args.has("--settings");
 const desktopOnly = Boolean(args.get("--desktop-only"));
 const progressOnly = Boolean(args.get("--progress-only"));
 const errorOnly = Boolean(args.get("--error-only"));
@@ -28,7 +29,7 @@ const outputRoot = path.resolve(
   repoRoot,
   String(args.get("--output") || path.join(
     "apps",
-    "frontend",
+    "web",
     "node_modules",
     ".cache",
     "sim-startup-layout",
@@ -40,7 +41,7 @@ const port = Number(args.get("--port") || 5198);
 const origin = `http://${host}:${port}`;
 
 process.env.VITE_API_BASE_URL = `${origin}/api/v1`;
-process.env.VITE_PUBLIC_DEMO_CONSOLE = "false";
+process.env.VITE_PUBLIC_DEMO_CONSOLE = String(settingsOnly);
 process.env.VITE_DRONEDREAM_EDITION = edition;
 process.env.VITE_SUPABASE_URL = "https://visual-fixture.supabase.co";
 process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_visual_fixture";
@@ -411,7 +412,7 @@ async function verifyCase(browser, testCase) {
     assert.equal(dimensions.launcher.illustrationCount, 1);
     assert.equal(dimensions.launcher.svgCount, 0);
     assert.equal(dimensions.launcher.imageLoaded, true);
-    assert(dimensions.launcher.imageSource.includes(edition === "autonomy" ? "launcher-campus.png" : `launcher-campus-${edition}.png`), "The background artwork must match the edition, independently of the logo");
+    assert(dimensions.launcher.imageSource.includes(edition === "autonomy" ? "launcher-campus.png" : `launcher-${edition}.png`), "The background artwork must match the edition, independently of the logo");
     assert.equal(dimensions.launcher.chromeBackground, "rgba(0, 0, 0, 0)");
     assert.equal(dimensions.launcher.canvasCount, 0,
       `${testCase.id}: desktop startup must not create a WebGL canvas`);
@@ -444,51 +445,111 @@ async function verifyCase(browser, testCase) {
   }
 }
 
-await mkdir(outputRoot, { recursive: true });
+async function verifySettings(browser, viewport) {
+  const context = await browser.newContext({ viewport });
+  try {
+    await installDesktopFixture(context, { scenario: "ready", locale: "en" });
+    const page = await context.newPage();
+    await page.goto(origin + "/console/assistant?docsPreview=1", { waitUntil: "networkidle" });
+    await page.locator(".launcher-settings-button").click();
+    await page.getByRole("button", { name: "All settings", exact: true }).click();
+    await page.getByRole("tab", { name: "Models", exact: true }).click();
+    for (const range of ["7 days", "30 days", "1 year"]) {
+      await page.getByRole("tab", { name: range, exact: true }).click();
+      const chart = page.getByTestId("settings-allowance-chart");
+      await chart.waitFor({ state: "visible" });
+      const metrics = await page.locator(".settings-model-history-section").evaluate((el) => ({
+        bottom: el.getBoundingClientRect().bottom,
+        scroll: el.scrollHeight,
+        client: el.clientHeight,
+      }));
+      assert(metrics.bottom <= viewport.height + 1 && metrics.scroll <= metrics.client + 2, JSON.stringify(metrics));
+      if (range === "1 year") {
+        const cell = await chart.locator("i").first().boundingBox();
+        assert(cell && cell.width > 0 && Math.abs(cell.width - cell.height) < 1, JSON.stringify(cell));
+      }
+    }
+
+    await page.getByRole("tab", { name: "Runtime", exact: true }).click();
+    const before = await page.evaluate(() => window.__SIM_VISUAL_CALLS__.length);
+    await page.getByRole("button", { name: "Check environment", exact: true }).click();
+    await page.waitForFunction((previous) =>
+      window.__SIM_VISUAL_CALLS__.slice(previous).includes("probe_system_prerequisites"), before);
+    await page.waitForLoadState("networkidle");
+    await page.locator(".app-shell:not(.app-shell-launcher) .settings-runtime-status").getByText("Environment ready").waitFor();
+    const runtime = page.locator(".settings-runtime-panel");
+    assert.equal(await runtime.locator(".settings-runtime-check-steps > li").count(), 5 + componentIds.length);
+    assert.equal(await runtime.locator(".settings-update-versions > div").count(), 4);
+    const metrics = await runtime.evaluate((el) => ({
+      bottom: el.getBoundingClientRect().bottom,
+      rows: [...el.querySelectorAll("li,.settings-update-versions > div")].map((row) => ({
+        height: row.getBoundingClientRect().height, scroll: row.scrollHeight, client: row.clientHeight,
+      })),
+    }));
+    if (viewport.width > 1320) assert(metrics.bottom <= viewport.height + 1, JSON.stringify(metrics));
+    assert(metrics.rows.every(row => row.height >= 40 && row.scroll <= row.client + 2), JSON.stringify(metrics));
+  } finally {
+    await context.close();
+  }
+}
+
+if (!settingsOnly) await mkdir(outputRoot, { recursive: true });
 const server = await createServer({
   root: frontendRoot,
+  configFile: settingsOnly ? path.join(frontendRoot, "vite.console.config.ts") : undefined,
   server: { host, port, strictPort: true },
   logLevel: "error",
 });
-await server.listen();
-const browser = await chromium.launch({ channel: "msedge", headless: true });
 const results = [];
 let failure;
-
+let browser;
+const channel = process.platform === "win32" ? "msedge" : undefined;
 try {
-  for (const testCase of (progressOnly ? cases.filter(item => item.scenario === "ready") : cases)) {
-    try {
-      results.push(await verifyCase(browser, testCase));
-    } catch (error) {
-      results.push({ case: testCase, status: "fail", error: String(error?.stack ?? error) });
-      failure = error;
-      break;
+  await server.listen();
+  browser = await chromium.launch({ channel, headless: true });
+  if (settingsOnly) {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+      await verifySettings(browser, viewport);
+    }
+    console.log("Settings layout verified at 1280x800 and 1920x1080.");
+  } else {
+    const scenarios = progressOnly ? cases.filter(item => item.scenario === "ready") : cases;
+    for (const testCase of scenarios) {
+      try {
+        results.push(await verifyCase(browser, testCase));
+      } catch (error) {
+        results.push({ case: testCase, status: "fail", error: String(error?.stack ?? error) });
+        failure = error;
+        break;
+      }
     }
   }
 } finally {
-  await browser.close();
+  await browser?.close();
   await server.close();
 }
 
-const receipt = {
-  schema_version: 1,
-  edition,
-  subject_commit: git("rev-parse", "HEAD"),
-  subject_dirty: Boolean(git("status", "--short")),
-  branch: git("branch", "--show-current"),
-  browser: "Microsoft Edge (Playwright msedge channel)",
-  api_mode: "offline fixtures only; native Runtime and backend not started",
-  generated_at: new Date().toISOString(),
-  cases: results,
-  status: failure ? "fail" : "pass",
-};
-const receiptPath = path.join(outputRoot, "sim-startup-layout-receipt.json");
-await writeFile(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, "utf8");
-const receiptSha256 = await sha256File(receiptPath);
-console.log(JSON.stringify({
-  status: receipt.status,
-  receipt: path.relative(repoRoot, receiptPath).replaceAll("\\", "/"),
-  receipt_sha256: receiptSha256,
-  completed_cases: results.length,
-}, null, 2));
-if (failure) throw failure;
+if (!settingsOnly) {
+  const receipt = {
+    schema_version: 1,
+    edition,
+    subject_commit: git("rev-parse", "HEAD"),
+    subject_dirty: Boolean(git("status", "--short")),
+    branch: git("branch", "--show-current"),
+    browser: channel ? "Microsoft Edge (Playwright msedge channel)" : "Chromium (Playwright)",
+    api_mode: "offline fixtures only; native Runtime and backend not started",
+    generated_at: new Date().toISOString(),
+    cases: results,
+    status: failure ? "fail" : "pass",
+  };
+  const receiptPath = path.join(outputRoot, "sim-startup-layout-receipt.json");
+  await writeFile(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, "utf8");
+  const receiptSha256 = await sha256File(receiptPath);
+  console.log(JSON.stringify({
+    status: receipt.status,
+    receipt: path.relative(repoRoot, receiptPath).replaceAll("\\", "/"),
+    receipt_sha256: receiptSha256,
+    completed_cases: results.length,
+  }, null, 2));
+  if (failure) throw failure;
+}

@@ -33,6 +33,7 @@ from dronedream_agent_core.localization.quaternion import rotate_vector
 from dronedream_agent_core.model_harness.model_port import (
     ModelConfigurationError,
     ModelInvocationError,
+    ModelOutputValidationError,
     StructuredModelPort,
 )
 from dronedream_agent_core.prompts import OBSERVATION_MAP_GUIDANCE
@@ -177,6 +178,11 @@ class ObservationRequirement(StrictModel):
         )
 
 
+Viewpoint = Literal[
+    "shift-left", "shift-right", "target", "left", "right", "rise", "retreat", "hold", "center"
+]
+
+
 class ObservationAssessment(StrictModel):
     request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     target_node: str = Field(min_length=1, max_length=240)
@@ -185,9 +191,7 @@ class ObservationAssessment(StrictModel):
     objective_status: Literal["sufficient", "insufficient", "uncertain"]
     identity_evidence: str = Field(min_length=1, max_length=1200)
     action: Literal["accept", "reobserve", "unconfirmed"]
-    viewpoint_id: Literal[
-        "hold", "left", "right", "center", "rise", "retreat", "target", "shift-left", "shift-right"
-    ] | None = None
+    viewpoint_id: Viewpoint | None = None
     findings: str = Field(min_length=1, max_length=1200)
     limitations: str = Field(max_length=1200)
 
@@ -197,6 +201,33 @@ class ObservationAssessment(StrictModel):
             raise ValueError("only reobservation selects a viewpoint")
         return self
 
+    @classmethod
+    def response_schema(cls, request: dict) -> dict:
+        """Constrain only citations and the action/viewpoint pairing at decoding."""
+        schema = cls.model_json_schema()
+        fields = schema["properties"]
+        fields["request_sha256"] = {"type": "string", "const": request["request_sha256"]}
+        fields["target_node"] = {"type": "string", "const": request["requirement"]["target_node"]}
+        choices = [item["viewpoint_id"] for item in request.get("view_choices", ())]
+        actions = fields["action"]["enum"]
+        required = list(dict.fromkeys([*schema["required"], "viewpoint_id"]))
+
+        def variant(allowed, viewpoint):
+            return {
+                "type": "object", "additionalProperties": False, "required": required,
+                "properties": {
+                    **fields,
+                    "action": {"type": "string", "enum": allowed},
+                    "viewpoint_id": viewpoint,
+                },
+            }
+
+        verdict = variant([a for a in actions if a != "reobserve"], {"type": "null"})
+        if not choices:
+            return verdict
+        move = variant(["reobserve"], {"type": "string", "enum": choices})
+        return {"anyOf": [verdict, move]}
+
     def confirms(self, requirement: ObservationRequirement) -> bool:
         return (
             self.action == "accept"
@@ -205,6 +236,16 @@ class ObservationAssessment(StrictModel):
             and self.image_quality == "usable"
             and self.objective_status == "sufficient"
         )
+
+
+class ViewSelection(ObservationAssessment):
+    """A first image can guide the next look, but cannot prove parallax."""
+
+    action: Literal["reobserve", "unconfirmed"]
+    viewpoint_id: Viewpoint | None = Field(
+        description="Required. For reobserve select exactly one offered viewpoint_id, "
+        "or null only for unconfirmed."
+    )
 
 
 class ObservationViewChange(StrictModel):
@@ -338,7 +379,9 @@ def _review_binding(assessment, call, request) -> bool:
     return (
         assessment.request_sha256 == request["request_sha256"] == sha256_json(payload)
         and call.role == "execution_monitor"
-        and call.output_schema == "ObservationAssessment"
+        and call.output_schema == (
+            "ViewSelection" if request.get("baseline_pending") is True else "ObservationAssessment"
+        )
         and call.attempt == 1
         and call.input_sha256 == sha256_json(request)
         and call.output_sha256 == sha256_json(assessment)
@@ -563,6 +606,16 @@ def _parallax(first, second, choice):
     return .5 * choice["move_m"] <= signed <= choice["move_m"] + .6
 
 
+def _executed_views(reviews):
+    # Keep the previous decision bound to its complete, independently verified
+    # receipt, without putting stale instructions into the next image review.
+    return [
+        {"action": r["action"], "viewpoint_id": r["viewpoint_id"],
+         "assessment_sha256": sha256_json(r)}
+        for r in reviews
+    ]
+
+
 def observation_review_confirmed(output: dict) -> bool:
     """Verify reviews, measured view changes and the final image as one adopted chain."""
     try:
@@ -653,7 +706,10 @@ def observation_review_confirmed(output: dict) -> bool:
                 and frame["semantic_map_sha256"]
                 == captured.map_sha256
                 == output["capture_record"]["map_sha256"]
-                and request["previous_reviews"] == previous_reviews
+                and (request["previous_reviews"] == previous_reviews or (
+                    parallax and "previous_view" in scope
+                    and request["previous_reviews"] == _executed_views(previous_reviews)
+                ))
                 and request["requirement"] == requirement.model_dump(mode="json")
                 and assessment.target_node == requirement.target_node
             ):
@@ -1048,6 +1104,14 @@ async def observe_camera_action(
                         else {}
                     ),
                 }
+                if parallax and not compared:
+                    # Approach images are context, never a stopped second view.
+                    # Do not offer acceptance until the measured baseline and
+                    # the independently bound second exposure both exist.
+                    request["baseline_pending"] = True
+                    request["decision_constraint"] = "reobserve-or-unconfirmed"
+                elif parallax and "previous_view" in scope:
+                    request["previous_reviews"] = _executed_views(request["previous_reviews"])
                 request["request_sha256"] = sha256_json(request)
                 call_path = (
                     run_dir
@@ -1057,11 +1121,42 @@ async def observe_camera_action(
                 )
 
                 def invoke(request=request, media=media, call_path=call_path):
+                    instructions = OBSERVATION_REVIEW
+                    selecting = request.get("baseline_pending") is True
+                    if selecting:
+                        instructions += (
+                            "\nThe lateral comparison is still missing. All approach_frames "
+                            "are in transit. Inspect image 0 and explain which offered shift "
+                            "(shift-left or shift-right) would show more of the subject. "
+                            "Choose reobserve with that viewpoint_id if useful and allowed. "
+                            "If impossible or forbidden, choose unconfirmed with null viewpoint_id."
+                        )
+                    elif request.get("required_evidence") == "parallax":
+                        previous = request["observation_evidence_scope"].get("previous_view")
+                        if previous:
+                            instructions = (
+                                "The aircraft has finished a lateral move and stopped. Review "
+                                "the actual before and after views. Image 0 is current. "
+                                f"Image {previous['image_index']} is the prior stationary view. "
+                                "Other images are approach context. Compare window edges, "
+                                "facade corners, foreground overlap and occlusion in the two "
+                                "stationary views. Describe what changes or stays hidden. Judge "
+                                "whether the CURRENT evidence shows the mapped exterior well "
+                                "enough for the user's objective. Do not infer visibility or "
+                                "identity from coordinates or the move alone. Cite visible cues. "
+                                "Previous actions have already executed. Do not repeat them for "
+                                "the sake of parallax. If the match is supported, the image "
+                                "usable and the objective sufficient, choose accept with null "
+                                "viewpoint_id. If an additional offered view could resolve a "
+                                "specific remaining doubt, choose reobserve with that "
+                                "viewpoint_id. Otherwise choose unconfirmed with null "
+                                "viewpoint_id. Return the supplied request_sha256 and target_node."
+                            )
                     try:
                         result = port.call(
                             role="execution_monitor",
-                            output_type=ObservationAssessment,
-                            instructions=OBSERVATION_REVIEW,
+                            output_type=ViewSelection if selecting else ObservationAssessment,
+                            instructions=instructions,
                             input_artifact=request,
                             multimodal=media,
                         )
@@ -1218,6 +1313,8 @@ async def observe_camera_action(
         # Report only the bounded machine category, never the prompt, media or provider body.
         if error.reason_code == "MODEL_BUDGET_REJECTED":
             issue = "OBSERVATION_BUDGET_REJECTED"
+        elif isinstance(error.__cause__, ModelOutputValidationError):
+            issue = "OBSERVATION_MODEL_OUTPUT_INVALID"
         elif isinstance(error.__cause__, (APITimeoutError, TimeoutError)):
             issue = "OBSERVATION_REVIEW_TIMEOUT"
         elif isinstance(error.__cause__, APIConnectionError):

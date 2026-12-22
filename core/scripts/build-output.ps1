@@ -111,7 +111,7 @@ function New-OfficialBuildWorkspace {
     }
     # Portable checkouts without the canonical workspace use their own Build
     # directory; never invent a new top-level drive directory or reuse .build.
-    $work = Join-Path $owner ('Build\Official-Plugins\' + $repository.Name + '\' + [guid]::NewGuid().ToString('N'))
+    $work = Join-Path $owner ('Build\plugins\' + $repository.Name + '\' + [guid]::NewGuid().ToString('N'))
     Assert-PlainBuildPath -RepositoryRoot $owner -Path $work
     if (Test-Path -LiteralPath $work) { throw 'Isolated build workspace already exists.' }
     [System.IO.Directory]::CreateDirectory($work) | Out-Null

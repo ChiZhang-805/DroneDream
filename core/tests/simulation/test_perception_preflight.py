@@ -183,6 +183,30 @@ def test_independent_route_preflight_does_not_require_unused_neural_features():
     assert not gate.observe(packet, now_unix_ms=1050)
 
 
+def test_independent_depth_needs_two_exposures_and_room_for_transport():
+    gate = NativePerceptionReadiness(stable_window_ms=50, range_transport_ms=65)
+    first = {**health(), "perception_observed_at_unix_ms": 750}
+    assert not gate.observe(first, now_unix_ms=1000)
+    assert not gate.observe({**health(2, 1050), "perception_observed_at_unix_ms": 750},
+                            now_unix_ms=1050)
+    assert gate.independent_frames == 0
+    assert not gate.observe(first, now_unix_ms=1000)
+    assert gate.observe({**health(2, 1050), "perception_observed_at_unix_ms": 805},
+                        now_unix_ms=1050)
+    assert not gate.observe({**health(3, 1300), "perception_observed_at_unix_ms": 915},
+                            now_unix_ms=1300)
+    assert gate.last_issue == "NATIVE_PERCEPTION_DEPTH_SOURCE_INVALID_OR_EXPIRED"
+
+
+def test_delayed_arm_cannot_renew_depth_with_fresh_health():
+    receipt = dict(ready=True, source_observed_at_unix_ms=1000,
+                   valid_until_unix_ms=1000 + NATIVE_PREFLIGHT_MAXIMUM_AGE_MS,
+                   range_transport_ms=65, perception_observed_at_unix_ms=700)
+    assert_native_preflight_current(receipt, now_unix_ms=1084)
+    with pytest.raises(ValueError, match="EVIDENCE_EXPIRED"):
+        assert_native_preflight_current(receipt, now_unix_ms=1085)
+
+
 def test_zero_window_reacquires_one_current_frame_after_initial_qualification():
     gate = NativePerceptionReadiness(
         stable_window_ms=0,

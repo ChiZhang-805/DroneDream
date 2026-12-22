@@ -1,12 +1,43 @@
 """Desktop canonical paths must retain their identity across the WSL boundary."""
 
+import io
 import os
 from pathlib import Path
 
 import pytest
 
 from dronedream_agent_app.runtime_manager import _wsl_path
-from dronedream_agent_core.runtime.windows import windows_drive_path_to_wsl
+from dronedream_agent_core.runtime.windows import mounted_drive_path, windows_drive_path_to_wsl
+
+
+@pytest.mark.parametrize(("drive", "name"), [("C", "Anne Lee"), ("D", "王 同学"), ("Q", "other")])
+def test_snapshot_uses_exact_user_and_mount(monkeypatch, drive, name):
+    source = rf" - 9p {drive}:\134 rw,aname=drvfs;path={drive}:\;uid=0"
+    mounted = [r"652 1 0:74 /Users /workspace\040files ro" + source]
+    monkeypatch.setattr(Path, "open", lambda *a, **kw: io.StringIO("\n".join(mounted)))
+    bundle = rf"\\?\{drive}:\Users\{name}\任务 文件\plugins"
+    assert mounted_drive_path(bundle) == Path("/workspace files", name, "任务 文件", "plugins")
+    with pytest.raises(ValueError, match="NOT_MOUNTED"):
+        mounted_drive_path(rf"{drive}:\Users2\{name}\plugins")
+    with pytest.raises(ValueError, match="NOT_MOUNTED"):
+        mounted_drive_path(r"X:\Users\Guest\plugins")
+    mounted.append("653 1 0:74 /Users /another ro" + source)
+    with pytest.raises(ValueError, match="AMBIGUOUS"):
+        mounted_drive_path(bundle)
+    mounted.append(f"654 1 0:74 / /mnt/{drive.lower()} rw" + source)
+    assert mounted_drive_path(bundle) == Path(windows_drive_path_to_wsl(bundle))
+
+
+def test_snapshot_rejects_shadow_mount_and_unrelated_user(monkeypatch):
+    mounted = [
+        r"2 1 0:74 /Users/A /work ro - 9p D:\134 rw,aname=drvfs;path=D:\;uid=0",
+        r"3 2 0:75 / /work/plugins ro - ext4 /dev/test rw",
+        r"4 1 0:76 / /mnt/d rw - 9p D:\134 rw,aname=other",
+    ]
+    monkeypatch.setattr(Path, "open", lambda *a, **kw: io.StringIO("\n".join(mounted)))
+    for name in ("A", "B"):
+        with pytest.raises(ValueError, match="NOT_MOUNTED"):
+            mounted_drive_path(rf"D:\Users\{name}\plugins\example")
 
 
 # 功能：

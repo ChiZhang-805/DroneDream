@@ -1,5 +1,6 @@
 """Real loopback transport tests; not flight qualification evidence."""
 
+import asyncio
 import errno
 import hashlib
 import hmac
@@ -187,14 +188,46 @@ def test_executor_channel_has_same_deadline_and_never_falls_back_to_files(tmp_pa
         assert executor._read_local_safety_command(args) is None
         executor.time = SimpleNamespace(time=lambda: 1.3)
         assert executor._read_local_safety_command(args) is None
+        executor.time = SimpleNamespace(time=lambda: 1.150)
+        assert executor._read_local_safety_command(args) is None
     finally:
         publisher.close()
         receiver.close()
 
 
-# 功能：诊断必须解释实时接收的完整配对，异步磁盘快照错位不能冒充通道故障。
-# 输入：tmp_path：测试回环端点与故意滞后的持久文件。
-# 输出：不续租的真实配对诊断，空通道不会回退到磁盘。
+def test_readable_wake_preserves_authenticated_pair(tmp_path):
+    path = tmp_path / "endpoint.json"
+    receiver, publisher = LocalSafetyReceiver(path), LocalSafetyPublisher(path)
+
+    async def check():
+        assert not await receiver.wait_readable(0.)
+        await receiver.wait_readable(.003)
+        assert receiver.read_latest() is None
+        publisher.send(*pair())
+        assert await receiver.wait_readable(.2)
+        assert receiver.accepted == 0
+        assert receiver.read_latest() == pair()
+
+    try:
+        asyncio.run(check())
+    finally:
+        publisher.close()
+        receiver.close()
+
+
+def test_monotonic_expiry_cannot_be_renewed_by_repeated_utc():
+    executor = _load_executor()
+    instant = [10.]
+    executor.time = SimpleNamespace(time=lambda: 1.1)
+    executor.monotonic = lambda: instant[0]
+    args = SimpleNamespace(_local_safety_receiver=SimpleNamespace(read_latest=pair))
+    assert executor._read_local_safety_command(args)
+    instant[0] += .080
+    assert executor._read_local_safety_command(args)
+    instant[0] += .021
+    assert executor._read_local_safety_command(args) is None
+
+
 def test_executor_diagnostic_uses_received_pair_even_when_durable_files_disagree(tmp_path):
     path = tmp_path / "endpoint.json"
     receiver, publisher = LocalSafetyReceiver(path), LocalSafetyPublisher(path)

@@ -11,7 +11,9 @@ from pathlib import Path
 from dronedream_agent_core.control.files import read_runtime_object
 from dronedream_agent_core.control.timing import (
     LOCAL_DISPATCH_RESERVE_MS,
+    LOCAL_RANGE_OBSERVATION_MAXIMUM_AGE_SECONDS,
     LOCAL_SENSOR_OBSERVATION_MAXIMUM_AGE_SECONDS,
+    dispatch_window,
 )
 from dronedream_agent_core.maps.collision import (
     assess_tracking_corridor_budget,
@@ -26,6 +28,7 @@ from dronedream_agent_core.workers.health_channel import PerceptionHealthReceive
 # 16 Hz software-rendered simulation miss the hand-off window even though the
 # runtime health contract still considered the observation current.
 NATIVE_PREFLIGHT_MAXIMUM_AGE_MS = round(LOCAL_SENSOR_OBSERVATION_MAXIMUM_AGE_SECONDS * 1000)
+_RANGE_AGE_MS = round(LOCAL_RANGE_OBSERVATION_MAXIMUM_AGE_SECONDS * 1000)
 # Two independently advancing native frames over 50 ms prove that the producer,
 # fusion worker, and run-scoped transport are live before arming. Flight then
 # keeps validating every control cycle. Requiring three fusion completions in
@@ -76,6 +79,12 @@ def _source_expiry(receipt: dict, now_unix_ms: int) -> int:
         or deadline != observed + NATIVE_PREFLIGHT_MAXIMUM_AGE_MS
     ):
         raise ValueError("NATIVE_PREFLIGHT_EVIDENCE_EXPIRED_OR_INVALID_BEFORE_ARM")
+    if "range_transport_ms" in receipt:
+        depth = receipt.get("perception_observed_at_unix_ms")
+        if type(depth) is not int or not 0 <= depth <= now_unix_ms:
+            raise ValueError("NATIVE_PREFLIGHT_DEPTH_SOURCE_INVALID_OR_EXPIRED")
+        last_dispatch = depth + _RANGE_AGE_MS - dispatch_window(receipt["range_transport_ms"]) - 1
+        deadline = min(deadline, last_dispatch)
     return deadline
 
 
@@ -87,6 +96,8 @@ class NativePerceptionReadiness:
     stable_window_ms: int = 100
     require_source_timestamps: bool = False
     require_realtime_features: bool = True
+    range_transport_ms: int | None = None
+    last_depth_time: int | None = None
     last_sequence: int = -1
     independent_frames: int = 0
     first_frame_time: int | None = None
@@ -106,6 +117,8 @@ class NativePerceptionReadiness:
     # 输出：
     #   None：不返回业务数据。
     def __post_init__(self) -> None:
+        if self.range_transport_ms is not None:
+            dispatch_window(self.range_transport_ms)
         if (
             type(self.stable_window_ms) is not int
             or self.stable_window_ms != 0
@@ -122,6 +135,7 @@ class NativePerceptionReadiness:
     # 输出：
     #   None：不返回业务数据。
     def _reset_window(self) -> None:
+        self.last_depth_time = None
         self.last_sequence, self.independent_frames, self.first_frame_time = -1, 0, None
         self.last_frame_time = self.last_health_time = self.last_check_time = None
         self.source_observed_at_unix_ms = None
@@ -198,6 +212,25 @@ class NativePerceptionReadiness:
                 self.last_issue = "NATIVE_PERCEPTION_DEPTH_SOURCE_INVALID_OR_EXPIRED"
             else:
                 frame_time = min(updated, depth_time)
+        # A newly published health packet can contain an old depth image.
+        # Independent control keeps the separate range clock and must have
+        # enough time for the next dispatch tick plus measured transport.
+        if valid and self.range_transport_ms is not None:
+            depth_time = payload.get("perception_observed_at_unix_ms")
+            if (
+                type(depth_time) is not int
+                or not 0 <= depth_time <= updated
+                or now_unix_ms + dispatch_window(self.range_transport_ms)
+                >= depth_time + _RANGE_AGE_MS
+            ):
+                valid = False
+                self.last_issue = "NATIVE_PERCEPTION_DEPTH_SOURCE_INVALID_OR_EXPIRED"
+            elif self.last_depth_time is not None and (
+                depth_time < self.last_depth_time
+                or (depth_time == self.last_depth_time) != (sequence == self.last_sequence)
+            ):
+                valid = False
+                self.last_issue = "NATIVE_PREFLIGHT_DEPTH_SEQUENCE_MISMATCH"
         if valid and self.minimum_route_clearance_m is not None:
             variance = payload.get("localization_covariance_m2")
             observed = payload.get("localization_observed_at_unix_ms")
@@ -280,6 +313,8 @@ class NativePerceptionReadiness:
         self.last_health_time = updated
         self.last_check_time = now_unix_ms
         if distinct:
+            if self.range_transport_ms is not None:
+                self.last_depth_time = depth_time
             self.independent_frames += 1
             self.last_frame_time = frame_time
             if self.first_frame_time is None:
@@ -433,6 +468,7 @@ async def wait_for_native_perception(
     stable_window_ms: int = 100,
     require_source_timestamps: bool = False,
     require_realtime_features: bool = True,
+    range_transport_ms: int | None = None,
 ) -> dict:
     if type(timeout_seconds) not in (int, float) or not 0 < timeout_seconds <= 60:
         raise ValueError("NATIVE_PERCEPTION_PREFLIGHT_TIMEOUT_INVALID")
@@ -445,6 +481,7 @@ async def wait_for_native_perception(
         stable_window_ms=stable_window_ms,
         require_source_timestamps=require_source_timestamps,
         require_realtime_features=require_realtime_features,
+        range_transport_ms=range_transport_ms,
     )
     if evidence is not None and type(evidence) is not dict:
         raise ValueError("NATIVE_PREFLIGHT_EVIDENCE_INVALID")
@@ -525,6 +562,11 @@ async def wait_for_native_perception(
                         ),
                         "truth_correction_applied": False,
                     }
+                    if range_transport_ms is not None:
+                        receipt.update(
+                            range_transport_ms=range_transport_ms,
+                            perception_observed_at_unix_ms=readiness.last_depth_time,
+                        )
                     diagnostics.update(receipt)
                     diagnostics["status"] = "ready"
                     return receipt

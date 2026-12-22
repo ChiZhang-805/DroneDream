@@ -19,7 +19,8 @@ class ExecutorBrakeApplication(StrictModel):
     accepted_at_unix_ms: int = Field(ge=0, strict=True)
     reason: Literal["input-lease-unavailable", "late-control-acceptance",
                     "command-unreadable", "command-stale", "command-missing",
-                    "command-startup", "hybrid-execution-contract", "goal-amended"]
+                    "command-startup", "hybrid-execution-contract", "goal-amended",
+                    "clock-recovery"]
     position_ned_m: tuple[float, float, float]
     velocity_ned_mps: tuple[float, float, float] = (0., 0., 0.)
     yaw_heading_deg: float = Field(strict=True)

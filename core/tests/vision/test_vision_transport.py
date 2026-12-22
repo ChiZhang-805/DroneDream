@@ -9,6 +9,28 @@ import pytest
 from dronedream_agent_core.vision import vision_transport as transport
 
 
+@pytest.mark.parametrize("replies", [(562, 625), (0,), (125, 125), (125, 250, 375)])
+def test_slow_clock_waits_only_for_progress(monkeypatch, replies):
+    pending = iter(replies)
+    evidence = {"timesync_replies": 0}
+
+    async def wait(event, timeout):
+        event.close()
+        assert timeout == 10
+        evidence["timesync_replies"] = next(pending)
+        if evidence["timesync_replies"] < transport.MINIMUM_TIMESYNC_HANDSHAKES:
+            raise TimeoutError
+
+    monkeypatch.setattr(asyncio, "wait_for", wait)
+    attempt = transport._wait_for_timesync(asyncio.Event(), evidence)
+    if replies[-1] == 625:
+        asyncio.run(attempt)
+    else:
+        with pytest.raises(TimeoutError, match="SITL_TIMESYNC_INCOMPLETE"):
+            asyncio.run(attempt)
+    assert evidence["timesync_startup_replies"] == replies[-1]
+
+
 # 功能：创建明确原始源时刻的传输夹具；输入：无；输出：未授权位置测量。
 def measurement():
     return dict(

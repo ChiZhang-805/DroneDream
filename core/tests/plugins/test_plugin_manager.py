@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
+import os
 import zipfile
 from contextlib import ExitStack
 from datetime import UTC, datetime
@@ -23,6 +25,7 @@ from dronedream_agent_core.contracts import MapAsset, RouteQuery
 from dronedream_agent_core.extensions import ExtensionExecutionError
 from dronedream_agent_core.plugin_api import (
     ToolEnvironment,
+    _verified_external_manifest,
     build_discovered_extension_registry,
     build_snapshot_tool_registry,
 )
@@ -830,6 +833,48 @@ def test_external_mcp_hooks_and_tools_rebuild_from_frozen_snapshot(tmp_path, mon
         ("mission.read",),
         ("mission.read", "evidence.write"),
     }
+
+
+def test_snapshot_never_borrows_another_users_identical_plugin(tmp_path, monkeypatch):
+    store = AppStore(tmp_path / "store")
+    manager = PluginManager(store)
+    users = tmp_path / "users"
+    first = users / "王 同学" / "plugins"
+    second = users / "Anne Lee" / "plugins"
+    first.mkdir(parents=True)
+    manifest = _external_harness_manifest(first)
+    store.upsert_plugin(
+        manifest=manifest, package_sha256="c" * 64, bundle_root=first,
+        builtin=False, enabled=True, status="healthy", health="healthy",
+    )
+    entry = next(e for e in manager.snapshot().plugins if e.plugin_id == manifest.plugin_id)
+    if os.name != "nt":
+        # Only the users subtree is visible inside the Linux worker.
+        original = Path.open
+        mount = str(users).replace(" ", r"\040")
+
+        def open_file(path, *args, **kwargs):
+            if str(path) == "/proc/self/mountinfo":
+                line = rf"3 1 0:74 /Users {mount} ro - 9p D:\134 rw,aname=drvfs;path=D:\;"
+                return io.StringIO(line)
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", open_file)
+
+    def resolve(folder):
+        root = str(folder) if os.name == "nt" else rf"D:\Users\{folder.parent.name}\plugins"
+        return _verified_external_manifest(entry.model_copy(update={"bundle_root": root}))[1]
+
+    assert resolve(first) == first.resolve()
+    with pytest.raises(ValueError, match="PLUGIN_SNAPSHOT_BUNDLE_MISSING"):
+        resolve(second)
+    second.mkdir(parents=True)
+    _external_harness_manifest(second)
+    assert resolve(second) == second.resolve()
+    (second / "plugin.exe").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="PLUGIN_SNAPSHOT_FILE_HASH_DRIFT"):
+        resolve(second)
+    assert resolve(first) == first.resolve()
 
 
 # 功能：

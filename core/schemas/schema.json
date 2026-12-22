@@ -11663,7 +11663,10 @@
         "action": {
           "enum": [
             "velocity",
-            "release"
+            "release",
+            "manual",
+            "assist",
+            "resume"
           ],
           "title": "Action",
           "type": "string"

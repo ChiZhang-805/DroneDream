@@ -5,6 +5,25 @@ import pytest
 from dronedream_agent_core.graphics import selection
 
 
+def test_camera_pacing_respects_driver_profile_and_explicit_overrides():
+    for driver in ("d3d12", "zink", "iris"):
+        child = {"GALLIUM_DRIVER": driver}
+        selection.pace_camera(child, {}, "responsive-control")
+        assert child == {"GALLIUM_DRIVER": driver}
+    child = {"LP_NUM_THREADS": "8", "GALLIUM_DRIVER": "llvmpipe"}
+    selection.pace_camera(child, {}, "native")
+    assert child["LP_NUM_THREADS"] == "4"
+    assert "GALLIVM_PERF" not in child
+    selection.pace_camera(child, {}, "responsive-control")
+    assert child["GALLIVM_PERF"] == "nopt"
+    assert child["LP_NATIVE_VECTOR_WIDTH"] == "128"
+    assert 1 <= int(child["LP_NUM_THREADS"]) <= 6
+    original = {"LP_NUM_THREADS": "2", "GALLIVM_PERF": "user", "LP_NATIVE_VECTOR_WIDTH": "256"}
+    child = original.copy()
+    selection.pace_camera(child, original, "responsive-control")
+    assert child == original
+
+
 # 功能：
 #   只模拟平台与驱动探测，不触碰真实显卡或操作系统环境。
 # 输入：
@@ -46,14 +65,18 @@ def test_explicit_configuration_is_not_overridden(wsl, monkeypatch, key):
 #   wsl、monkeypatch：隔离平台与探测输出。
 # 输出：
 #   无。
-def test_default_wsl_renderer_is_stable_process_local_software(wsl, monkeypatch):
+@pytest.mark.parametrize("threads", [None, "3"])
+def test_default_wsl_renderer_is_stable_process_local_software(wsl, monkeypatch, threads):
     monkeypatch.setattr(selection, "_probe_renderer", lambda _: pytest.fail("unexpected probe"))
     original = {"SECRET": "private"}
+    if threads:
+        original["LP_NUM_THREADS"] = threads
+    before = original.copy()
     result, receipt = selection.select_render_process_environment(original)
     assert result["GALLIUM_DRIVER"] == "llvmpipe"
     assert result["LIBGL_ALWAYS_SOFTWARE"] == "1"
-    assert result["LP_NUM_THREADS"] == "8"
-    assert original == {"SECRET": "private"}
+    assert result["LP_NUM_THREADS"] == (threads or "8")
+    assert original == before
     assert receipt["selection"] == "stable-wsl-software"
     assert receipt["probes"] == []
     assert "private" not in str(receipt)

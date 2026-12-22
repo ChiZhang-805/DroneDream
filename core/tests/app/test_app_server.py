@@ -523,6 +523,14 @@ def test_runtime_control_surface_requires_verified_thread_owner_and_operator_ide
     assert wrong_operator.status_code == 403
     assert wrong_operator.json()["detail"] == "OPERATOR_IDENTITY_MISMATCH"
 
+    implicit = client.post(
+        f"/v1/threads/{thread_id}/operator-takeover-grant",
+        headers=owner_headers,
+        json={"message_id": message_id, "duration_seconds": 60},
+    )
+    assert implicit.status_code == 201
+    assert implicit.json()["operator_id"] == owner.owner_account_id
+
     for method, path, body in endpoints:
         response = client.request(method, path, headers=owner_headers, json=body)
         assert response.status_code in {200, 201, 202}

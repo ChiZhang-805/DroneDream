@@ -637,6 +637,36 @@ def test_ros_overlay_environment_preserves_native_library_paths(
     assert captured["command"][-1] == str(setup)
 
 
+def test_simulation_cache_stays_local_to_development_runs(tmp_path, monkeypatch):
+    root = tmp_path / "DroneDream-Workspace"
+    source = root / "DroneDream/core/src/dronedream_agent_core/gazebo_adapter.py"
+    source.parent.mkdir(parents=True)
+    (root / "AGENTS.md").touch()
+    monkeypatch.setattr(gazebo_adapter, "__file__", str(source))
+    first = root / "TestRuns/scenes/first/runtime-state"
+    second = root / "TestRuns/compatibility/second/runtime-state"
+    cache = gazebo_adapter._simulation_cache(first)
+    assert cache == root / "Caches/simulation"
+    assert cache.is_dir() and gazebo_adapter._simulation_cache(second) == cache
+    assert not (first / "cache").exists()
+
+    profile = root / "profile/runtime-state"
+    assert gazebo_adapter._simulation_cache(profile) == profile / "cache"
+    monkeypatch.setattr(gazebo_adapter, "__file__", str(root / "installed/adapter.py"))
+    assert gazebo_adapter._simulation_cache(first) == first / "cache"
+
+
+def test_simulation_cache_falls_back_when_unavailable(tmp_path, monkeypatch):
+    root = tmp_path / "DroneDream-Workspace"
+    root.mkdir()
+    (root / "AGENTS.md").touch()
+    (root / "Caches").touch()
+    monkeypatch.setattr(gazebo_adapter, "__file__", str(root / "DroneDream/core/src/adapter.py"))
+    state = root / "TestRuns/scenes/flight/runtime-state"
+    assert gazebo_adapter._simulation_cache(state) == state / "cache"
+    assert (state / "cache").is_dir()
+
+
 def test_simulation_px4_estimator_matches_noiseless_navsat_without_weakening_gates() -> None:
     assert _simulation_px4_estimator_environment() == {
         "DRONEDREAM_ALLOW_GNSS_POSITION_FALLBACK": "1",

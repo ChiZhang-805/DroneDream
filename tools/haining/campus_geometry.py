@@ -2,7 +2,7 @@
 
 import os
 
-from haining_paths import STUDY
+from haining_paths import ASSETS, STUDY
 
 os.environ.update(OMP_NUM_THREADS="2", OPENBLAS_NUM_THREADS="1", CUDA_VISIBLE_DEVICES="")
 import xml.etree.ElementTree as ET
@@ -14,7 +14,6 @@ from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 
 HERE = STUDY
-CACHE = HERE.parents[2] / "Caches/maps/campus/haining"
 OUT = HERE / "gazebo/campus"
 
 
@@ -232,7 +231,7 @@ def split_edges(points, tex, indices, labels):
 
 
 def load():
-    root = ET.parse(CACHE / "campus-streets.osm").getroot()
+    root = ET.parse(ASSETS / "campus-streets.osm").getroot()
     def tags(e):
         return {t.get("k"): t.get("v") for t in e.findall("tag")}
     ll = {e.get("id"): (float(e.get("lon")), float(e.get("lat"))) for e in root.findall("node")}

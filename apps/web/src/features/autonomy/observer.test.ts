@@ -292,6 +292,26 @@ describe("simulation observer", () => {
     expect(buffer.sample(1000)?.position.x).toBe(100);
   });
 
+  it("uses measured scene time across forward and backward guest clock steps", () => {
+    const buffer = new PoseBuffer();
+    const frame = (x: number, utc: number, ms: number) =>
+      ({ ...sample(x, 0, utc), simulation_time_ns: ms * 1e6 });
+    buffer.push(frame(0, 1000, 0), 0);
+    buffer.push(frame(2, 4000, 100), 100);
+    expect(buffer.sample(150)?.position.x).toBeCloseTo(1);
+    buffer.push(frame(4, 1200, 200), 200);
+    buffer.push(frame(12, 4200, 150), 210);
+    buffer.push(frame(13, 4300, 200), 220);
+    expect(buffer.sample(250)?.position.x).toBeCloseTo(3);
+    expect(buffer.sample(300)?.position.x).toBeCloseTo(4);
+    buffer.push(frame(7, 1400, 300), 1050);
+    expect(buffer.sample(1050)?.position.x).toBe(7);
+    buffer.push(sample(9, 0, 1500), 1150);
+    expect(buffer.sample(1150)?.position.x).toBe(9);
+    buffer.push(frame(10, 1600, 400), 1250);
+    expect(buffer.sample(1250)?.position.x).toBe(10);
+  });
+
   it("keeps a measured corner when two telemetry responses arrive together", () => {
     const buffer = new PoseBuffer();
     buffer.push(sample(0, 0, 100), 100);

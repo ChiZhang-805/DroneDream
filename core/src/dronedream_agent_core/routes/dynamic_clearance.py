@@ -12,20 +12,7 @@ from collections.abc import Sequence
 from itertools import product
 
 from dronedream_agent_core.contracts import DynamicObstacleObservation, RangeRayObservation
-
-
-# 功能：
-#   校验边界物理数值，避免布尔值及不可表示的大整数进入距离或时间计算。
-# 输入：
-#   value：候选物理标量。
-# 输出：
-#   valid：是否为有限且可表示的数值。
-def _finite_number(value: object) -> bool:
-    try:
-        valid = type(value) in (int, float) and math.isfinite(value)
-    except OverflowError:
-        valid = False
-    return valid
+from dronedream_agent_core.control.motion_envelope import finite_scalar
 
 
 # 功能：
@@ -50,9 +37,9 @@ def fresh_free_voxels(
     if (
         type(resolution_m) not in (int, float)
         or not 0.05 <= resolution_m <= 1.0
-        or not _finite_number(now_monotonic_seconds)
+        or not finite_scalar(now_monotonic_seconds)
         or now_monotonic_seconds < 0
-        or not _finite_number(maximum_age_seconds)
+        or not finite_scalar(maximum_age_seconds)
         or maximum_age_seconds < 0
         or type(maximum_samples) is not int
         or not 1 <= maximum_samples <= 100_000
@@ -66,9 +53,9 @@ def fresh_free_voxels(
         if samples > maximum_samples:
             return set()
         if (
-            not _finite_number(ray.observed_at_monotonic_seconds)
+            not finite_scalar(ray.observed_at_monotonic_seconds)
             or type(ray.hit) is not bool
-            or not _finite_number(ray.confidence)
+            or not finite_scalar(ray.confidence)
         ):
             return set()
         age = now_monotonic_seconds - ray.observed_at_monotonic_seconds
@@ -78,7 +65,7 @@ def fresh_free_voxels(
             (ray.origin_m.x, ray.origin_m.y, ray.origin_m.z),
             (ray.endpoint_m.x, ray.endpoint_m.y, ray.endpoint_m.z),
         )
-        if not all(_finite_number(value) for value in (*start, *end)):
+        if not all(finite_scalar(value) for value in (*start, *end)):
             return set()
         distance = math.dist(start, end)
         if not math.isfinite(distance) or not all(
@@ -163,7 +150,7 @@ def reachable_track_box_observed_free(
     ):
         return False
     if not all(
-        _finite_number(value)
+        finite_scalar(value)
         for value in (
             track.position_m.x,
             track.position_m.y,

@@ -397,6 +397,18 @@ function localizedAutonomyError(
 ): string {
   const raw = value instanceof Error ? value.message : String(value ?? "");
   const code = raw.split(":", 1)[0];
+  if (["TASK_NOT_EXECUTING", "RUNTIME_MESSAGE_TOO_LATE", "RUNTIME_CONTROL_SESSION_CLOSED"].includes(code)) {
+    return chinese ? "本次飞行已结束或正在降落，未发送更改。" : "The flight has ended or is landing. No change was sent.";
+  }
+  if (code === "RUNTIME_MESSAGE_BINDING_CHANGED") {
+    return chinese ? "执行任务已变化，未发送更改。请核对当前任务。" : "The active run changed. Check the current mission before sending a change.";
+  }
+  if (code === "RUNTIME_MESSAGE_SESSION_INVALID" || code === "RUNTIME_CONTROL_SESSION_NOT_FOUND") {
+    return chinese ? "运行中指令通道尚未就绪，指令已保留。" : "Flight instructions are not available yet. Your draft is saved in the input box.";
+  }
+  if (code === "TASK_ALREADY_EXECUTING") {
+    return chinese ? "任务正在执行，请在原对话中发送更改。" : "A mission is running. Send changes in its conversation.";
+  }
   if (code === "TASK_GOAL_UNCONFIRMED") {
     return chinese
       ? "飞行执行已通过核验，但任务目标尚未确认。请查看任务记录中的评审结果。"
@@ -1490,6 +1502,7 @@ export function AutonomyPlatform() {
         <header className="autonomy-platform-header">
           <h1>{copy[currentSection]}</h1>
           <nav className="autonomy-section-switch" aria-label={copy.title}>
+            <NavLink to="/fly">{chinese ? "自由飞行" : "Free flight"}</NavLink>
             {sections.map(({ id, to }) => {
               const Icon = SECTION_ICONS[id];
               const selected = currentSectionPath === to;
@@ -1512,6 +1525,7 @@ export function AutonomyPlatform() {
       ) : null}
 
       <main className="autonomy-platform-content">
+        {usesSidebarNavigation && currentSection === "overview" ? <NavLink className="btn" to="/fly">{chinese ? "自由飞行" : "Free flight"}</NavLink> : null}
         {usesSidebarNavigation ? healthAlert : null}
         {workspaceError ? <div role="alert">{workspaceError}</div> : loadedViewKey !== viewKey ? null : <Outlet context={{
           edition,
@@ -1535,6 +1549,14 @@ export function AutonomyPlatform() {
   );
 }
 
+type ExecutionView = {
+  accountId: string | null;
+  conversationId: string;
+  planRevisionId: string | null;
+  threadId: string | null;
+  state: string;
+};
+
 export function AutonomyOverview() {
   const {
     edition,
@@ -1550,8 +1572,24 @@ export function AutonomyOverview() {
   const navigate = useNavigate();
   const ownerId = auth?.account?.id ?? "local";
   const generating = useAutonomyPlanning(ownerId, edition, workspace.mission.conversationId);
-  const [executionView, setExecutionView] = useState<{ conversationId: string; state: string; sourceId: string | null } | null>(null);
+  const [executionView, setExecutionView] = useState<ExecutionView | null>(null);
+  const [sendingChange, setSendingChange] = useState(false);
+  const scope = JSON.stringify([ownerId, edition, workspace.mission.conversationId, workspace.mission.planningRunId]);
+  const changeScope = useRef<string | null>(null);
+  useEffect(() => {
+    changeScope.current = scope;
+    return () => { changeScope.current = null; };
+  }, [scope]);
+  const currentView = edition === "autonomy" && executionView?.accountId === (auth?.account?.id ?? null)
+    && executionView.conversationId === workspace.mission.conversationId
+    && executionView?.planRevisionId === workspace.mission.planningRunId ? executionView : null;
+  const inFlight = currentView?.state === "executing" || currentView?.state === "holding";
   const executionMessageId = `execution-accepted:${workspace.mission.planningRunId ?? ""}`;
+  const hasReceipt = workspace.mission.messages.some(item => item.id === executionMessageId);
+  const waitingForRun = currentView?.state === "starting" || currentView?.state === "landing"
+    || (edition === "autonomy" && !publicDemoConsole && Boolean(workspace.mission.compiledPlan)
+      && (!currentView || currentView.state === "unavailable"))
+    || (hasReceipt && !inFlight && !["completed", "failed"].includes(currentView?.state ?? ""));
   // 功能：
   //   在真实执行回执到达后，把受理状态写入原会话；不将受理冒充已经起飞。
   // 输入：
@@ -1566,7 +1604,7 @@ export function AutonomyOverview() {
     const now = new Date().toISOString();
     persist({ ...current, mission: { ...current.mission, updatedAt: now, messages: [...current.mission.messages, {
       id: executionMessageId, role: "assistant", createdAt: now, planContractId: null,
-      content: conversationUsesChinese(current) ? "已收到你的开始指令，仿真正在运行。" : "Start command received. Simulation is running.",
+      content: conversationUsesChinese(current) ? "本次仿真请求已受理。" : "Simulation request accepted.",
     }] } });
   };
   const preparationEvents = useAutonomyProgress(ownerId, edition, workspace.mission.conversationId);
@@ -1915,11 +1953,60 @@ export function AutonomyOverview() {
     };
   }, [contextMenuOpen, contextSubmenu, selectedContextAircraftId, selectedContextMapId]);
 
+  const sendFlightChange = async (text: string) => {
+    const { conversationId, planningRunId } = workspace.mission;
+    const zh = conversationUsesChinese(workspace);
+    if (!conversationId || !planningRunId || !currentView?.threadId) return;
+    if (pendingAttachments.length || text.length > 1000) {
+      setError(zh ? "飞行中仅支持 1000 字以内的文字指令，请移除附件。" : "During flight, remove attachments and use up to 1,000 characters.");
+      return;
+    }
+    voice.cancel();
+    submitting.current = true;
+    setSendingChange(true);
+    setError(null);
+    let received = false;
+    try {
+      const receipt = await submitRuntimeMessageToBoundAgentCore({
+        edition, accountId: auth?.account?.id ?? null, conversationId, text,
+        threadId: currentView.threadId, planRevisionId: planningRunId,
+      });
+      received = true;
+      const saved = loadAutonomyConversation(ownerId, edition, conversationId);
+      if (!saved || saved.mission.planningRunId !== planningRunId) return;
+      const now = new Date().toISOString();
+      const messages: AutonomyConversationMessage[] = [
+        { id: receipt.message_id, role: "user", content: text, createdAt: now, planContractId: null },
+        { id: `ack:${receipt.message_id}`, role: "assistant", createdAt: now, planContractId: null,
+          content: zh ? "已收到更改，等待飞行系统确认。" : "Change received. Waiting for flight confirmation." },
+      ];
+      persist({ ...saved, mission: { ...saved.mission, updatedAt: now,
+        messages: [...saved.mission.messages, ...messages] } });
+      if (changeScope.current === scope) {
+        setComposer(draft => draft.trim() === text ? "" : draft);
+        setInputProvenance("text");
+      }
+    } catch (reason) {
+      if (changeScope.current !== scope) return;
+      setError(received
+        ? (zh ? "更改已收到，但本地记录保存失败。请勿重复发送。" : "Change received, but saving the conversation failed. Do not resend.")
+        : localizedAutonomyError(reason, zh, {
+          zh: "未能确认指令是否收到。请检查任务状态，原计划已保留。",
+          en: "Could not confirm delivery. Check the flight status. The original plan is intact.",
+        }));
+    } finally {
+      submitting.current = false;
+      setSendingChange(false);
+    }
+  };
+
   const submitMission = async (event?: FormEvent, intentOverride?: string, displayIntentOverride?: string) => {
     event?.preventDefault();
     if (submitting.current) return;
     const intent = (intentOverride ?? composer).trim();
     if (!intent) return;
+    if (waitingForRun) return;
+    if (inFlight) return sendFlightChange(intent);
     if (intent.length > 2_000) {
       setError(copy.tooLong);
       return;
@@ -2108,6 +2195,9 @@ export function AutonomyOverview() {
     }
   };
 
+  const composerPrompt = inFlight
+    ? (chinese ? "向当前飞行发送更改" : "Send a change to this flight")
+    : conversationActive ? copy.followUpPlaceholder : copy.placeholder;
   const voiceStatus = voice.state === "requesting"
     ? copy.requestingVoice
     : voice.state === "listening"
@@ -2134,8 +2224,7 @@ export function AutonomyOverview() {
                         key={message.id}
                         chinese={conversationUsesChinese(workspace)}
                         conversationId={workspace.mission.conversationId}
-                        accountId={auth?.account?.id ?? null}
-                        viewState={executionView}
+                        viewState={currentView}
                         workspace={workspace}
                       />
                     ) : <p role={message.kind === "error" ? "alert" : undefined}>{message.clarification
@@ -2261,8 +2350,8 @@ export function AutonomyOverview() {
             value={composer}
             maxLength={2_000}
             rows={conversationActive ? 2 : 3}
-            placeholder={conversationActive ? copy.followUpPlaceholder : copy.placeholder}
-            aria-label={conversationActive ? copy.followUpPlaceholder : copy.placeholder}
+            placeholder={composerPrompt}
+            aria-label={composerPrompt}
             onChange={(event) => {
               setComposer(event.target.value);
               setError(null);
@@ -2462,7 +2551,8 @@ export function AutonomyOverview() {
             <button
               type="submit"
               className="assistant-send-button"
-              disabled={!composer.trim() || !managedModelsReady || !selectedPlanningModel || generating || !contextSelectionComplete}
+              disabled={!composer.trim() || sendingChange || waitingForRun || generating
+                || (!inFlight && (!managedModelsReady || !selectedPlanningModel || !contextSelectionComplete))}
               aria-label={copy.send}
               title={contextSelectionComplete ? copy.send : copy.chooseBoth}
             >
@@ -2470,6 +2560,9 @@ export function AutonomyOverview() {
             </button>
           </div>
           {voiceStatus ? <p className="assistant-composer-status">{voiceStatus}</p> : null}
+          {inFlight && <p className="assistant-composer-status" role="status">{sendingChange
+            ? (chinese ? "正在发送更改…" : "Sending change…")
+            : (chinese ? "更改会发给当前飞行，系统先请求悬停，再评估指令。" : "Changes go to this flight. The system requests a hold before reviewing them.")}</p>}
           {error || workspace.mission.planningError ? <p className="assistant-composer-error" role="alert">{error || workspace.mission.planningError}</p> : null}
         </form>
       </div>
@@ -3084,55 +3177,36 @@ function RepositoryDetailsDialog({
 function InlineSimulationViewer({
   chinese,
   conversationId,
-  accountId,
   viewState,
   workspace,
 }: {
   chinese: boolean;
   conversationId: string;
-  accountId: string | null;
-  viewState: { conversationId: string; state: string; sourceId: string | null } | null;
+  viewState: ExecutionView | null;
   workspace: AutonomyWorkspaceState;
 }) {
   const viewer = useRef<HTMLElement>(null);
   const [override, setOverride] = useState<boolean | null>(null);
-  const [threadId, setThreadId] = useState("");
+  const threadId = viewState?.threadId;
   const [sources, setSources] = useState<AgentCoreLiveSource[]>([]);
   const [follow, setFollow] = useState(false);
-  const binding = useMemo(() => ({
-    edition: "autonomy" as const,
-    accountId,
-    conversationId,
-  }), [accountId, conversationId]);
+  const [cameraId, setCameraId] = useState<string | null>(null);
   const state = viewState?.conversationId === conversationId ? viewState.state.toLowerCase() : "";
   const stopped = ["failed", "aborted", "cancelled", "canceled"].includes(state);
   const powered = override ?? follow;
-  const sourceId = hasObserver(sources) ? "observer" : viewState?.conversationId === conversationId ? viewState.sourceId : null;
+  const sourceId = hasObserver(sources) ? "observer" : cameraId;
+  const active = ["executing", "holding", "landing"].includes(state);
   const executionComplete = viewState?.conversationId === conversationId
     && ["complete", "completed", "verified"].includes(viewState.state.toLowerCase());
 
   useEffect(() => {
-    let cancelled = false;
-    const bind = async () => {
-      try {
-        const thread = await getBoundAgentCoreThread(binding);
-        if (!cancelled) setThreadId(thread?.thread_id ?? "");
-      } catch {
-        if (!cancelled) setThreadId("");
-      }
-    };
-    void bind();
-    const timer = window.setInterval(() => void bind(), 1_500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [binding]);
-
-  useEffect(() => {
     setSources([]);
     setFollow(false);
-    if (!threadId) return;
+    setCameraId(null);
+  }, [threadId]);
+
+  useEffect(() => {
+    if (!threadId || !active) return;
     let cancelled = false;
     let timer = 0;
     const refresh = async () => {
@@ -3143,28 +3217,38 @@ function InlineSimulationViewer({
         // Open the observer while Gazebo starts. Manual power-off takes
         // precedence, and an idle or hardware-only thread never autoplays.
         if (catalog.mode === "simulation" || hasObserver(catalog.sources)) setFollow(true);
-      } catch { /* Keep the current view during a transient bridge outage. */ }
+        const source = catalog.sources.find(item => item.mode === "simulation" && item.ready && item.transport === "agent-core-frame");
+        if (source && !hasObserver(catalog.sources)) {
+          const frame = await getAgentCoreLiveFrame(threadId, source.id);
+          if (cancelled) return;
+          const bitmap = await createImageBitmap(frame);
+          if (!cancelled) setCameraId(bitmap.width > 0 && bitmap.height > 0 ? source.id : null);
+          bitmap.close();
+        } else setCameraId(null);
+      } catch { if (!cancelled) setCameraId(null); }
       if (!cancelled) timer = window.setTimeout(refresh, 950);
     };
     void refresh();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [threadId]);
+  }, [active, threadId]);
 
   useEffect(() => {
     if (powered && threadId) viewer.current?.scrollIntoView?.({ block: "nearest" });
   }, [powered, threadId]);
 
-  const livePath = !stopped && !executionComplete && sourceId
+  const livePath = active && sourceId
     ? `/autonomy/conversations/${encodeURIComponent(conversationId)}/live?source=${encodeURIComponent(sourceId)}&autoplay=1`
     : null;
   return <section ref={viewer} className="autonomy-inline-simulation" data-state={viewState?.state ?? "unbound"}>
     <header>
       <span>{executionComplete
-        ? (chinese ? "任务已完成。" : "Mission completed.")
+        ? (chinese ? "本次飞行已结束。" : "Flight ended.")
         : stopped ? (chinese ? "本次任务已停止。" : "Mission stopped.")
         : state === "landing" ? (chinese ? "正在降落…" : "Landing…")
-        : state === "holding" ? (chinese ? "正在悬停。" : "Holding position.")
-        : (chinese ? "已收到你的开始指令，仿真正在运行。" : "Start command received. Simulation is running.")}</span>
+        : state === "holding" ? (chinese ? "已请求悬停，正在处理指令。" : "Hold requested. Processing the instruction.")
+        : state === "executing" ? (chinese ? "已收到你的开始指令，仿真正在运行。" : "Start command received. Simulation is running.")
+        : state === "unavailable" ? (chinese ? "暂时无法确认飞行状态，正在重连…" : "Flight status unavailable. Reconnecting…")
+        : (chinese ? "正在核对飞行状态…" : "Checking flight status…")}</span>
       <div className="flight-tools">
         <button type="button" aria-pressed={powered}
           aria-label={powered ? (chinese ? "关闭运行画面" : "Turn off simulation view") : (chinese ? "打开运行画面" : "Turn on simulation view")}
@@ -3200,7 +3284,7 @@ export function AgentCoreLiveMission({
   accountId: string | null;
   compact?: boolean;
   onAccepted?: () => void;
-  onViewState?: (value: { conversationId: string; state: string; sourceId: string | null }) => void;
+  onViewState?: (value: ExecutionView) => void;
 }) {
   const [thread, setThread] = useState<Awaited<ReturnType<typeof getBoundAgentCoreThread>>>(null);
   const [runtimeReady, setRuntimeReady] = useState<boolean | null>(null);
@@ -3209,12 +3293,16 @@ export function AgentCoreLiveMission({
   const [working, setWorking] = useState(false);
   const [runtimeMessage, setRuntimeMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const callbacks = useRef({ onAccepted, onViewState });
   callbacks.current = { onAccepted, onViewState };
   const startLock = useRef(false);
+  const requestGeneration = useRef(0);
   const runtimeSetupLock = useRef(false);
   const [accepted, setAccepted] = useState(false);
   const conversationId = workspace.mission.conversationId;
+  const planRevisionId = workspace.mission.planningRunId;
+  const contractId = workspace.mission.compiledPlan?.contractId;
   const binding = useMemo(() => ({
     edition: "autonomy" as const,
     accountId,
@@ -3224,72 +3312,87 @@ export function AgentCoreLiveMission({
   useEffect(() => {
     setThread(null);
     setRuntimeReady(null);
+    setRuntimeIssue(null);
+    setRefreshError(null);
     setExecutionEvidence(null);
     setError(null);
     if (!conversationId) return undefined;
     let cancelled = false;
     let refreshing = false;
+    let terminalEvidenceKey: string | null = null;
+    let restored = false;
     const refresh = async () => {
-      if (refreshing) return;
+      if (refreshing || startLock.current) return;
+      const generation = requestGeneration.current;
+      const stale = () => cancelled || generation !== requestGeneration.current;
       refreshing = true;
       try {
-        const [nextThread, runtime] = await Promise.all([
-          getBoundAgentCoreThread(binding),
-          getAgentCoreRuntimeStatus(),
-        ]);
-        if (cancelled) return;
+        const nextThread = await getBoundAgentCoreThread(binding);
+        if (stale()) return;
         setThread(nextThread);
-        const nextRuntimeReady = runtime.runtime_available && runtime.resources_ready && runtime.provisioned;
-        setRuntimeReady(nextRuntimeReady);
-        setRuntimeIssue(runtime.issue);
-        if (nextRuntimeReady) runtimeSetupLock.current = false;
-        if (
-          !nextRuntimeReady
-          && runtime.runtime_available
-          && runtime.resources_ready
-          && !runtime.provisioned
-          && runtime.issue === "RUNTIME_PROVISION_REQUIRED"
-          && !runtimeSetupLock.current
-        ) {
-          runtimeSetupLock.current = true;
-          void startAgentCoreRuntimeSetup().catch(() => {
-            runtimeSetupLock.current = false;
-          });
-        }
-        if (compact && callbacks.current.onViewState) {
-          let sourceId: string | null = null;
-          if (nextThread && ["executing", "holding", "landing"].includes(nextThread.state)) {
-            try {
-              const catalog = await getAgentCoreLiveSources(nextThread.thread_id);
-              const source = catalog.sources.find((item) => item.mode === "simulation" && item.ready && item.transport === "agent-core-frame");
-              if (source && !hasObserver(catalog.sources)) {
-                const frame = await getAgentCoreLiveFrame(nextThread.thread_id, source.id);
-                const bitmap = await createImageBitmap(frame);
-                if (bitmap.width > 0 && bitmap.height > 0) sourceId = source.id;
-                bitmap.close();
-              }
-            } catch { /* No decodable current frame: keep viewing disabled. */ }
+        if (nextThread?.state === "awaiting_confirmation") {
+          const runtime = await getAgentCoreRuntimeStatus();
+          if (stale()) return;
+          const ready = runtime.runtime_available && runtime.resources_ready && runtime.provisioned;
+          setRuntimeReady(ready);
+          setRuntimeIssue(runtime.issue);
+          if (ready) runtimeSetupLock.current = false;
+          if (runtime.runtime_available && runtime.resources_ready && !runtime.provisioned
+            && runtime.issue === "RUNTIME_PROVISION_REQUIRED" && !runtimeSetupLock.current) {
+            runtimeSetupLock.current = true;
+            void startAgentCoreRuntimeSetup().catch(() => {
+              runtimeSetupLock.current = false;
+            });
           }
-          if (!cancelled) callbacks.current.onViewState({ conversationId, state: nextThread?.state ?? "unbound", sourceId });
         }
-        if (!compact && nextThread && ["executing", "completed", "failed"].includes(nextThread.state)) {
+        setRefreshError(null);
+        if (compact && callbacks.current.onViewState) {
+          const view = { accountId, conversationId, planRevisionId, threadId: nextThread?.thread_id ?? null,
+            state: nextThread?.state ?? "unbound" };
+          callbacks.current.onViewState(view);
+          if (nextThread && ["executing", "holding", "landing"].includes(nextThread.state)) {
+            const plan = nextThread.messages?.filter(item => item.kind === "plan" && item.role === "assistant").at(-1);
+            if (!restored && planRevisionId && plan?.metadata?.plan_revision_id === planRevisionId) {
+              restored = true;
+              callbacks.current.onAccepted?.();
+            }
+          }
+        }
+        if (stale()) return;
+        if (nextThread && (["completed", "failed"].includes(nextThread.state)
+          || (!compact && nextThread.state === "executing"))) {
+          const key = JSON.stringify([nextThread.thread_id, nextThread.updated_at, nextThread.state]);
+          if (terminalEvidenceKey === key) return;
           try {
-            setExecutionEvidence(await getAgentCoreExecutionEvidence(nextThread.thread_id));
+            const evidence = await getAgentCoreExecutionEvidence(nextThread.thread_id);
+            if (stale()) return;
+            if (evidence.thread_id !== nextThread.thread_id || (contractId && evidence.result && evidence.result.contract_id !== contractId)) {
+              throw new Error("EVIDENCE_BINDING_MISMATCH");
+            }
+            if (evidence.result && nextThread.state !== "executing") terminalEvidenceKey = key;
+            setExecutionEvidence(evidence);
           } catch (reason) {
-            if (!(reason instanceof AgentCoreRequestError) || reason.status !== 404) throw reason;
+            if (stale()) return;
             setExecutionEvidence(null);
+            if (!(reason instanceof AgentCoreRequestError) || reason.status !== 404) {
+              setRefreshError(chinese ? "暂时无法核对本次执行记录。" : "Could not verify this run's evidence yet.");
+            }
           }
         } else {
+          terminalEvidenceKey = null;
           setExecutionEvidence(null);
         }
       } catch (reason) {
-        if (!cancelled) {
+        if (!stale()) {
+          terminalEvidenceKey = null;
           setRuntimeReady(false);
-          callbacks.current.onViewState?.({ conversationId, state: "unavailable", sourceId: null });
-          setError(localizedAutonomyError(reason, chinese, {
-          zh: "AGENT Core 暂时不可用。",
-          en: "AGENT Core is unavailable.",
-        }));
+          setThread(null);
+          setExecutionEvidence(null);
+          callbacks.current.onViewState?.({ accountId, conversationId, planRevisionId, threadId: null, state: "unavailable" });
+          setRefreshError(localizedAutonomyError(reason, chinese, {
+            zh: "AGENT Core 暂时不可用。",
+            en: "AGENT Core is unavailable.",
+          }));
         }
       } finally {
         refreshing = false;
@@ -3301,7 +3404,7 @@ export function AgentCoreLiveMission({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [binding, chinese, conversationId, compact]);
+  }, [accountId, binding, chinese, contractId, conversationId, compact, planRevisionId]);
 
   const executionInput = {
     ...binding,
@@ -3319,14 +3422,19 @@ export function AgentCoreLiveMission({
   const start = async () => {
     if (startLock.current || accepted || working || runtimeReady !== true || thread?.state !== "awaiting_confirmation" || !workspace.mission.planningRunId) return;
     startLock.current = true;
+    requestGeneration.current++;
+    const view = { accountId, conversationId: binding.conversationId, planRevisionId, threadId: thread.thread_id };
+    callbacks.current.onViewState?.({ ...view, state: "starting" });
     setWorking(true);
     setError(null);
     try {
       const receipt = await executeBoundAgentCoreMission(executionInput);
       setAccepted(true);
       setThread((current) => current ? { ...current, state: receipt.state } : current);
+      callbacks.current.onViewState?.({ ...view, state: receipt.state });
       callbacks.current.onAccepted?.();
     } catch (reason) {
+      callbacks.current.onViewState?.({ ...view, state: "unavailable" });
       setError(localizedAutonomyError(reason, chinese, {
         zh: "AGENT Core 执行失败。",
         en: "AGENT Core execution failed.",
@@ -3339,12 +3447,12 @@ export function AgentCoreLiveMission({
   const sendRuntimeMessage = async (event: FormEvent) => {
     event.preventDefault();
     const text = runtimeMessage.trim();
-    if (!text || !conversationId || thread?.state !== "executing") return;
+    if (!text || working || !conversationId || !planRevisionId || thread?.state !== "executing") return;
     setWorking(true);
     setError(null);
     try {
-      await submitRuntimeMessageToBoundAgentCore({ ...binding, text });
-      setRuntimeMessage("");
+      await submitRuntimeMessageToBoundAgentCore({ ...binding, text, threadId: thread.thread_id, planRevisionId });
+      setRuntimeMessage(draft => draft.trim() === text ? "" : draft);
       setThread(await getBoundAgentCoreThread(binding));
     } catch (reason) {
       setError(localizedAutonomyError(reason, chinese, {
@@ -3362,7 +3470,7 @@ export function AgentCoreLiveMission({
       : thread.state === "executing"
         ? (chinese ? "真实仿真执行中" : "Real simulation running")
         : thread.state === "holding"
-          ? (chinese ? "安全悬停中" : "Holding safely")
+          ? (chinese ? "已请求悬停" : "Hold requested")
           : thread.state === "landing"
             ? (chinese ? "安全降落中" : "Landing safely")
             : thread.state === "completed"
@@ -3381,12 +3489,32 @@ export function AgentCoreLiveMission({
   const observationInputIncomplete = Boolean(observationInput
     && observationInput.supplied_capture_count < observationInput.capture_action_count);
   const inflightObservationUnconfirmed = observationInput?.issue_codes.includes("INFLIGHT_OBSERVATION_UNCONFIRMED") === true;
+  const goalUnconfirmed = evidenceResult?.mission_outcome?.goal_status === "unconfirmed";
+  const compactLabel = !thread && refreshError ? (chinese ? "正在重连" : "Reconnecting")
+    : goalUnconfirmed ? (chinese ? "目标未确认" : "Goal unconfirmed")
+    : thread?.state === "failed" ? (chinese ? "运行失败" : "Run failed")
+    : thread?.state === "completed" ? (chinese ? "飞行已结束" : "Flight ended")
+    : thread?.state === "holding" || thread?.state === "landing" ? stateLabel
+    : working ? (chinese ? "正在启动" : "Starting")
+    : thread?.state === "executing" ? (chinese ? "正在运行" : "Running")
+    : accepted ? (chinese ? "正在核对状态" : "Checking status")
+    : (chinese ? "开始仿真" : "Start simulation");
   if (compact) return <div className="autonomy-mission-start-controls">
-    <button className="btn btn-primary" type="button" disabled={accepted || working || runtimeReady !== true || thread?.state !== "awaiting_confirmation" || !workspace.mission.planningRunId} onClick={() => void start()}><Play aria-hidden="true" />{thread?.state === "failed" ? (chinese ? "运行失败" : "Run failed") : thread?.state === "completed" ? (chinese ? "已完成" : "Completed") : working ? (chinese ? "正在启动" : "Starting") : accepted || ["executing", "holding", "landing"].includes(thread?.state ?? "") ? (chinese ? "正在运行" : "Running") : (chinese ? "开始仿真" : "Start simulation")}</button>
-    {thread?.state === "failed" ? <p role="alert">{statusMessages.filter((message) => message.kind === "error").at(-1)?.content || (chinese ? "本次运行已结束，未取得成功完成的证据。请保留对话和运行日志以便排查。" : "This run ended without successful completion evidence. Keep the conversation and logs for diagnosis.")}</p> : null}
+    <button className="btn btn-primary" type="button" disabled={accepted || working || runtimeReady !== true || thread?.state !== "awaiting_confirmation" || !planRevisionId} onClick={() => void start()}><Play aria-hidden="true" />{compactLabel}</button>
+    {thread?.state === "failed" || goalUnconfirmed ? <p role="alert">{goalUnconfirmed && evidenceResult?.mission_outcome?.execution_requirements_met
+      ? (chinese ? "飞行执行已通过核验，但尚未确认任务目标。" : "Flight verified, but the mission goal remains unconfirmed.")
+      : statusMessages.filter((message) => message.kind === "error").at(-1)?.content || (chinese ? "本次运行已结束，未取得成功完成的证据。请保留对话和运行日志以便排查。" : "This run ended without successful completion evidence. Keep the conversation and logs for diagnosis.")}</p> : null}
+    {observationReviews.length > 0 && <details>
+      <summary>{chinese ? "查看观察结果" : "View observations"}</summary>
+      {observationReviews.map(review => <div key={review.record_sha256}>
+        <p>{review.findings}</p>
+        {review.limitations && <p>{review.limitations}</p>}
+      </div>)}
+    </details>}
+    {thread?.state === "awaiting_confirmation" && !planRevisionId && <p role="alert">{chinese ? "当前计划缺少版本标识，请重新生成计划。" : "Missing plan revision. Generate a new plan."}</p>}
     {thread?.state === "awaiting_confirmation" && runtimeReady === null ? <small>{chinese ? "正在检查运行环境" : "Checking runtime"}</small> : null}
     {thread?.state === "awaiting_confirmation" && runtimeReady === false ? <small>{runtimeIssue === "RUNTIME_PROVISION_REQUIRED" ? (chinese ? "正在自动准备运行环境" : "Preparing the runtime automatically") : localizedAutonomyError(runtimeIssue, chinese, { zh: "运行环境尚未就绪", en: "Runtime not ready" })}</small> : null}
-    {error ? <p role="alert">{error}</p> : null}
+    {error || refreshError ? <p role="alert">{error || refreshError}</p> : null}
   </div>;
   return (
     <section className="agent-core-live-mission" aria-live="polite">
@@ -3401,7 +3529,7 @@ export function AgentCoreLiveMission({
         <span><Cpu aria-hidden="true" /><small>{chinese ? "模型" : "Model"}</small><strong>{planningModel.provider} · {planningModel.model}</strong></span>
       </div>
       {runtimeReady === false ? <p className="agent-core-live-warning"><ShieldCheck aria-hidden="true" />{runtimeIssue === "RUNTIME_PROVISION_REQUIRED" ? (chinese ? "正在自动准备运行环境，完成后即可开始仿真。" : "Preparing the runtime automatically. Simulation will be available when it finishes.") : localizedAutonomyError(runtimeIssue, chinese, { zh: "运行环境尚未就绪，请检查运行环境。", en: "The runtime is not ready. Check the runtime environment." })}</p> : null}
-      {error ? <p className="agent-core-live-error">{error}</p> : null}
+      {error || refreshError ? <p className="agent-core-live-error">{error || refreshError}</p> : null}
       {thread?.state === "awaiting_confirmation" ? (
         <div className="agent-core-live-confirmation">
           <p>{chinese ? "确认后才会启动真实的 Gazebo 与 PX4 SITL；规划合同、地图和无人机哈希在启动前会再次校验。" : "Gazebo and PX4 SITL start only after confirmation. The mission contract and exact asset hashes are revalidated before launch."}</p>

@@ -1,0 +1,391 @@
+"""Train and evaluate a small, local 3D surface filter using synthetic geometry.
+
+python tools/maps/surface.py <output-directory> --steps 24000
+Add --resume to continue to an absolute step count, including after preemption.
+Only a validated tensor file is used at inference. No assets or network needed.
+"""
+
+import argparse
+import hashlib
+import math
+import os
+import time
+from pathlib import Path
+
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+
+def network():
+    # Predict a correction in voxel units. Share one volume across all views.
+    return nn.Sequential(
+        nn.Conv3d(1, 12, 3, padding=1), nn.SiLU(),
+        nn.Conv3d(12, 16, 3, padding=1), nn.SiLU(),
+        nn.Conv3d(16, 12, 3, padding=1), nn.SiLU(),
+        nn.Conv3d(12, 1, 1),
+    )
+
+
+def restore(model, field):
+    x = (field / 3).clamp(-1, 1)
+    return field + model(x).tanh() * 1.25 * (1 - x.abs().square())
+
+
+def thin_weight(field):
+    # A 7-voxel neighbourhood matches the receptive field. A thick interior
+    # nearby protects wall faces and corners. Blend through the transition.
+    depth = field
+    for axis in range(3):
+        kernel = [1, 1, 1]
+        kernel[axis] = 7
+        depth = F.max_pool3d(depth, kernel, stride=1, padding=[k//2 for k in kernel])
+    return ((2.35-depth)/.7).clamp(0, 1)
+
+
+def load_filter(path, device, *, ensemble=True, curves=True):
+    """Recover distances in voxel units without shifting the source grid."""
+    from safetensors.torch import load_file
+
+    model = network()
+    model.load_state_dict(load_file(path), strict=True)
+    if not all(torch.isfinite(p).all() for p in model.parameters()):
+        raise ValueError("Non-finite surface weights")
+    model.to(device).eval()
+    specialist = None
+    extra = path.parent / "curves" / "surface.safetensors"
+    if curves and extra.is_file():
+        from safetensors import safe_open
+        with safe_open(extra, framework="pt") as handle:
+            parent = (handle.metadata() or {}).get("parent")
+        if parent == hashlib.sha256(path.read_bytes()).hexdigest():
+            detail = network()
+            detail.load_state_dict(load_file(extra), strict=True)
+            if all(torch.isfinite(p).all() for p in detail.parameters()):
+                specialist = detail.to(device).eval()
+
+    @torch.no_grad()
+    def denoise(field, *, base=False):
+        # A single slope cannot convert tanh logits to distance. Rebuild
+        # distances from the two sides of the zero set and use the original
+        # local gradient to keep sub-voxel detail at the interface.
+        import numpy as np
+        from scipy.ndimage import distance_transform_edt
+
+        core = field[1:-1, 1:-1, 1:-1].float().cpu().numpy()
+        inside = core > 0
+        if not inside.any() or inside.all():
+            return None
+        distance = distance_transform_edt(inside) - distance_transform_edt(~inside)
+        slope = np.sqrt(sum(g*g for g in np.gradient(core)))
+        local = core / np.maximum(slope, 1e-7)
+        # Exact distance for locally linear fields. Fall back towards the
+        # voxel centre if a nearly flat region saturates on one side.
+        metric = distance - np.sign(distance)*.5
+        lower = np.maximum(0, np.abs(metric) - .5)
+        estimate = np.sign(distance) * np.clip(np.abs(local), lower, lower+1)
+        blend = np.clip(1 - np.abs(metric)/3, 0, 1)
+        calibrated = metric + blend*(estimate-metric)
+        # Preserve metric data when the field has a consistent unit scale.
+        # A saturated field can change slope by orders of magnitude along a
+        # single facade. In that case only use the local calibration above.
+        band = slope[np.abs(distance) == 1]
+        low, unit, high = np.quantile(band, [.15, .5, .85])
+        if low > 1e-6 and high < 1.9*low:
+            calibrated = np.clip(core/unit, -3, 3)
+        raw = torch.as_tensor(calibrated, dtype=torch.float32, device=device)[None, None]
+        # The network has a three-voxel receptive radius. Pad with outside
+        # values rather than the zero crossing, which would hallucinate a cap.
+        full = F.pad(raw, (3,)*6, value=-3.)
+        def predict(net):
+            out = restore(net, full)
+            if ensemble:
+                for quarter in (1, 2, 3):
+                    turned = restore(net, full.rot90(quarter, (-3, -2)))
+                    out.add_(turned.rot90(-quarter, (-3, -2)))
+                out.mul_(.25)
+            return out
+
+        pred = predict(model)
+        # Skip the extra pass for solid objects. Single large solids still
+        # use the original network when the detail model is installed.
+        if specialist is not None and not base and (calibrated > 2).sum() < .06 * inside.sum():
+            pred.lerp_(predict(specialist), thin_weight(full))
+        pred = pred[0, 0, 3:-3, 3:-3, 3:-3]
+        if not torch.isfinite(pred).all():
+            return None
+        result = field.float().clone()
+        result[1:-1, 1:-1, 1:-1] = pred
+        return result
+
+    if specialist is not None:
+        denoise.solid = lambda field: denoise(field, base=True)
+    return denoise
+
+
+def samples(seed, device, count=12, size=24, unseen=False, detail=False, curved=False):
+    """Sample exact signed distances, then corrupt the field before meshing."""
+    rng = torch.Generator(device=device).manual_seed(seed)
+    shape = (count, 1, 1, 1, 1)
+
+    def random(low, high):
+        return low + (high - low) * torch.rand(shape, generator=rng, device=device)
+
+    axis = torch.arange(size, device=device) - (size - 1) / 2
+    a, b, c = torch.meshgrid(axis, axis, axis, indexing="ij")
+    a, b, c = [v + random(-2, 2) for v in (a, b, c)]
+    yaw, roll = random(-math.pi, math.pi), random(-math.pi, math.pi)
+    x, u = a*yaw.cos()+b*yaw.sin(), b*yaw.cos()-a*yaw.sin()
+    y, z = u*roll.cos()+c*roll.sin(), c*roll.cos()-u*roll.sin()
+    r = torch.hypot(x, y)
+    if curved and unseen:
+        # Reserved challenge set: a handled vessel and a curved, perforated fin.
+        shell = torch.minimum(1.1-(r-5.7).abs(), 7-z.abs())
+        handle = 1.22-torch.hypot(torch.hypot(x-6, z)-4, y)
+        lip = 1.48-torch.hypot(r-5.7, z-7)
+        vessel = torch.maximum(shell, torch.maximum(handle, lip))
+        sheet = torch.minimum(1.05-(z-.045*(x*x-y*y)).abs(), 10-r)
+        hole = torch.hypot(x.abs()-4, y) - 2.25
+        clean = torch.where(random(0, 1) < .5, vessel, torch.minimum(sheet, hole))
+    elif unseen:
+        # Never use these composites in the training distribution.
+        outer = torch.minimum(9 - x.abs(), 9 - z.abs())
+        door = torch.hypot(x, z.clamp_min(0)) - random(3, 6)
+        arch = torch.minimum(torch.minimum(outer, door), random(2, 5) - y.abs())
+        body = 6 - .18*z - r
+        brim = torch.minimum(8 - r, 1.3 - (z-6).abs())
+        tower = torch.minimum(9-z.abs(), torch.maximum(body, brim))
+        clean = torch.where(random(0, 1) < .5, arch, tower)
+    else:
+        box = torch.minimum(random(2, 9)-y.abs(), random(2, 9)-x.abs())
+        slab = torch.minimum(box, random(1, 9)-z.abs())
+        cylinder = torch.minimum(random(1, 9)-r, random(3, 10)-z.abs())
+        sphere = random(3, 10)-torch.hypot(r, z)
+        torus = random(1, 3)-torch.hypot(r-random(4, 7), z)
+        wall = torch.minimum(slab, r-random(1.5, 4))
+        shapes = (slab, cylinder, sphere, torus, wall, torch.maximum(slab, cylinder))
+        if curved:
+            # Mix hollow bodies, coiled filaments, branching stems and bent
+            # edges at different orientations. None uses the validation forms.
+            radius = random(4, 8)
+            skin = random(.72, 1.8) - (torch.hypot(r, z)-radius).abs()
+            curl = (z + torch.atan2(y, x)*(.5/math.pi)*6 + 3).remainder(6)-3
+            spiral = random(.83, 1.9) - torch.hypot(r-radius, curl)
+            branch = torch.maximum(1.45-r, 1.07-torch.hypot(z-.83*x.abs(), y))
+            vein = torch.hypot(x, y) - random(1.4, 4.5)
+            plate = torch.minimum(9-r, random(.75, 1.9)-(z-1.4*(x*.68).sin()).abs())
+            shapes = (skin, spiral, branch, torch.minimum(vein, plate))
+        elif detail:
+            # Thin rails, spaced fins and fluted walls. Leave the validation
+            # arches and towers out of both training distributions.
+            rail = random(.7, 1.6) - torch.hypot(x, y.abs()-random(3, 6))
+            rung = torch.minimum(rail, 10-z.abs())
+            spacing = random(4, 7)
+            offset = (z + spacing/2).remainder(spacing) - spacing/2
+            fins = torch.minimum(random(.7, 1.5)-offset.abs(), 8-r)
+            flute = torch.minimum(8-z.abs(), 6-r+.7*(8*torch.atan2(x, y)).cos())
+            shapes += (torch.maximum(rung, torus), torch.maximum(fins, cylinder), flute)
+        order = torch.arange(count, device=device).reshape(shape)
+        clean = shapes[0]
+        for i, form in enumerate(shapes[1:], 1):
+            clean = torch.where(order % len(shapes) == i, form, clean)
+
+    def noise(n):
+        return torch.randn((count, 1, n, n, n), generator=rng, device=device)
+
+    jitter = random(.01, .39)*noise(size)
+    drift = F.interpolate(noise(size//3), size=size, mode="trilinear", align_corners=False)
+    scars = (torch.rand(clean.shape, generator=rng, device=device) < .009) * noise(size)
+    noisy = clean + jitter + drift*random(0, .27) + scars*1.25
+    return noisy, clean
+
+
+def loss_for(model, field, truth, rotation=0):
+    predicted = restore(model, field)
+    band = (truth.abs() < 1.6).float()
+    residual = predicted - truth
+    error = residual.square()
+    # Match both the zero crossing and the normals. Avoid forcing the
+    # direction of a crease to match a neighbouring flat surface.
+    for axis in (-3, -2, -1):
+        error = error + .13 * (residual.roll(1, axis) - residual).square()
+    if rotation:
+        # The same shape seen from a different orientation must give the
+        # same surface after transforming the second prediction back.
+        dims = ((-3, -2), (-2, -1), (-1, -3))[(rotation-1) % 3]
+        turned = restore(model, field.rot90(1, dims)).rot90(-1, dims)
+        error = error + .5 * (turned - predicted).square()
+    centre = (..., slice(3, -3), slice(3, -3), slice(3, -3))
+    return (band*error)[centre].sum() / band[centre].sum().clamp_min(1)
+
+
+def metrics(values, truth):
+    crop = (..., slice(3, -3), slice(3, -3), slice(3, -3))
+    mask, target = values[crop] > 0, truth[crop] > 0
+    boundary = truth[crop].abs() < 1
+    mae = (values[crop] - truth[crop]).abs()[boundary].mean()
+    iou = (mask & target).sum() / (mask | target).sum()
+    projections = []
+    for axis in (-3, -2, -1):
+        a, b = mask.any(axis), target.any(axis)
+        projections.append((a & b).sum() / (a | b).sum())
+    return [round(x.item(), 6) for x in (mae, iou, torch.stack(projections).mean())]
+
+
+@torch.no_grad()
+def measure(model, device, seed, curved=False, anchor=None):
+    field, truth = samples(seed, device, count=32, size=32, unseen=True, curved=curved)
+    result = restore(model, field)
+    if anchor is not None:
+        dims = (-3, -2, -1)
+        thin = (field > 2).sum(dims, keepdim=True) < .06 * (field > 0).sum(dims, keepdim=True)
+        result = torch.lerp(restore(anchor, field), result, thin_weight(field)*thin)
+    return metrics(field, truth), metrics(result, truth)
+
+
+@torch.no_grad()
+def evaluate(root, device, curved=False, base_only=False):
+    """Exercise calibration, topology checks and fallback in the actual meshing path."""
+    if __package__:
+        from . import neural
+    else:
+        import neural
+
+    scale = .08
+    x, truth = samples(8327, device, count=96, size=36, unseen=True, curved=curved)
+    fields = x[:, 0] * scale
+    baseline = torch.stack([neural.refine(raw) for raw in fields])
+    print("classical", metrics(baseline[:, None] / scale, truth))
+    for ensemble in (False, True):
+        apply = load_filter(root / "surface.safetensors", device, ensemble=ensemble,
+                            curves=not base_only)
+        filtered = torch.stack([neural.refine(raw, denoise=apply) for raw in fields])
+        # Rejected candidates retain the input scale. A learned field is
+        # already in voxel units and must not be divided by the scale again.
+        fallback = (filtered == baseline).flatten(1).all(1)
+        filtered[fallback] /= scale
+        print("four rotations" if ensemble else "single", metrics(filtered[:, None], truth),
+              "fallback", int(fallback.sum()), "of", len(fields))
+
+
+def save(path, payload):
+    tmp = path.with_suffix(".tmp")
+    torch.save(payload, tmp)
+    os.replace(tmp, path)
+
+
+def train(root, steps, device, resume=False, adapt=None):
+    from safetensors.torch import load_file, save_file
+
+    root.mkdir(exist_ok=True, parents=True)
+    state = root / "training.pt"
+    weights = root / "surface.safetensors"
+    if not resume and (state.exists() or weights.exists()):
+        raise FileExistsError("Use --resume to continue this run")
+    torch.manual_seed(734)
+    model = network().to(device)
+    torch.backends.cudnn.allow_tf32 = True
+    optimizer = torch.optim.AdamW(model.parameters(), lr=.002)
+    start, best, chosen = 0, math.inf, None
+    guard = parent = anchor = digest = None
+    if adapt is not None and not resume:
+        digest = hashlib.sha256(adapt.read_bytes()).hexdigest()
+        chosen = load_file(adapt)
+        parent = chosen
+        model.load_state_dict(chosen)
+        guard = measure(model, device, 791)[1]
+        best = measure(model, device, 791, curved=True)[1][0]
+        print("initial solids", guard, "curved MAE", best, flush=True)
+    if resume:
+        prior = torch.load(state, map_location="cpu", weights_only=True)
+        model.load_state_dict(prior["model"])
+        optimizer.load_state_dict(prior["optimizer"])
+        start, best = prior["step"], prior["best"]
+        if start > steps:
+            raise ValueError("The checkpoint already exceeds the requested training length")
+        chosen = prior.get("chosen")
+        guard = prior.get("guard")
+        parent = prior.get("parent")
+        digest = prior.get("digest")
+        if chosen is None and math.isfinite(best):
+            chosen = load_file(weights)
+
+    if guard is not None:
+        if parent is None:
+            raise ValueError("Missing reference weights for this training run")
+        anchor = network().to(device).eval()
+        anchor.load_state_dict(parent)
+
+    def export():
+        tmp = weights.with_suffix(".tmp")
+        save_file(chosen, tmp, metadata={"parent": digest} if digest else None)
+        os.replace(tmp, weights)
+
+    # A single checkpoint includes the best inference weights as well as
+    # optimizer state. Restore the export even after an interrupted write.
+    if chosen is not None:
+        export()
+    now = time.monotonic()
+    for step in range(start, steps):
+        if guard is not None:
+            optimizer.param_groups[0]["lr"] = max(.00005, .00032 * .5**(step/3600))
+        elif step >= 9600:
+            optimizer.param_groups[0]["lr"] = max(.00015, .001 * .5**((step-9600)/5000))
+        source, clean = samples((10000 if guard is None else 2000000) + step, device,
+                                detail=(step >= 9600 or guard is not None) and step % 3 == 0,
+                                curved=guard is not None and step % 2 == 0)
+        optimizer.zero_grad(set_to_none=True)
+        rotate = (step >= 2400 or guard is not None) and step % 2
+        loss = loss_for(model, source, clean, rotation=step+1 if rotate else 0)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
+        optimizer.step()
+        if (step + 1) % 200 and step + 1 != steps:
+            continue
+        raw, scores = measure(model, device, 791, anchor=anchor)
+        eligible = True
+        if guard is not None:
+            # Select on thin structures without trading away solid geometry.
+            eligible = (scores[0] <= guard[0]*1.035 and scores[1] >= guard[1]-.002
+                        and scores[2] >= guard[2]-.002)
+            raw, scores = measure(model, device, 791, curved=True, anchor=anchor)
+        print(f"step={step+1} seconds={time.monotonic()-now:.1f} "
+              f"raw={raw} restored={scores}", flush=True)
+        improved = scores[0] < min(best, raw[0]) and scores[1] >= raw[1] and scores[2] >= raw[2]
+        if improved and eligible:
+            chosen = {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()}
+            best = scores[0]
+        save(state, {"step": step + 1, "best": best, "model": model.state_dict(),
+                     "chosen": chosen, "guard": guard, "parent": parent, "digest": digest,
+                     "optimizer": optimizer.state_dict()})
+        if improved and eligible:
+            export()
+    if chosen is None:
+        raise RuntimeError("No model improved the held-out surface and silhouettes")
+    model.load_state_dict(load_file(weights))
+    print("independent test (distance MAE, volume IoU, projection IoU):",
+          measure(model, device, 4853, anchor=anchor), flush=True)
+    if guard is not None:
+        print("independent curved test:", measure(model, device, 4853, curved=True, anchor=anchor),
+              flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--steps", type=int, default=24000)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--evaluate", action="store_true", help="Compare existing weights")
+    parser.add_argument("--adapt", type=Path, help="Fine-tune in a separate output directory")
+    parser.add_argument("--curved", action="store_true", help="Evaluate thin, curved objects")
+    parser.add_argument("--base-only", action="store_true", help="Evaluate without the specialist")
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
+    args = parser.parse_args()
+    if not 1 <= args.steps <= 1000000:
+        parser.error("Specify a positive, bounded training length")
+    if args.adapt and (args.resume or args.evaluate):
+        parser.error("Use --adapt only when beginning a separate training run")
+    if args.evaluate:
+        evaluate(args.output, args.device, args.curved, args.base_only)
+    else:
+        train(args.output, args.steps, args.device, args.resume, args.adapt)

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import models
 from app.json_boundaries import canonical_json as _canonical_json
-from app.orchestration.attempt_evidence import TrialAcceptedAttemptEvidenceV1
+from app.orchestration.attempt_evidence import TrialAcceptedAttemptEvidenceV1, metric_snapshot
 from app.orchestration.qualification import (
     QUALIFICATION_TRIAL_RECEIPT_SCHEMA,
     QualificationContractError,
@@ -294,25 +294,6 @@ def compile_qualification_trial_evidence(
     )
 
 
-def _trial_metric_snapshot(trial: models.Trial) -> dict[str, Any] | None:
-    metric = trial.metric
-    if metric is None:
-        return None
-    return {
-        "rmse": metric.rmse,
-        "max_error": metric.max_error,
-        "overshoot_count": metric.overshoot_count,
-        "completion_time": metric.completion_time,
-        "crash_flag": metric.crash_flag,
-        "timeout_flag": metric.timeout_flag,
-        "score": metric.score,
-        "final_error": metric.final_error,
-        "pass_flag": metric.pass_flag,
-        "instability_flag": metric.instability_flag,
-        "raw_metric_json": metric.raw_metric_json,
-    }
-
-
 def require_qualification_trial_receipt(
     receipt: models.QualificationTrialReceipt,
     *,
@@ -402,7 +383,7 @@ def record_qualification_trial_receipt(
         ordinal=ordinal,
         accepted_attempt=accepted_attempt,
         artifact_evidence=artifact_evidence,
-        metric_snapshot=_trial_metric_snapshot(trial),
+        metric_snapshot=metric_snapshot(trial),
         failure_code=trial.failure_code,
         finalized_at=trial.finished_at,
     )

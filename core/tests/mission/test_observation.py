@@ -136,7 +136,7 @@ def _fixture(tmp_path, monkeypatch, verdicts, *, can_turn=True, safety_rejects=F
             verdict = verdicts[min(len(calls) - 1, len(verdicts) - 1)]
             action, viewpoint = (verdict if isinstance(verdict, tuple)
                                  else (verdict, "right" if verdict == "reobserve" else None))
-            result = observation.ObservationAssessment(
+            result = kwargs["output_type"](
                 request_sha256=artifact["request_sha256"], action=action,
                 target_node=artifact["requirement"]["target_node"],
                 target_match="supported" if action == "accept" else "uncertain",
@@ -1175,6 +1175,18 @@ def test_same_flight_approach_pixels_survive_turn_and_completion(tmp_path, monke
             "content_bytes"]
 
 
+def test_unanswered_first_review_preserves_pixels_without_acceptance(tmp_path, monkeypatch):
+    receipt, *_ = _approach_review(tmp_path, monkeypatch)
+    receipt.output["observation_review"].update(status="unconfirmed", rounds=[])
+    scope, images = completion_observation_evidence(
+        [receipt], dataset_root=tmp_path / "dataset", semantic_sha256="a" * 64,
+        flight_id="flight-test", supports_image_input=True,
+    )
+    assert scope["issue_codes"] == ["INFLIGHT_OBSERVATION_UNCONFIRMED"]
+    assert len(images) == 3
+    assert not observation.observation_review_confirmed(receipt.output)
+
+
 def test_completion_cannot_drop_a_corrupted_approach_image(tmp_path, monkeypatch):
     receipt, _, _, records = _approach_review(tmp_path, monkeypatch)
     (tmp_path / "dataset" / records[0].rgb_relative_path).write_bytes(b"corrupted context")
@@ -1713,7 +1725,21 @@ def test_parallax_requires_fresh_pair_at_distinct_measured_positions(tmp_path, m
     monkeypatch.setattr(executor, "_verified_simulation_onboard_rgb_capture", capture)
     output, _ = asyncio.run(executor._await_runtime_action_while_holding(**args))
     assert observation.observation_review_confirmed(output) is fresh
+    assert calls[0]["baseline_pending"] is True
+    assert calls[0]["decision_constraint"] == "reobserve-or-unconfirmed"
+    verdict, move = observation.ViewSelection.response_schema(calls[0])["anyOf"]
+    assert verdict["properties"]["action"]["enum"] == ["unconfirmed"]
+    assert verdict["properties"]["viewpoint_id"] == {"type": "null"}
+    assert move["properties"]["action"]["enum"] == ["reobserve"]
+    assert move["properties"]["viewpoint_id"]["enum"] == [
+        item["viewpoint_id"] for item in calls[0]["view_choices"]
+    ]
     if fresh:
+        assert "baseline_pending" not in calls[1]
+        assert "findings" not in calls[1]["previous_reviews"][0]
+        assert calls[1]["previous_reviews"][0]["viewpoint_id"] == "shift-right"
+        stop = observation.ObservationAssessment.response_schema(calls[1])["anyOf"][0]
+        assert "accept" in stop["properties"]["action"]["enum"]
         assert calls[1]["observation_evidence_scope"]["previous_view"]["image_index"] == 1
         assert output["observation_review"]["restoration_steps"][0]["position_ned_m"] == [
             0., 0., -2.]

@@ -11,7 +11,6 @@ synthetic landscape.  It does not claim PX4/Gazebo or real-flight fidelity.
 
 from __future__ import annotations
 
-import hashlib
 import itertools
 import json
 import math
@@ -24,14 +23,18 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.optimization.cma_optimizers import propose_evolutionary_candidates
 from app.optimization.coverage import (
+    LANDSCAPE_BASELINE,
+    LANDSCAPE_CHOICES,
     MOCK_LANDSCAPE_SCHEMA_VERSION,
+    landscape_digest,
+    landscape_job,
+    landscape_space,
 )
 from app.optimization.design import halton_design
-from app.optimization.domain import ParameterDomain, SearchSpace
+from app.optimization.domain import SearchSpace
 from app.optimization.experimental_types import (
     OptimizerObservation,
     OptimizerRequest,
-    canonical_optimizer_seed_value,
 )
 from app.optimization.generalization_evidence import (
     CandidateGeneralizationEvidence,
@@ -43,7 +46,7 @@ from app.schemas import (
     ScenarioCaseConfig,
     ScenarioSuiteConfig,
 )
-from app.simulator import JobConfig, MockSimulatorAdapter, TrialContext
+from app.simulator import MockSimulatorAdapter, TrialContext
 
 SCENARIO_GENERALIZATION_SCHEMA_VERSION: Literal[
     "dronedream.scenario-generalization-campaign.v1"
@@ -55,22 +58,6 @@ _GENERATION_COUNT = 8
 _BATCH_SIZE = 6
 _LOSS_TOLERANCE = 1e-12
 _SHA256_PATTERN = r"^[0-9a-f]{64}$"
-_PARAMETER_CHOICES: dict[str, tuple[float, ...]] = {
-    "kp_xy": (0.8, 1.0, 1.1, 1.2, 1.3, 1.4),
-    "kd_xy": (0.2, 0.25, 0.3, 0.35, 0.4),
-    "ki_xy": (0.03, 0.05, 0.07),
-    "vel_limit": (5.0, 5.5, 6.0),
-    "accel_limit": (4.0, 4.5, 5.0),
-    "disturbance_rejection": (0.5, 0.75, 1.0),
-}
-_BASELINE_PARAMETERS = {
-    "kp_xy": 1.0,
-    "kd_xy": 0.2,
-    "ki_xy": 0.05,
-    "vel_limit": 5.0,
-    "accel_limit": 4.0,
-    "disturbance_rejection": 0.5,
-}
 _TRANSCRIPT_EVIDENCE_FIELDS: tuple[str, ...] = (
     "candidate_id",
     "generation_index",
@@ -148,17 +135,6 @@ class ScenarioGeneralizationArtifact(_FrozenModel):
     failed_requirements: tuple[str, ...]
 
 
-def _canonical_sha256(value: object) -> str:
-    payload = json.dumps(
-        canonical_optimizer_seed_value(value),
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=True,
-        allow_nan=False,
-    ).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
-
-
 def _parameter_key(parameters: dict[str, float]) -> str:
     return json.dumps(parameters, sort_keys=True, separators=(",", ":"))
 
@@ -176,22 +152,7 @@ def _optimizer_transcript_sha256(transcript: list[dict[str, object]]) -> str:
             if field in metadata
         }
         causal_payload.append(causal)
-    return _canonical_sha256(causal_payload)
-
-
-def _search_space() -> SearchSpace:
-    return SearchSpace(
-        [
-            ParameterDomain(
-                name=name,
-                baseline=_BASELINE_PARAMETERS[name],
-                minimum=min(choices),
-                maximum=max(choices),
-                choices=choices,
-            )
-            for name, choices in _PARAMETER_CHOICES.items()
-        ]
-    )
+    return landscape_digest(causal_payload)
 
 
 def _scenario_suite() -> ScenarioSuiteConfig:
@@ -320,21 +281,6 @@ def _scenario_suite() -> ScenarioSuiteConfig:
     return ScenarioSuiteConfig(cases=[*training, *validation])
 
 
-def _job_config() -> JobConfig:
-    return JobConfig(
-        track_type="circle",
-        start_point_x=0.0,
-        start_point_y=0.0,
-        altitude_m=3.0,
-        wind_north=4.0,
-        wind_east=1.0,
-        wind_south=0.0,
-        wind_west=0.0,
-        sensor_noise_level="high",
-        objective_profile="robust",
-    )
-
-
 def _enabled_cases(suite: ScenarioSuiteConfig, *, holdout: bool) -> tuple[ScenarioCaseConfig, ...]:
     return tuple(case for case in suite.cases if case.enabled and case.holdout is holdout)
 
@@ -346,7 +292,7 @@ def _evaluate_case_set(
     phase: Literal["training", "validation"],
 ) -> tuple[float, dict[str, float], bool]:
     adapter = MockSimulatorAdapter()
-    job = _job_config()
+    job = landscape_job()
     by_case: dict[str, float] = {}
     all_pass = True
     for case in cases:
@@ -521,8 +467,8 @@ def _exhaustive_oracle_parameters(
     best_feasibility_rank = 1
     tie_count = 0
     candidate_count = 0
-    names = tuple(_PARAMETER_CHOICES)
-    for values in itertools.product(*(_PARAMETER_CHOICES[name] for name in names)):
+    names = tuple(LANDSCAPE_CHOICES)
+    for values in itertools.product(*(LANDSCAPE_CHOICES[name] for name in names)):
         parameters = dict(zip(names, values, strict=True))
         candidate_count += 1
         loss, _by_case, all_pass = _evaluate_case_set(
@@ -565,8 +511,8 @@ def _campaign_spec() -> dict[str, object]:
         "initial_design_size": _INITIAL_DESIGN_SIZE,
         "generation_count": _GENERATION_COUNT,
         "batch_size": _BATCH_SIZE,
-        "parameter_choices": {name: list(values) for name, values in _PARAMETER_CHOICES.items()},
-        "baseline_parameters": _BASELINE_PARAMETERS,
+        "parameter_choices": {name: list(values) for name, values in LANDSCAPE_CHOICES.items()},
+        "baseline_parameters": LANDSCAPE_BASELINE,
         "scenario_suite": _scenario_suite().model_dump(mode="json"),
         "job_config": {
             "track_type": "circle",
@@ -589,7 +535,7 @@ def run_scenario_generalization_campaign() -> ScenarioGeneralizationArtifact:
     suite = _scenario_suite()
     training_cases = _enabled_cases(suite, holdout=False)
     validation_cases = _enabled_cases(suite, holdout=True)
-    space = _search_space()
+    space = landscape_space()
 
     selected_parameters, transcript = _optimizer_search(
         space=space,
@@ -641,13 +587,13 @@ def run_scenario_generalization_campaign() -> ScenarioGeneralizationArtifact:
     validation_types = tuple(dict.fromkeys(case.scenario_type for case in validation_cases))
     training_type_set = set(training_types)
     training_config_pairs = {
-        (case.scenario_type, _canonical_sha256(case.config)) for case in training_cases
+        (case.scenario_type, landscape_digest(case.config)) for case in training_cases
     }
     configuration_shift_ids = tuple(
         case.id
         for case in validation_cases
         if case.scenario_type in training_type_set
-        and (case.scenario_type, _canonical_sha256(case.config)) not in training_config_pairs
+        and (case.scenario_type, landscape_digest(case.config)) not in training_config_pairs
     )
     novel_type_ids = tuple(
         case.id for case in validation_cases if case.scenario_type not in training_type_set
@@ -690,7 +636,7 @@ def run_scenario_generalization_campaign() -> ScenarioGeneralizationArtifact:
         physical_fidelity=False,
         validation_role="report_only_no_adaptive_feedback",
         validation_outcomes_used_for_selection=False,
-        campaign_spec_sha256=_canonical_sha256(_campaign_spec()),
+        campaign_spec_sha256=landscape_digest(_campaign_spec()),
         optimizer_transcript_sha256=_optimizer_transcript_sha256(transcript),
         optimizer_strategy="optimizer_portfolio",
         optimizer_seed=_OPTIMIZER_SEED,

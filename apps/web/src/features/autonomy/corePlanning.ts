@@ -7,6 +7,7 @@ import {
   createAgentCoreThread,
   executeAgentCoreMission,
   getAgentCoreAssetQualificationEvidence,
+  getAgentCoreExecutionEvidence,
   getAgentCoreThread,
   getAgentCoreBootstrap,
   issueAgentCoreCustomModelGrant,
@@ -591,11 +592,28 @@ export async function submitRuntimeMessageToBoundAgentCore(input: {
   edition: BrandEditionId;
   accountId: string | null;
   conversationId: string;
+  threadId: string;
+  planRevisionId: string;
   text: string;
-}): Promise<Record<string, unknown> | null> {
+}) {
+  if (!input.accountId) throw new Error("AGENT_CORE_ACCOUNT_REQUIRED");
   const threadId = readThreadBinding(input);
-  if (!threadId) return null;
-  return submitAgentCoreRuntimeMessage(threadId, input.text);
+  if (!threadId || threadId !== input.threadId || !/^plan-[0-9a-f]{32}$/u.test(input.planRevisionId)) {
+    throw new Error("RUNTIME_MESSAGE_BINDING_CHANGED");
+  }
+  const text = input.text.trim();
+  if (!text || text.length > 1000) throw new Error("RUNTIME_MESSAGE_INVALID");
+  const run = await getAgentCoreExecutionEvidence(threadId);
+  if (run.thread_id !== threadId || run.state !== "executing" || run.completed_at
+    || !/^execution-[0-9a-f]{32}$/u.test(run.execution_id) || readThreadBinding(input) !== threadId) {
+    throw new Error("RUNTIME_MESSAGE_BINDING_CHANGED");
+  }
+  const receipt = await submitAgentCoreRuntimeMessage(threadId, text, run.execution_id, input.planRevisionId);
+  if (receipt?.accepted !== true || receipt.host_execution_id !== run.execution_id
+    || !/^runtime-msg-[0-9a-f]{32}$/u.test(receipt.message_id)) {
+    throw new Error("RUNTIME_MESSAGE_UNCONFIRMED");
+  }
+  return receipt;
 }
 
 export interface AgentCoreExecutionInput {

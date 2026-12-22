@@ -21,7 +21,7 @@ from uuid import uuid4
 from openai import APIStatusError, OpenAI
 from pydantic import BaseModel, ValidationError
 
-from ..contracts import CompletionAssessment, ModelCallRecord, ModelRole
+from ..contracts import CompletionAssessment, ModelCallRecord, ModelRole, TaskGraphArtifact
 from ..hashing import canonical_json, sha256_json
 from .progress import progress_sink, report_model_progress
 from .spending import SpendingError, reserve_request
@@ -165,6 +165,7 @@ class ProviderSettings:
     base_url: str | None
     api_style: Literal["responses", "chat-completions"]
     supports_image_input: bool = False
+    supports_json_schema: bool = False
 
     # 功能：读取当前连接显式传入的图像能力，缺省时保留独立 CLI 的原有配置。
     # 输入：prefix 为供应商环境变量前缀；default 为未传入声明时的能力。
@@ -230,6 +231,9 @@ class ProviderSettings:
         base_url = os.getenv(f"{prefix}_BASE_URL")
         if not base_url:
             raise ModelConfigurationError("CUSTOM_BASE_URL is required")
+        schema_mode = os.getenv(f"{prefix}_SUPPORTS_JSON_SCHEMA", "false")
+        if schema_mode not in {"true", "false"}:
+            raise ModelConfigurationError(f"{prefix}_SUPPORTS_JSON_SCHEMA is invalid")
         settings = cls(
             name=name,
             model=os.getenv(f"{prefix}_MODEL", ""),
@@ -237,6 +241,7 @@ class ProviderSettings:
             base_url=base_url,
             api_style=api_style,
             supports_image_input=cls._image_input_from_env(prefix),
+            supports_json_schema=schema_mode == "true",
         )
         return settings
 
@@ -847,7 +852,30 @@ class StructuredModelPort:
         multimodal: list[dict[str, object]],
         transport_generation: int | None = None,
     ) -> tuple[OutputT, str | None, int | None, int | None]:
-        schema_json = json.dumps(output_type.model_json_schema(), ensure_ascii=False)
+        schema = output_type.model_json_schema()
+        response_schema = getattr(output_type, "response_schema", None)
+        if self.settings.supports_json_schema and output_type is TaskGraphArtifact:
+            node = schema["$defs"]["TaskNode"]
+            node["required"] = list(dict.fromkeys([*node["required"], "depends_on"]))
+            actions = json.loads(input_json).get("domain_action_catalog", {}).get("actions", [])
+            if actions:
+                node["properties"]["action"]["enum"] = [a["action_id"] for a in actions]
+        if self.settings.supports_json_schema and multimodal and callable(response_schema):
+            schema = response_schema(json.loads(input_json))
+        if (self.settings.supports_json_schema and output_type is CompletionAssessment
+                and multimodal):
+            # A single inspected capture has only one valid citation. Constrain
+            # identifiers, never the visual verdict, and still verify the
+            # response against the frozen evidence in the executor.
+            scope = json.loads(input_json).get("observation_evidence_scope", {})
+            frames = scope.get("frames", [])
+            if len(frames) == 1:
+                citation = schema["$defs"]["CompletionObservationAssessment"]["properties"]
+                for name in ("step_id", "record_sha256", "image_sha256"):
+                    citation[name] = {"type": "string", "const": frames[0][name]}
+                schema["properties"]["observations"].update(minItems=1, maxItems=1)
+                schema.setdefault("required", []).append("observations")
+        schema_json = json.dumps(schema, ensure_ascii=False)
         system = (
             f"{instructions}\nReturn one JSON object only. It must validate against this JSON "
             f"Schema: {schema_json}"
@@ -868,6 +896,11 @@ class StructuredModelPort:
                 "max_completion_tokens" if self.settings.name == "openai" else "max_tokens"
             ): 1_152,
         }
+        if self.settings.supports_json_schema:
+            request["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": output_type.__name__, "schema": schema},
+            }
         if self.settings.name == "kimi" and self.settings.model == "kimi-k2.6":
             # K2.6 enables thinking by default.  A bounded control-plane call needs the
             # schema artifact, not a long hidden chain that can consume the complete

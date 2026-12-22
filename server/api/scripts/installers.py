@@ -14,20 +14,13 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.json_boundaries import file_digest  # noqa: E402
 from app.release.installer_integrity import (  # noqa: E402
     AUTHORITATIVE_WEBSITE_RECEIPT_SHA256,
     build_public_installer_origin_audit,
     canonical_pretty_bytes,
     verify_public_installer_origin_audit,
 )
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -89,7 +82,7 @@ def _verify_sidecar(audit_path: Path, sidecar_path: Path) -> None:
         raw = sidecar_path.read_text(encoding="ascii")
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"cannot read audit checksum: {sidecar_path}") from exc
-    expected = f"{_sha256_file(audit_path)}  {audit_path.name}\n"
+    expected = f"{file_digest(audit_path)}  {audit_path.name}\n"
     if raw != expected:
         raise ValueError("audit checksum does not bind the exact audit file")
 
@@ -173,7 +166,7 @@ def main() -> int:
             json.dumps(
                 {
                     "audit": str(args.output.resolve()),
-                    "audit_file_sha256": _sha256_file(args.output.resolve()),
+                    "audit_file_sha256": file_digest(args.output.resolve()),
                     "audit_sha256": payload["audit_sha256"],
                     "publication_gate_status": payload["conclusion"]["publication_gate_status"],
                 },
@@ -228,7 +221,7 @@ def main() -> int:
         json.dumps(
             {
                 "audit": str(audit_path),
-                "audit_file_sha256": _sha256_file(audit_path),
+                "audit_file_sha256": file_digest(audit_path),
                 "audit_sha256": payload["audit_sha256"],
                 "exact_sources_verified": args.exact_sources,
                 "status": "verified",

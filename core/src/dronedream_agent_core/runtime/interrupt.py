@@ -34,7 +34,11 @@ from dronedream_agent_core.control.files import (
 )
 from dronedream_agent_core.extensions import ExtensionExecutionError
 from dronedream_agent_core.hashing import sha256_json
-from dronedream_agent_core.model_harness.model_port import ProviderName, StructuredModelPort
+from dronedream_agent_core.model_harness.model_port import (
+    ProviderName,
+    StructuredCallResult,
+    StructuredModelPort,
+)
 from dronedream_agent_core.plugin_api import ToolEnvironment, build_snapshot_tool_registry
 from dronedream_agent_core.prompts import RUNTIME_MESSAGE_CLASSIFIER
 from dronedream_agent_core.runtime.commands import RuntimeCommandError, build_runtime_command
@@ -307,9 +311,12 @@ def close_runtime_control_session(control_dir: Path) -> RuntimeControlSession:
 # 输入：
 #   control_dir：本次运行控制目录。
 #   text：用户的自然语言改令。
+#   expected_session：桌面端已核验的执行器会话，阻止写入已切换的任务。
 # 输出：
 #   message：已写入收件箱、仍需执行器稳定悬停及核心授权的消息。
-def submit_runtime_message(*, control_dir: Path, text: str) -> RuntimeUserMessage:
+def submit_runtime_message(
+    *, control_dir: Path, text: str, expected_session: RuntimeControlSession | None = None
+) -> RuntimeUserMessage:
     session_path = control_dir / "session.json"
     if not session_path.is_file():
         raise RuntimeMessageRejected("RUNTIME_CONTROL_SESSION_NOT_FOUND")
@@ -318,6 +325,8 @@ def submit_runtime_message(*, control_dir: Path, text: str) -> RuntimeUserMessag
     )
     if session.state != "accepting":
         raise RuntimeMessageRejected("RUNTIME_CONTROL_SESSION_CLOSED")
+    if expected_session is not None and session != expected_session:
+        raise RuntimeMessageRejected("RUNTIME_MESSAGE_BINDING_CHANGED")
     phase_path = control_dir.parent / "runtime-phase.json"
     if phase_path.is_file():
         phase = read_runtime_object(phase_path, maximum_bytes=65_536).get("phase")
@@ -846,19 +855,36 @@ class RuntimeInterruptionCoordinator:
                         ],
                     }
                     try:
-                        if self.port is None:
+                        if message.text == "/pilot takeover":
+                            # This explicit cockpit action can only request a stable hold.
+                            # The normal plugins, signed-in operator grant and executor
+                            # adoption are still required before accepting any movement.
+                            intent = RuntimeMessageClassification(
+                                message_kind="motion_adjustment",
+                                requested_action="operator_takeover",
+                                requires_plan_revision=False, summary="Request pilot control",
+                            )
+                            result = StructuredCallResult(intent, ModelCallRecord(
+                                call_id=f"model-{uuid4().hex[:24]}",
+                                role="runtime_message_classifier",
+                                attempt=1, input_sha256=sha256_json(model_input),
+                                output_sha256=sha256_json(intent),
+                                output_schema=RuntimeMessageClassification.__name__,
+                                provider="runtime-policy", model="pilot-button",
+                                response_id=message_id, latency_ms=0, created_at=datetime.now(UTC),
+                            ))
+                        elif self.port is None:
                             raise self._port_init_error or RuntimeError(
                                 "runtime message model port unavailable"
                             )
-                        result = self.port.call(
-                            role="runtime_message_classifier",
-                            output_type=RuntimeMessageClassification,
-                            instructions=instructions,
-                            input_artifact=model_input,
-                            context_id=(
-                                f"{self.session.conversation_id}::runtime_message_classifier"
-                            ),
-                        )
+                        else:
+                            result = self.port.call(
+                                role="runtime_message_classifier",
+                                output_type=RuntimeMessageClassification,
+                                instructions=instructions,
+                                input_artifact=model_input,
+                                context_id=f"{self.session.conversation_id}::runtime_message_classifier",
+                            )
                     except Exception as error:
                         # Advice outages cannot strand a flying vehicle in hover. Keep the
                         # requested amendment as evidence, resume the confirmed route and let

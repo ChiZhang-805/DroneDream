@@ -8,6 +8,7 @@ from typing import Any
 
 from dronedream_agent_core.control.motion_envelope import (
     RUNTIME_PREDICTION_HORIZON_SECONDS,
+    finite_scalar,
     prediction_query_radius_m,
 )
 from dronedream_agent_core.control.timing import (
@@ -92,20 +93,6 @@ def prepare_safety_publication(
 
 
 # 功能：
-#   判断物理标量是否为有限实数，排除布尔值、字符串和无法表示为浮点数的整数。
-# 输入：
-#   value：准备参与运动计算的数值。
-# 输出：
-#   valid：数值类型与有限性是否有效。
-def _finite_scalar(value: object) -> bool:
-    try:
-        valid = type(value) in (int, float) and math.isfinite(value)
-    except OverflowError:
-        valid = False
-    return valid
-
-
-# 功能：
 #   根据当前观测、载具包络与保留惯性给出几何粗筛半径，覆盖超速制动时仍会经过的空间。
 # 输入：
 #   observation：本次安全评估使用的实时观测。
@@ -121,9 +108,9 @@ def runtime_safety_query_radius_m(
     required_clearance_m: float,
     maximum_speed_mps: float,
 ) -> float:
-    if not _finite_scalar(maximum_speed_mps) or maximum_speed_mps <= 0.0:
+    if not finite_scalar(maximum_speed_mps) or maximum_speed_mps <= 0.0:
         raise ValueError("maximum speed must be finite and positive")
-    if not _finite_scalar(required_clearance_m) or not 0 <= required_clearance_m <= 20:
+    if not finite_scalar(required_clearance_m) or not 0 <= required_clearance_m <= 20:
         raise ValueError("required clearance must be finite and within [0, 20] metres")
     observation = RuntimeLocalSafetyObservation.model_validate(
         observation.model_dump(mode="python"), strict=True
@@ -221,17 +208,17 @@ def evaluate_runtime_local_safety(
     live_clock_ms: Callable[[], int] | None = None,
 ) -> RuntimeLocalSafetyCommand:
     publication_ms = dispatch_window(transport_ms)
-    if not _finite_scalar(command_horizon_seconds) or not 0.05 <= command_horizon_seconds <= 1.0:
+    if not finite_scalar(command_horizon_seconds) or not 0.05 <= command_horizon_seconds <= 1.0:
         raise ValueError("command horizon must be in [0.05, 1.0] seconds")
-    if not _finite_scalar(prediction_step_seconds) or not 0.05 <= prediction_step_seconds <= 0.25:
+    if not finite_scalar(prediction_step_seconds) or not 0.05 <= prediction_step_seconds <= 0.25:
         raise ValueError("prediction step must be in [0.05, 0.25] seconds")
     if type(validity_milliseconds) is not int or not 50 <= validity_milliseconds <= 2_000:
         raise ValueError("command validity must be in [50, 2000] milliseconds")
     if maximum_speed_mps is not None and (
-        not _finite_scalar(maximum_speed_mps) or maximum_speed_mps <= 0.0
+        not finite_scalar(maximum_speed_mps) or maximum_speed_mps <= 0.0
     ):
         raise ValueError("maximum speed must be finite and positive")
-    if not _finite_scalar(required_clearance_m) or not 0 <= required_clearance_m <= 20:
+    if not finite_scalar(required_clearance_m) or not 0 <= required_clearance_m <= 20:
         raise ValueError("required clearance must be finite and within [0, 20] metres")
     if type(generated_at_unix_ms) is not int or not 0 <= generated_at_unix_ms <= 2**63 - 2001:
         raise ValueError("command generation time must be a bounded non-negative integer")
@@ -271,7 +258,7 @@ def evaluate_runtime_local_safety(
             requested_control_intent.model_dump(mode="python"), strict=True
         )
     requested_world_velocity = None
-    if not _finite_scalar(route_yaw_rate_dps) or not -45 <= route_yaw_rate_dps <= 45:
+    if not finite_scalar(route_yaw_rate_dps) or not -45 <= route_yaw_rate_dps <= 45:
         raise ValueError("route yaw rate must be finite and within [-45, 45] deg/s")
     if route_yaw_rate_dps and (
         requested_control_intent is not None or navigation_control_authority != "route-fallback"
@@ -405,7 +392,7 @@ def evaluate_runtime_local_safety(
         if provided_route_budget_values != len(route_budget_context):
             raise ValueError("ROUTE_LOCALIZATION_BUDGET_CONTEXT_INCOMPLETE")
         if (
-            not _finite_scalar(relative_perception_uncertainty_margin_m)
+            not finite_scalar(relative_perception_uncertainty_margin_m)
             or relative_perception_uncertainty_margin_m < 0.0
             or relative_perception_uncertainty_margin_m > uncertainty_margin_m + 1e-9
         ):

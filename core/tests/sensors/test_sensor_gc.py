@@ -44,6 +44,16 @@ def configuration(monkeypatch):
 #   configuration：回收配置替身。
 # 输出：
 #   无：断言不满足则测试失败。
+def test_dense_scan_scope_respects_outer_budget_and_external_changes(configuration):
+    with scheduling.sensor_worker_gc_budget():
+        with scheduling.sensor_worker_gc_budget(dense_scans=True) as active:
+            assert active == (65_536, 10, 10)
+        assert configuration['thresholds'] == (4096, 10, 10)
+        with scheduling.sensor_worker_gc_budget(dense_scans=True):
+            configuration['thresholds'] = (80_000, 8, 9)
+    assert configuration['thresholds'] == (80_000, 8, 9)
+
+
 def test_nested_scope_restores_after_exception(configuration):
     configuration['thresholds'] = (700, 7, 13)
     with pytest.raises(RuntimeError), scheduling.sensor_worker_gc_budget() as applied:

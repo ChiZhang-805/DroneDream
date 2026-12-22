@@ -5,7 +5,7 @@ from typing import cast
 
 import pytest
 
-from scripts.evidence_output import write_new_evidence_files
+from scripts.evidence_output import BENCHMARKS, check_stem, write_new_evidence_files
 
 
 def test_evidence_group_is_created_without_replacing_bytes(tmp_path: Path) -> None:
@@ -54,3 +54,13 @@ def test_evidence_group_removes_only_files_created_before_a_write_failure(
 
     assert not first.exists()
     assert not second.exists()
+
+
+def test_benchmarks_use_ignored_output_and_read_old_groups_as_a_unit(tmp_path: Path) -> None:
+    expected = Path(__file__).resolve().parents[4] / "artifacts/test-runs/benchmarks"
+    assert expected == BENCHMARKS
+    assert check_stem(tmp_path, "tools", "prior") == "tools"
+    (tmp_path / "prior.json").write_text("{}")
+    assert check_stem(tmp_path, "tools", "prior") == "prior"
+    (tmp_path / "tools.manifest.json").write_text("{}")
+    assert check_stem(tmp_path, "tools", "prior") == "tools"

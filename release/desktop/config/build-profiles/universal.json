@@ -39,7 +39,7 @@
     "sourceFiles": [
       {
         "path": "apps/web/src/AppShell.tsx",
-        "sha256": "25eae2e0656371dadc0b1f5b4853f7baa23448a9413e6a4493d403a94d4039b9"
+        "sha256": "1eb9cdd721d1f33322fd2d25585d2ea8596397e9316a41545dc9d2279da0a5fa"
       },
       {
         "path": "apps/web/src/components/EditionSettings.tsx",
@@ -59,7 +59,7 @@
       },
       {
         "path": "apps/web/src/styles.css",
-        "sha256": "421570112271ae85467fc8cdab660ffd0c3ac2f92c593d4a7f65ec3ed58bc87b"
+        "sha256": "c767b213b42e00ed90d2490300debbec0a93e2c4482b9537de3b9fc1de61a730"
       },
       {
         "path": "apps/web/src/theme/ThemeProvider.tsx",
@@ -112,7 +112,7 @@
   "integratedWorkspaceUiContract": {
     "contractId": "dronedream-universal-integrated-workspaces/v2",
     "manifest": "release/desktop/config/universal/workspaces.json",
-    "sha256": "38f18cbe5db41177ce870a68919a685bb83f5d98d5906869ab2fe2b51a69fa92",
+    "sha256": "5fee69a5eb9fd9caa142a371e2436eff1ee6b6e63dd5f9d07b2530a9c0883e1d",
     "sourceFileCount": 12,
     "workspaceModes": [
       "sim",
@@ -168,15 +168,15 @@
       "sourceFiles": [
         {
           "path": "apps/web/src/pages/AutonomyPlatform.tsx",
-          "sha256": "18a6617de994b937eb4289f8cc8c36db705500eea4ff68de3262f06aa376e723"
+          "sha256": "80a3b746703978f5a2f8b41b9f770620fb4f53aadc17b2a0cceed30f6b42e57d"
         },
         {
           "path": "apps/web/src/features/autonomy/agentCore.ts",
-          "sha256": "7994fe5042250182c5c916dfec210406215ecc0359b9a66bcd900b814645424d"
+          "sha256": "a5ac7c54fd54025a5018c5f15d34afaa004348c470355d6c69c0c93adb3c9d3d"
         },
         {
           "path": "apps/web/src/features/autonomy/corePlanning.ts",
-          "sha256": "34aa12b03177acf76d21dce07659a3eb1b475ecf8b3b7962bcc8c5e6830f31f0"
+          "sha256": "f7a5c6c7e252f63099a1acb5d9aa480b068a91c2059b44e5a3d9593e9d654638"
         },
         {
           "path": "apps/web/src/features/autonomy/assetLibrary.ts",
@@ -192,7 +192,7 @@
         },
         {
           "path": "apps/desktop/src/src/agent_core.rs",
-          "sha256": "0dbc443ebf5d4432a67be7d46ded8dd7b8205ea343d85bf57a68a899accf87e8"
+          "sha256": "42a9fba8bf866be22da7b11265850d88b2b7ce070eda58cc5ee73e46fc64ca57"
         },
         {
           "path": "core/src/dronedream_agent_app/assets/qualification.py",

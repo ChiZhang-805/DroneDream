@@ -579,6 +579,127 @@ pub(crate) async fn agent_core_restart(
     }
 }
 
+// Opt-in, text-only flight drafts. Never forward credentials, follow redirects,
+// pull weights, or switch to a different model when the selected one expires.
+#[derive(Serialize)]
+pub(crate) struct FlightModel {
+    name: String,
+    digest: String,
+    size: u64,
+    vram: u64,
+}
+
+fn resident_model(row: &serde_json::Value) -> Option<FlightModel> {
+    let name = row["name"].as_str()?;
+    let digest = row["digest"].as_str()?;
+    let size = row["size"].as_u64()?;
+    if name.is_empty()
+        || name.len() > 160
+        || name.to_ascii_lowercase().contains("cloud")
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"/-_:.".contains(&c))
+        || !row["remote_host"].is_null()
+        || !row["remote_model"].is_null()
+        || row["details"]["format"] != "gguf"
+        || digest.len() != 64
+        || !digest.bytes().all(|c| c.is_ascii_hexdigit())
+        || size == 0
+    {
+        return None;
+    }
+    Some(FlightModel {
+        name: name.to_owned(),
+        digest: digest.to_owned(),
+        size,
+        vram: row["size_vram"].as_u64().unwrap_or(0),
+    })
+}
+
+fn local_json(request: reqwest::blocking::RequestBuilder) -> Result<serde_json::Value, String> {
+    use std::io::Read;
+    let response = request.send().map_err(|_| "Local inference unavailable")?;
+    if !response.status().is_success() {
+        return Err("Local model request failed".to_owned());
+    }
+    let mut bytes = Vec::new();
+    response
+        .take(65537)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Invalid local reply")?;
+    if bytes.len() > 65536 {
+        return Err("Local reply too large".to_owned());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "Invalid local reply".to_owned())
+}
+
+fn resident_models() -> Result<(reqwest::blocking::Client, Vec<FlightModel>), String> {
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_millis(350))
+        .timeout(Duration::from_secs(1))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "Local inference unavailable")?;
+    let body = local_json(client.get("http://127.0.0.1:11434/api/ps"))?;
+    let rows = body["models"]
+        .as_array()
+        .ok_or("Local catalog unavailable")?;
+    Ok((
+        client,
+        rows.iter().filter_map(resident_model).take(32).collect(),
+    ))
+}
+
+#[tauri::command]
+pub(crate) async fn flight_models() -> Result<Vec<FlightModel>, String> {
+    tauri::async_runtime::spawn_blocking(|| resident_models().map(|(_, models)| models))
+        .await
+        .map_err(|_| "Local catalog unavailable".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn flight_suggestion(
+    name: String,
+    digest: String,
+    prompt: String,
+    world: Option<bool>,
+) -> Result<String, String> {
+    if prompt.is_empty() || prompt.len() > 12288 {
+        return Err("Invalid draft request".to_owned());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (client, models) = resident_models()?;
+        if !models.iter().any(|m| m.name == name && m.digest == digest) {
+            return Err("Selected model is no longer resident".to_owned());
+        }
+        // A world contains metre-scale geometry. Keep the shorter latency and
+        // output budget for ordinary mission suggestions.
+        let (seconds, tokens, bytes) = if world == Some(true) {
+            (20, 1800, 16384)
+        } else {
+            (6, 320, 4096)
+        };
+        let body = local_json(
+            client
+                .post("http://127.0.0.1:11434/api/chat")
+                .timeout(Duration::from_secs(seconds))
+                .json(&serde_json::json!({
+                    "model": name, "stream": false, "format": "json", "think": false,
+                    "messages": [{"role":"user", "content":prompt}],
+                    "options": {"temperature":0.2, "num_predict":tokens}
+                })),
+        )?;
+        body["message"]["content"]
+            .as_str()
+            .filter(|v| v.len() <= bytes && body["done"] == true && body["done_reason"] != "length")
+            .map(str::to_owned)
+            .ok_or_else(|| "Incomplete draft".to_owned())
+    })
+    .await
+    .map_err(|_| "Local inference unavailable".to_owned())?
+}
+
 #[tauri::command]
 pub(crate) async fn agent_core_request(
     state: tauri::State<'_, AgentCoreState>,
@@ -893,6 +1014,26 @@ fn core_request_timeout(method: &str, path: &str) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_identified_local_models_are_offered() {
+        let row = serde_json::json!({
+            "name":"pilot:small", "digest":"a".repeat(64), "size":100,
+            "size_vram":80, "details":{"format":"gguf"}
+        });
+        assert_eq!(resident_model(&row).unwrap().vram, 80);
+        for (key, value) in [
+            ("name", "pilot:cloud"),
+            ("name", "pilot:8b-cloud"),
+            ("remote_host", "outside"),
+            ("remote_model", "other"),
+            ("digest", "short"),
+        ] {
+            let mut other = row.clone();
+            other[key] = value.into();
+            assert!(resident_model(&other).is_none());
+        }
+    }
 
     #[test]
     fn core_health_wait_stops_immediately_after_sidecar_exit() {

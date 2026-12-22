@@ -18,6 +18,7 @@ from typing import Literal, TypeAlias, cast
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app import models, schemas
+from app.json_boundaries import finite_number
 from app.optimization.candidate_evidence import (
     CandidateEvidenceReceiptV2,
     current_candidate_evidence_receipt,
@@ -849,13 +850,6 @@ class HarnessEvidenceSnapshot(_ClosedModel):
     candidate_history_included: int = Field(ge=0)
 
 
-def _finite(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    numeric = float(value)
-    return numeric if math.isfinite(numeric) else None
-
-
 def _safe_training_perturbations(
     case: schemas.ScenarioCaseConfig,
 ) -> dict[str, float]:
@@ -865,7 +859,7 @@ def _safe_training_perturbations(
     )
     compiled: dict[str, float] = {}
     for key in sorted(allowed):
-        numeric = _finite(case.config.get(key))
+        numeric = finite_number(case.config.get(key))
         bounds = _SAFE_SCENARIO_PERTURBATION_RANGES[key]
         if numeric is not None and bounds[0] <= numeric <= bounds[1]:
             compiled[key] = numeric
@@ -919,7 +913,7 @@ def _safe_metric(value: object, *, depth: int = 0) -> JsonMetric | None:
         return None
     if value is None or isinstance(value, bool):
         return value
-    numeric = _finite(value)
+    numeric = finite_number(value)
     if numeric is not None:
         return numeric
     if isinstance(value, list):

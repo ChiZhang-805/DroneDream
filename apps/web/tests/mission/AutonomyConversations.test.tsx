@@ -3,6 +3,8 @@ import { Link, Outlet, RouterProvider, createMemoryRouter } from "react-router-d
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AutonomyConversationSidebar } from "../../src/components/MissionSidebar";
 import { acquireAutonomyPlanning } from "../../src/features/autonomy/conversationActivity";
+import type { AgentCoreLiveTelemetry } from "../../src/features/autonomy/agentCore";
+import { PilotBar } from "../../src/features/autonomy/FlightView";
 import { saveAutonomyAssetLibrary } from "../../src/features/autonomy/assetLibrary";
 import { autonomyConversationPath, deleteAutonomyConversation, listAutonomyConversations, loadAutonomyConversation, newAutonomyConversation, preserveLegacyAutonomyConversation, saveAutonomyConversation, setAutonomyConversationPinned } from "../../src/features/autonomy/conversationStore";
 import { defaultAutonomyWorkspace, saveAutonomyWorkspace } from "../../src/features/autonomy/workspaceStore";
@@ -17,6 +19,7 @@ vi.mock("../../src/features/autonomy/observer", () => ({
   createObserver: vi.fn(() => observer),
 }));
 const bootstrap = vi.hoisted(() => vi.fn());
+const changeFlight = vi.hoisted(() => vi.fn());
 vi.mock("../../src/features/auth/AuthContext", () => ({ useOptionalAuth: () => ({ account: mocks.owner }) }));
 vi.mock("../../src/theme/ThemeProvider", () => ({ useEditionTheme: () => ({ id: "autonomy" }) }));
 vi.mock("../../src/features/settings/AccessContext", async (original) => ({
@@ -34,8 +37,12 @@ vi.mock("../../src/features/settings/cloudAccess", async (original) => ({
   managedModelAvailableForAssistant: () => true,
   getManagedModelCatalog: async () => ({ models: [] }),
 }));
+const pilot = vi.hoisted(() => ({ request: vi.fn(), claim: vi.fn(), steer: vi.fn() }));
 vi.mock("../../src/features/autonomy/agentCore", async (original) => ({
   ...await original<typeof import("../../src/features/autonomy/agentCore")>(),
+  submitAgentCoreRuntimeMessage: pilot.request,
+  claimPilot: pilot.claim,
+  steerPilot: pilot.steer,
   getAgentCoreStatus: async () => ({ available: true }),
   getAgentCoreBootstrap: bootstrap,
   listAgentCoreAssetSourceAdapters: async () => [],
@@ -62,6 +69,7 @@ vi.mock("../../src/features/autonomy/corePlanning", async (original) => ({
   ...await original<typeof import("../../src/features/autonomy/corePlanning")>(),
   getBoundAgentCoreThread: mocks.boundThread,
   executeBoundAgentCoreMission: mocks.execute,
+  submitRuntimeMessageToBoundAgentCore: changeFlight,
 }));
 vi.mock("../../src/features/autonomy/pairBinding", async (original) => ({
   ...await original<typeof import("../../src/features/autonomy/pairBinding")>(),
@@ -130,14 +138,78 @@ beforeEach(() => {
   mocks.bindCatalog.mockReset().mockImplementation(async (workspace) => workspace);
   mocks.boundThread.mockReset().mockResolvedValue({ thread_id: "core-test", state: "awaiting_confirmation", messages: [] });
   mocks.runtime.mockReset().mockResolvedValue({ runtime_available: true, resources_ready: true, provisioned: true, issue: null });
-  mocks.evidence.mockReset().mockResolvedValue({ result: null });
+  mocks.evidence.mockReset().mockImplementation(async (threadId: string) => ({ thread_id: threadId, result: null }));
   mocks.setup.mockReset().mockResolvedValue({ schema_version: "dronedream.autonomy.runtime-setup.v1", operation_id: "setup-test", phase: "queued", progress: 0, active: true, error: null, failed_phase: null, started_at: "now", updated_at: "now" });
   mocks.execute.mockReset().mockResolvedValue({ state: "executing", execution_id: "execution-test" });
+  changeFlight.mockReset().mockResolvedValue({ accepted: true, message_id: "runtime-msg-test" });
   mocks.sources.mockReset().mockResolvedValue({ sources: [] });
   mocks.frame.mockReset().mockResolvedValue(new Blob(["test frame"], { type: "image/png" }));
   mocks.telemetry.mockReset().mockResolvedValue({ schema_version: "dronedream.live-telemetry.v1", mode: "simulation", coordinate_frame: "gazebo-enu", east_m: 2, north_m: 3, up_m: 4, updated_at_unix_ms: 1 });
   mocks.voiceStart.mockReset();
   mocks.voiceStop.mockReset();
+});
+
+describe("engineering flight controls", () => {
+  it("waits for the matching hold and executor acknowledgement before switching modes", async () => {
+    const pose: AgentCoreLiveTelemetry = {
+      schema_version: "dronedream.live-telemetry.v1", mode: "simulation", coordinate_frame: "gazebo-enu",
+      execution_id: "flight", plan_revision_id: "plan", phase: "TRACK", updated_at_unix_ms: 1,
+      pilot: { mode: "auto", message_id: null, sequence: 0, outcome: "ready" },
+    };
+    pilot.request.mockResolvedValue({ message_id: "handoff" });
+    pilot.claim.mockResolvedValue({ grant_token: "local" });
+    pilot.steer.mockResolvedValueOnce({ sequence: 1 }).mockResolvedValueOnce({ sequence: 2 })
+      .mockResolvedValueOnce({ sequence: 3 });
+    const panel = (state: AgentCoreLiveTelemetry["pilot"], stale = false) =>
+      <PilotBar threadId="thread" pose={{ ...pose, pilot: state }} stale={stale} chinese />;
+    vi.useFakeTimers();
+    const screen = render(panel(pose.pilot));
+    const button = (name: string) => screen.getByRole("button", { name });
+    const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(270); });
+    try {
+      fireEvent.click(button("手动"));
+      await tick();
+      expect(pilot.request).toHaveBeenCalledWith("thread", "/pilot takeover", "flight", "plan");
+      pose.phase = "HOLDING";
+      const hold = { mode: "hold", message_id: "handoff", sequence: 0, outcome: "claimable" } as const;
+      screen.rerender(panel({ ...hold, message_id: "different" }));
+      await tick();
+      expect(pilot.claim).not.toHaveBeenCalled();
+      screen.rerender(panel(hold));
+      await tick();
+      expect(pilot.claim).toHaveBeenCalledExactlyOnceWith("thread", "handoff");
+      expect(pilot.steer).toHaveBeenCalledTimes(1);
+      expect(button("手动")).toHaveAttribute("aria-pressed", "false");
+      const manual = { ...hold, mode: "manual", sequence: 1, outcome: "limited" } as const;
+      screen.rerender(panel(manual));
+      await tick();
+      expect(button("手动")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("status")).toHaveTextContent("已限制位移");
+      fireEvent.keyDown(screen.getByRole("group"), { code: "KeyD" });
+      screen.rerender(panel(manual, true));
+      await tick();
+      expect(pilot.steer).toHaveBeenCalledTimes(1);
+      screen.rerender(panel(manual));
+      const cockpit = screen.getByRole("group");
+      act(() => cockpit.focus());
+      fireEvent.keyDown(cockpit, { code: "KeyR" });
+      await tick();
+      expect(pilot.steer).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(cockpit, { code: "KeyE" });
+      fireEvent.keyDown(cockpit, { code: "KeyC" });
+      await tick();
+      expect(pilot.steer).toHaveBeenLastCalledWith("thread", "handoff", "local", "manual", [0, 0, -.5, 18]);
+      fireEvent.keyUp(cockpit, { code: "KeyE" });
+      fireEvent.keyUp(cockpit, { code: "KeyC" });
+      screen.rerender(panel({ ...manual, sequence: 2 }));
+      fireEvent.click(button("自主"));
+      await tick();
+      expect(pilot.steer).toHaveBeenLastCalledWith("thread", "handoff", "local", "resume", [0, 0, 0, 0]);
+    } finally {
+      screen.unmount();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("autonomy conversation persistence", () => {
@@ -149,7 +221,7 @@ describe("autonomy conversation persistence", () => {
       content: chinese ? "English source message" : "中文来源消息",
       metadata: { issue: "TASK_GOAL_UNCONFIRMED" }, created_at: new Date().toISOString(),
     }] });
-    mocks.evidence.mockResolvedValue({ result: {
+    mocks.evidence.mockResolvedValue({ thread_id: "core-test", result: {
       status: "failed", contract_id: "mission-test", workflow_evidence_chain_head: "a".repeat(64),
       workflow_result_sha256: "b".repeat(64),
       mission_outcome: { execution_requirements_met: true, goal_status: "unconfirmed", model_review: "rejected" },
@@ -184,7 +256,7 @@ describe("autonomy conversation persistence", () => {
     const workspace = defaultAutonomyWorkspace();
     workspace.mission.conversationId = "visual-unavailable";
     mocks.boundThread.mockResolvedValue({ thread_id: "visual-unavailable", state: "failed", messages: [] });
-    mocks.evidence.mockResolvedValue({ result: {
+    mocks.evidence.mockResolvedValue({ thread_id: "visual-unavailable", result: {
       status: "failed", contract_id: "mission-test", workflow_evidence_chain_head: "a".repeat(64),
       workflow_result_sha256: "b".repeat(64),
       completion_assessment: { accepted: false, issue_codes: [], observations: [] },
@@ -444,7 +516,7 @@ describe("Chatbot to independent conversation", () => {
     mocks.boundThread.mockResolvedValue({ thread_id: "core-test", state,
       messages: state === "failed" ? [{ kind: "error", content: "运行插件加载失败" }] : [] });
     fireEvent.click(start);
-    expect(await screen.findByRole("button", { name: state === "failed" ? "运行失败" : "已完成" }, { timeout: 3500 })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: state === "failed" ? "运行失败" : "飞行已结束" }, { timeout: 3500 })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "正在运行" })).toBeNull();
     if (state === "failed") expect(screen.getByRole("alert")).toHaveTextContent("运行插件加载失败");
   });
@@ -466,6 +538,99 @@ describe("Chatbot to independent conversation", () => {
     expect(screen.getByRole("button", { name: "打开运行画面" })).toBeVisible();
     expect(screen.getByRole("button", { name: "正在运行" })).toBeDisabled();
     expect(screen.queryByText("真实仿真执行中")).toBeNull();
+  });
+
+  it.each(["executing", "holding"])("uses the current flight for changes while %s without replacing its plan", async state => {
+    const workspace = preparedConversation("amend");
+    saveAutonomyConversation("local", "autonomy", workspace);
+    mocks.boundThread.mockResolvedValue({ thread_id: "core-test", state, messages: [
+      { role: "assistant", kind: "plan", metadata: { plan_revision_id: "revision-amend" } },
+    ] });
+    renderWorkspace("/autonomy/conversations/amend");
+    const input = await screen.findByRole("textbox", { name: /向当前飞行发送更改|Send a change to this flight/ });
+    expect(await screen.findByRole("button", { name: "打开运行画面" })).toBeVisible();
+    fireEvent.change(input, { target: { value: "换个角度看看" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByText("已收到更改，等待飞行系统确认。")).toBeVisible();
+    expect(changeFlight).toHaveBeenCalledOnce();
+    expect(changeFlight).toHaveBeenCalledWith(expect.objectContaining({
+      conversationId: "amend", planRevisionId: "revision-amend", threadId: "core-test", text: "换个角度看看",
+    }));
+    const saved = loadAutonomyConversation("local", "autonomy", "amend")!;
+    expect(saved.mission.compiledPlan?.contractId).toBe("contract-test");
+    expect(saved.mission.planningRunId).toBe("revision-amend");
+    expect(input).toHaveValue("");
+    expect(mocks.plan).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
+  it("retains the active plan, viewer and most recent instructions in a long conversation", () => {
+    const workspace = preparedConversation("long");
+    const receipt = "execution-accepted:revision-long";
+    workspace.mission.messages.push({ id: receipt, role: "assistant", content: "已受理", createdAt: new Date().toISOString(), planContractId: null });
+    for (let i = 0; i < 110; i++) {
+      workspace.mission.messages.push({ ...workspace.mission.messages[0], id: `change-${i}` });
+    }
+    saveAutonomyConversation("local", "autonomy", workspace);
+    const messages = loadAutonomyConversation("local", "autonomy", "long")!.mission.messages;
+    expect(messages).toHaveLength(100);
+    expect(messages.slice(0, 3).map(item => item.id)).toEqual(["plan-message", receipt, "change-12"]);
+    expect(messages.at(-1)?.id).toBe("change-109");
+  });
+
+  it("keeps a rejected in-flight change in the composer and never falls back to planning", async () => {
+    saveAutonomyConversation("local", "autonomy", preparedConversation("declined"));
+    mocks.boundThread.mockResolvedValue({ thread_id: "core-test", state: "executing", messages: [] });
+    changeFlight.mockRejectedValue(new Error("RUNTIME_MESSAGE_TOO_LATE:LANDING"));
+    renderWorkspace("/autonomy/conversations/declined");
+    const input = await screen.findByRole("textbox", { name: /向当前飞行发送更改|Send a change to this flight/ });
+    fireEvent.change(input, { target: { value: "x".repeat(1001) } });
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("1000");
+    expect(changeFlight).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "回来" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("降落");
+    expect(input).toHaveValue("回来");
+    expect(loadAutonomyConversation("local", "autonomy", "declined")!.mission.planningRunId).toBe("revision-declined");
+    expect(mocks.plan).not.toHaveBeenCalled();
+  });
+
+  it.each(["failed", "completed"])("keeps the goal unconfirmed when the run reports %s", async (state) => {
+    saveAutonomyConversation("local", "autonomy", preparedConversation("review"));
+    mocks.boundThread.mockResolvedValue({ thread_id: "core-test", state, messages: [] });
+    mocks.evidence.mockResolvedValue({ thread_id: "core-test", result: {
+      gates: {}, status: "failed", contract_id: "contract-test",
+      mission_outcome: { execution_requirements_met: true, goal_status: "unconfirmed" },
+      completion_assessment: { observations: [{ record_sha256: "r", findings: "只看到侧墙", limitations: "入口被树挡住" }] },
+    } });
+    renderWorkspace("/autonomy/conversations/review");
+    expect(await screen.findByRole("button", { name: "目标未确认" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("飞行执行已通过核验");
+    fireEvent.click(screen.getByText("查看观察结果"));
+    expect(screen.getByText("入口被树挡住")).toBeVisible();
+  });
+
+  it("never presents an earlier plan's observations as the current result", async () => {
+    saveAutonomyConversation("local", "autonomy", preparedConversation("review"));
+    mocks.boundThread.mockResolvedValue({ thread_id: "core-test", state: "completed", messages: [] });
+    mocks.evidence.mockResolvedValue({ thread_id: "core-test", result: {
+      gates: {}, status: "completed", contract_id: "previous-plan",
+      completion_assessment: { observations: [{ record_sha256: "r", findings: "之前的画面" }] },
+    } });
+    renderWorkspace("/autonomy/conversations/review");
+    expect(await screen.findByText("暂时无法核对本次执行记录。")).toBeVisible();
+    expect(screen.queryByText("之前的画面")).toBeNull();
+  });
+
+  it("clears a temporary connection error after polling recovers", async () => {
+    saveAutonomyConversation("local", "autonomy", preparedConversation("reconnect"));
+    mocks.boundThread.mockRejectedValueOnce(new Error("unavailable"));
+    renderWorkspace("/autonomy/conversations/reconnect");
+    expect(await screen.findByRole("button", { name: "正在重连" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始仿真" })).toBeEnabled(), { timeout: 3500 });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows the confirmation but prevents starting until the runtime is ready", async () => {
@@ -609,6 +774,7 @@ describe("Chatbot to independent conversation", () => {
     expect(screen.getByRole("button", { name: "打开运行画面" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "运行已结束（无实时画面）" })).toBeNull();
     expect(mocks.frame).not.toHaveBeenCalled();
+    expect(mocks.sources).not.toHaveBeenCalled();
   });
 
   it("refuses a deleted mission live link without silently selecting another mission", async () => {

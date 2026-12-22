@@ -427,6 +427,25 @@ def test_approach_yields_to_depth_ahead_or_goal_without_raising_limits():
     assert speed(.5) == 1.5
 
 
+def test_approach_reserves_tracking_room_before_a_constrained_waypoint():
+    from dronedream_agent_core.control.route import cruise_limit
+
+    assert cruise_limit(1.5, None) == 1.5
+    assert cruise_limit(.5, 1.5) == .5
+    speed = cruise_limit(1.5, 1.5)
+    assert 1.4 < speed < 1.5
+    frame = SimpleNamespace(range_rays=[], observed_at_unix_ms=1000)
+    obs = SimpleNamespace(source="onboard", stream_healthy=True, stream_age_seconds=.18,
+                          current_position_m=Vector3(x=0., y=0., z=6.),
+                          target_position_m=Vector3(x=3., y=0., z=6.))
+    limits = [approach_speed(obs, frame, goal_distance=d, speed=speed, acceleration=1.5,
+                             clearance=.6, now_ms=1180, transport_ms=65)
+              for d in (6., 3., 2., 1., .25)]
+    assert limits[0] == speed
+    assert all(a > b for a, b in zip(limits, limits[1:], strict=False))
+    assert limits[2] < 1.1
+
+
 def test_depth_preview_learns_measured_travel_and_only_slows_approach():
     preview = DepthPreview()
     observation = SimpleNamespace(
@@ -551,6 +570,38 @@ def test_cruise_learns_only_from_fresh_accepted_feedback():
     assert 9.84 <= out['requested_yaw_dps'] < 12.
     assert .85 <= out['requested_mps'] < out['without_flow_mps'] <= 1.
     assert out['visual_mps'] == 1.1
-    assert policy.step(state, receipt, flow, now_ms=stamp, goal="a", rate=12., limit=1.) is None
+    for _ in range(3):
+        assert policy.step(state, receipt, flow, now_ms=stamp, goal="a", rate=12., limit=1.) is None
     assert policy.step(state, receipt, flow, now_ms=stamp+300, goal="a", rate=12., limit=1.) is None
     assert policy.updates == 9 and policy.previous is None
+    state.observed_at_unix_ms = stamp + 400
+    state.imu_timestamp_us += 400_000
+    after_brake = dict(receipt, sequence=12, accepted_ms=stamp+390, brakes=1, goal="a")
+    result = policy.step(state, after_brake, flow, now_ms=stamp+400, goal="a",
+                         rate=12., limit=5., distance=1.)
+    assert not result["learned"] and result["updates"] == 9
+    assert result["visual_mps"] is None and .85 <= result["requested_mps"] < 1.
+    assert policy.step(state, after_brake, flow, now_ms=stamp+400,
+                       goal="other", rate=12., limit=5.) is None
+
+
+def test_cruise_anticipates_rising_speed_only_with_contiguous_feedback():
+    from dronedream_agent_core.control.route import CruisePolicy
+
+    policy = CruisePolicy()
+    for i in range(14):
+        stamp = 5000 + i*120
+        speed = .25 + i*.1
+        state = SimpleNamespace(observed_at_unix_ms=stamp, imu_timestamp_us=stamp*1000,
+                                velocity_world_enu_mps=Vector3(x=speed, y=0., z=0.),
+                                angular_velocity_body_rad_s=Vector3(x=0., y=0., z=0.))
+        receipt = dict(accepted_ms=stamp-5, sequence=i, brakes=int(i == 13),
+                       speed_mps=speed+.2, yaw_dps=0.)
+        flow = dict(sample_ms=stamp+1, velocity_enu_mps=[speed+.1, 0., 0.])
+        out = policy.step(state, receipt, flow, now_ms=stamp+2, goal="a", rate=0., limit=1.5)
+        if i == 12:
+            assert out["visual_mps"] is None and out["surge_updates"] == 11
+            assert .05 < out["predicted_rise_mps"] <= .3
+            assert .85*1.5 <= out["requested_mps"] < out["without_surge_mps"] <= 1.5
+    assert out["surge_updates"] == 11 and out["surge_inputs"] is None
+    assert out["requested_mps"] == out["without_surge_mps"]

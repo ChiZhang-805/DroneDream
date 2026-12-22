@@ -49,12 +49,27 @@ def test_snapshot_query_is_bitwise_equal_to_scalar(seed):
     assert (points, primitives) == before
 
 
-# 功能：
-#   确认同分身份、远障碍哨兵、空查询与最后一个位置均与原标量契约一致。
-# 输入：
-#   无：使用同位置球体与跨千点的查询。
-# 输出：
-#   None：断言边界结果。
+def test_box_frames_are_computed_once_and_not_shared_between_scans(monkeypatch):
+    box = dict(center_x=1., center_y=-2., center_z=3., size_x=2., size_y=.3,
+               size_z=4., yaw_rad=.4, pitch_rad=.2)
+    points = [(1., 0., 3.), (.8, .5, 3.), (2., -2., 3.)]
+    args = dict(radius_m=.3, half_height_m=.1)
+    original = collision._box_frame
+    calls = []
+
+    def counted(p):
+        calls.append(p["yaw_rad"])
+        return original(p)
+
+    monkeypatch.setattr(collision, "_box_frame", counted)
+    first = collision.minimum_vehicle_clearances(points, [box], **args)
+    box["yaw_rad"] = 1.7
+    second = collision.minimum_vehicle_clearances(points, [box], **args)
+    assert calls == [.4, 1.7]
+    assert first != second == scalar_reference(points, [box], **args)
+
+
+# 功能：确认同分身份、远障碍哨兵、空查询与最后一个位置均与原标量契约一致。
 def test_query_ties_empty_and_last_point():
     shape = dict(center_x=0.0, center_y=0.0, center_z=0.0, radius_m=1.0)
     points = [(2000.0, 0.0, 0.0)] * 1024 + [(0.0, 0.0, 0.0)]

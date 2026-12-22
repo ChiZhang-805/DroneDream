@@ -22,7 +22,7 @@ from dronedream_agent_core.maps.surface_geometry import (
     SPHERE,
     MeshQueryBudget,
     MeshRayIndex,
-    _box_hits,
+    _box_intervals,
     first_surface_hits,
     mesh_surface_hits,
 )
@@ -453,7 +453,13 @@ class MapSurfaceIndex:
         centers, halves, rotations = (
             value[indices] for value in (self.centers, self.halves, self.rotations)
         )
-        local_origin = np.einsum("nbi,bij->nbj", origins[:, None] - centers, rotations)
+        # A depth exposure usually has a single optical centre. Transform it
+        # once per primitive. Rolling scans retain their individual origins.
+        shared_origin = len(origins) > 1 and np.all(origins == origins[0])
+        source = origins[:1] if shared_origin else origins
+        local_origin = np.einsum("nbi,bij->nbj", source[:, None] - centers, rotations)
+        if shared_origin:
+            local_origin = np.broadcast_to(local_origin, (len(points), len(indices), 3))
         world_direction = points - origins
         observed_ranges = np.linalg.norm(world_direction, axis=1)
         world_direction /= observed_ranges[:, None]
@@ -468,13 +474,19 @@ class MapSurfaceIndex:
             local_origin, direction, halves, self.kinds[indices], limits.minimum_face_interior_m
         )
         mesh_budget = MeshQueryBudget()
-        for column, global_index in enumerate(indices):
-            if self.kinds[global_index] == MESH:
+        # Batch the mesh broad phase without computing unused box normals.
+        # Preserve the original mesh order and shared work budget.
+        mesh_columns = np.flatnonzero(self.kinds[indices] == MESH)
+        for first in range(0, len(mesh_columns), 32):
+            columns = mesh_columns[first:first + 32]
+            distances, contained, _ = _box_intervals(
+                local_origin[:, columns], direction[:, columns], halves[columns]
+            )
+            for offset, column in enumerate(columns):
+                global_index = indices[column]
                 # Skip only rays which cannot touch the mesh at all. Truncating
                 # at the observed range can hide a competing occluder.
-                box_enter, _, _, _, box_inside = _box_hits(
-                    local_origin[:, column], direction[:, column], halves[column], 0.0
-                )
+                box_enter, box_inside = distances[:, offset], contained[:, offset]
                 candidates = box_inside | np.isfinite(box_enter)
                 if maximum_ranges is not None:
                     candidates &= box_inside | (box_enter <= maximum_ranges)

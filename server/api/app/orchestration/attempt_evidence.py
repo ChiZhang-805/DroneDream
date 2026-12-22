@@ -573,7 +573,7 @@ def record_trial_attempt_claim(
     return attempt
 
 
-def _metric_snapshot(trial: models.Trial) -> dict[str, Any] | None:
+def metric_snapshot(trial: models.Trial) -> dict[str, Any] | None:
     metric = trial.metric
     if metric is None:
         return None
@@ -767,7 +767,7 @@ def record_accepted_trial_attempt_outcome(
         outcome_class=outcome_class,
         accepted=True,
         failure_code=trial.failure_code,
-        metric_snapshot=_metric_snapshot(trial),
+        metric_snapshot=metric_snapshot(trial),
         artifact_evidence=artifact_evidence,
         finished_at=trial.finished_at,
         superseded_by_attempt_count=None,
@@ -980,7 +980,7 @@ def accepted_trial_attempt_evidence(
             outcome_class=outcome.outcome_class,
             accepted=True,
             failure_code=trial.failure_code,
-            metric_snapshot=_metric_snapshot(trial),
+            metric_snapshot=metric_snapshot(trial),
             artifact_evidence=artifact_evidence,
             finished_at=trial.finished_at,
             superseded_by_attempt_count=None,

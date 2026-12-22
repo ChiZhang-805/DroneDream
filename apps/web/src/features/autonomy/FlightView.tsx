@@ -4,7 +4,9 @@ import {
   Maximize, Minimize, Minus, Orbit, Plus, Radar, RotateCcw, Scan, Video,
 } from "lucide-react";
 
+import { controller, inputs, mapped, pilotAxes, readControls, stickValue } from "../flight/control/controls";
 import type { AgentCoreLiveSource, AgentCoreLiveTelemetry } from "./agentCore";
+import { claimPilot, steerPilot, submitAgentCoreRuntimeMessage } from "./agentCore";
 import { forecast, fresh, mapSignal, navigationSample, sourceTime, useCameraFrame, usePosition } from "./live";
 import { catalogAssetDefinitions } from "./assetPresentation";
 import { InlineMissionMap } from "./MissionMap";
@@ -193,6 +195,180 @@ function PerceptionStatus({ pose, chinese }: {pose: AgentCoreLiveTelemetry; chin
   </div>;
 }
 
+type Driving = "manual" | "assist" | "auto";
+
+// Keep the operator token in memory for this execution only. The selected
+// button follows the executor's acknowledgement, never the HTTP enqueue.
+export function PilotBar({ threadId, pose, stale, chinese }: {
+  threadId: string; pose: AgentCoreLiveTelemetry; stale: boolean; chinese: boolean;
+}) {
+  const keys = useRef(new Set<string>());
+  const [controls] = useState(readControls);
+  const padReady=useRef<number|null>(null);
+  const { keys: layout } = controls;
+  const lease = useRef<{ id: string; token: string; sequence: number } | null>(null);
+  const requested = useRef<Driving | null>("auto");
+  const [pending, wait] = useState(false);
+  const [error, fail] = useState(false);
+  const live = useRef({ pose, stale });
+  const [focus, setFocus] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const choose = (mode: Driving) => {
+    if (stale || !pose.pilot || (pose.pilot.mode !== "auto" && !lease.current)) return;
+    keys.current.clear();
+    padReady.current=null;
+    requested.current = mode;
+    fail(false);
+    panel.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    live.current = { pose, stale };
+    if (stale || !pose.pilot || pose.mode!=="simulation") {
+      keys.current.clear();
+      padReady.current=null;
+    }
+  }, [pose, stale]);
+  useEffect(() => {
+    let active = true, busy = false, next = 0, claimDeadline = 0;
+    const pressed = keys.current;
+    const clear = () => {pressed.clear();padReady.current=null;};
+    let moving=false;
+    const tick = async () => {
+      const { pose: sample, stale: lost } = live.current;
+      const state = sample.pilot;
+      if (sample.mode!=="simulation" || !active || busy || !state || lost || document.hidden || performance.now() < next) return;
+      let access = lease.current;
+      const mode = requested.current;
+      if (access && !access.token && performance.now() > claimDeadline) {
+        lease.current = null;
+        requested.current = "auto";
+        clear();
+        wait(false);
+        fail(true);
+        return;
+      }
+      if (state.mode === "auto" && access?.id === state.message_id && state.outcome === "resumed") {
+        lease.current = null;
+        requested.current = "auto";
+        clear();
+        wait(false);
+        return;
+      }
+      if (!mode || (!access && (mode === "auto" || state.mode !== "auto"))) return;
+      if (!sample.execution_id || !sample.plan_revision_id) return;
+      busy = true;
+      try {
+        if (!access) {
+          wait(true);
+          const receipt = await submitAgentCoreRuntimeMessage(threadId, "/pilot takeover",
+            sample.execution_id, sample.plan_revision_id);
+          if (!active) return;
+          access = { id: receipt.message_id, token: "", sequence: 0 };
+          claimDeadline = performance.now() + 30000;
+          lease.current = access;
+        }
+        if (!access.token) {
+          // Grant is available only after the stable hold and policy checks.
+          if (state.message_id !== access.id || state.outcome !== "claimable") return;
+          const result = await claimPilot(threadId, access.id);
+          if (active) access.token = result.grant_token;
+          return;
+        }
+        if (state.message_id !== access.id || state.sequence < access.sequence) return;
+        if (state.outcome === "stopped") {
+          clear();
+          lease.current = null;
+          requested.current = "auto";
+          wait(false);
+          fail(true);
+          return;
+        }
+        wait(false);
+        if (state.outcome === "no-route" && mode === "auto" && access.sequence > 0) {
+          requested.current = null;
+          clear();
+          return;
+        }
+        // Only the focused simulation panel can steer after the executor
+        // confirms the new mode. A gamepad alone can never request a grant.
+        const focused=mode!=="auto" && state.mode===mode && document.activeElement===panel.current;
+        const pad=focused && document.hasFocus() ? controller() : undefined;
+        if (!pad || pad.index!==padReady.current) {
+          padReady.current=pad && [0,1,2,3].every(i=>stickValue(controls,pad,i)===0)
+            ? pad.index : null;
+        }
+        const axes=focused ? pilotAxes(inputs(controls,pressed,padReady.current===null ? undefined : pad),
+          sample.body_heading_deg) : [0,0,0,0];
+        const move=axes.some(Boolean);
+        // Send one neutral sample on release, then avoid idle traffic.
+        if (state.mode===mode && !move && !moving) return;
+        const sent = await steerPilot(threadId, access.id, access.token,
+          mode === "auto" ? "resume" : mode, axes);
+        moving=move;
+        access.sequence = sent.sequence;
+        next = performance.now() + 165;
+        if (active) fail(false);
+      } catch {
+        if (!active) return;
+        clear();
+        if (lease.current && !lease.current.token && state.outcome === "claimable") {
+          next = performance.now() + 300;
+          return;
+        }
+        requested.current = state.mode === "hold" ? "assist" : state.mode;
+        wait(false);
+        fail(true);
+        next = performance.now() + 500;
+      } finally { busy = false; }
+    };
+    const timer = window.setInterval(() => void tick(), 45);
+    window.addEventListener("blur", clear);
+    document.addEventListener("visibilitychange", clear);
+    return () => {
+      active = false;
+      clear();
+      lease.current = null;
+      window.clearInterval(timer);
+      window.removeEventListener("blur", clear);
+      document.removeEventListener("visibilitychange", clear);
+    };
+  }, [threadId, controls]);
+  const state = pose.pilot;
+  if (!state || pose.mode !== "simulation") return null;
+  const t = (zh: string, en: string) => chinese ? zh : en;
+  const steering = state.mode === "manual" || state.mode === "assist";
+  return <div className="flight-pilot" role="group" ref={panel} tabIndex={0}
+    aria-label={t("仿真驾驶", "Simulation pilot")} onFocus={() => setFocus(true)}
+    onBlur={() => { keys.current.clear(); padReady.current=null; setFocus(false); }}
+    onKeyDown={event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (/^Digit[123]$/.test(event.code)) {
+        if (!event.repeat) choose((["manual", "assist", "auto"] as const)[Number(event.code[5]) - 1]);
+      } else if (steering && mapped(controls, event.code)) {
+        if (!event.repeat && !stale && !pending) keys.current.add(mapped(controls, event.code));
+      } else return;
+      event.stopPropagation();
+      event.preventDefault();
+    }}
+    onKeyUp={event => keys.current.delete(mapped(controls, event.code))}>
+    {(["manual", "assist", "auto"] as const).map((mode, i) =>
+      <button key={mode} type="button" disabled={stale || pending || (pose.phase === "HOLDING" && state.mode === "auto")}
+        aria-pressed={state.mode === mode} onClick={() => choose(mode)}>
+        {chinese ? ["手动", "辅助", "自主"][i] : ["Manual", "Assist", "Auto"][i]}
+      </button>)}
+    <span role="status">{stale ? t("等待定位", "Waiting for pose")
+      : error ? t("未接管，请重试", "Control unavailable")
+      : pending ? t("正在悬停接管", "Taking control")
+      : state.outcome === "no-route" ? t("没有安全航线，请手动调整位置", "No safe path. Move manually")
+      : state.outcome === "settling" ? t("正在稳定机身", "Stabilizing")
+      : state.outcome === "limited" ? t("已限制位移", "Movement limited")
+      : state.outcome === "sensing" ? t("等待感知更新", "Waiting for sensors")
+      : state.outcome === "stale" ? t("输入已过期", "Input expired")
+      : state.outcome === "blocked" ? t("保护悬停", "Protective hold")
+      : steering && focus ? [layout.slice(0, 4), t("移动", "move"), "·", layout.slice(4, 6), t("降升", "down/up"), "·", layout.slice(6), t("转向", "turn")].join(" ") : ""}</span>
+  </div>;
+}
+
 export function FlightView({ chinese, workspace, threadId, sources, follow, ended = false, canvasRef, recording }: FlightProps) {
   const root = useRef<HTMLDivElement>(null);
   const ownCanvas = useRef<HTMLCanvasElement>(null);
@@ -232,6 +408,8 @@ export function FlightView({ chinese, workspace, threadId, sources, follow, ende
   const fullLabel = fullscreen ? t("退出全屏", "Exit fullscreen") : t("全屏观看", "Fullscreen");
   return <div ref={root} className="flight-view">
     <div className="flight-screen">
+      {!ended && pose?.execution_id && <PilotBar key={pose.execution_id}
+        threadId={threadId} pose={pose} stale={stale} chinese={chinese} />}
       {visual && pose && !failed && <Observer key={pose.execution_id ?? threadId} canvasRef={canvas}
         chinese={chinese} pose={pose} view={visual} workspace={workspace} onFailure={() => setFailed(true)} />}
       {view === "map" && <InlineMissionMap threadId={threadId} chinese={chinese}

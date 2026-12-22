@@ -11,8 +11,8 @@ from app.optimization.calibrated_scenarios import (
 )
 from app.optimization.frozen_scenarios import build_prefinal_scenario_registry
 from app.schemas import JobCreateRequest
-from scripts.freeze_calibrated import (
-    write_prefinal_calibrated_scenario_registry_files,
+from scripts.freeze_scenarios import (
+    write_prefinal_scenario_registry_files,
 )
 
 
@@ -20,7 +20,7 @@ def _by_id(registry: dict) -> dict[str, dict]:
     return {problem["problem_id"]: problem for problem in registry["problems"]}
 
 
-def test_v2_preserves_v1_problem_order_budgets_seeds_and_arms() -> None:
+def test_calibration_preserves_problem_order_budgets_seeds_and_arms() -> None:
     before = build_prefinal_scenario_registry()
     after = build_prefinal_calibrated_scenario_registry()
 
@@ -81,12 +81,31 @@ def test_v2_hash_and_non_overwriting_writer_are_deterministic(tmp_path: Path) ->
     assert not verify_prefinal_calibrated_scenario_registry(tampered)
 
     paths = {
-        "json_path": tmp_path / "registry-v2.json",
-        "csv_path": tmp_path / "registry-v2.csv",
-        "manifest_path": tmp_path / "registry-v2.manifest.json",
-        "sha256_path": tmp_path / "registry-v2.sha256",
+        "json_path": tmp_path / "calibration.json",
+        "csv_path": tmp_path / "calibration.csv",
+        "manifest_path": tmp_path / "calibration.manifest.json",
+        "sha256_path": tmp_path / "calibration.sha256",
     }
-    write_prefinal_calibrated_scenario_registry_files(**paths)
-    write_prefinal_calibrated_scenario_registry_files(**paths, check=True)
+    write_prefinal_scenario_registry_files(calibrated=True, **paths)
+    write_prefinal_scenario_registry_files(calibrated=True, **paths, check=True)
     with pytest.raises(FileExistsError):
-        write_prefinal_calibrated_scenario_registry_files(**paths)
+        write_prefinal_scenario_registry_files(calibrated=True, **paths)
+
+
+@pytest.mark.parametrize("calibrated", [False, True])
+def test_scenario_cli_keeps_separate_outputs(tmp_path, monkeypatch, calibrated):
+    from scripts import freeze_scenarios
+
+    monkeypatch.setattr(freeze_scenarios, "BENCHMARKS", tmp_path)
+    cli = ["freeze_scenarios.py"] + (["--calibrated"] if calibrated else [])
+    monkeypatch.setattr("sys.argv", cli)
+    assert freeze_scenarios.main() == 0
+    stem = "calibration" if calibrated else "scenarios"
+    assert {item.name for item in tmp_path.iterdir()} == {
+        f"{stem}.{ext}" for ext in ("json", "csv", "manifest.json", "sha256")
+    }
+    monkeypatch.setattr("sys.argv", [*cli, "--check"])
+    assert freeze_scenarios.main() == 0
+    (tmp_path / f"{stem}.csv").write_bytes(b"stale")
+    with pytest.raises(ValueError, match="is stale"):
+        freeze_scenarios.main()

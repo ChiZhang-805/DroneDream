@@ -218,6 +218,13 @@ function appRoutes(desktopRuntime: boolean): RouteObject[] {
         { path: "*", loader: () => redirect(entryPath) },
       ],
     },
+    {
+      path: "/fly",
+      lazy: async () => {
+        const { Flight } = await import("./features/flight/Flight");
+        return { Component: Flight };
+      },
+    },
   ];
 }
 
@@ -233,10 +240,17 @@ export function createAppRouter(desktopRuntime = isDesktopRuntime()) {
   // A packaged Tauri app has no HTTP server to resolve a console route after a
   // WebView reload. Hash history keeps every asset request on index.html while
   // the hosted web app retains clean browser URLs and normal deep links.
-  // Every packaged-desktop cold start enters the launcher first. The launcher
-  // owns Runtime install/repair, the 0-100 readiness proof, and browser sign-in;
-  // the hosted web app continues to enter the edition landing surface directly.
-  if (desktopRuntime) return createHashRouter(routes);
+  if (desktopRuntime) {
+    // Select the first local scene before mounting AppShell. Deep links,
+    // Runtime repair, sign-in returns and all engineering gates stay intact.
+    if (!window.location.search && ["", "#", "#/"].includes(window.location.hash)) {
+      try {
+        if (!localStorage.getItem("DroneDream.local.flight"))
+          window.history.replaceState(window.history.state, "", "#/fly");
+      } catch { /* Keep the launcher accessible when storage is disabled. */ }
+    }
+    return createHashRouter(routes);
+  }
   const pathname = window.location.pathname;
   const basename =
     pathname === "/console" || pathname.startsWith("/console/")

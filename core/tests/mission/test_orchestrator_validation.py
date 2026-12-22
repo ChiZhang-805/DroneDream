@@ -881,6 +881,20 @@ def test_decomposition_view_and_binding_keep_runtime_evidence_core_owned() -> No
     )
 
     view = _decomposition_action_catalog_view(catalog)
+    capture = actions[0].model_copy(update=dict(
+        action_id="inspection.capture-rgb", movement=False, flight_boundary="none",
+    ))
+    alternate = capture.model_copy(update={"action_id": "inspection.facade-pass", "movement": True})
+    expanded = catalog.model_copy(update={"actions": [*actions, capture, alternate]})
+    scoped = _decomposition_action_catalog_view(expanded, capture_only=True)
+    assert {a["action_id"] for a in scoped["actions"]} == {
+        *(a.action_id for a in actions if a.flight_boundary != "none"
+          or a.action_id in {"navigate", "traverse", "return"}),
+        "inspection.capture-rgb",
+    }
+    assert alternate.action_id in {
+        a["action_id"] for a in _decomposition_action_catalog_view(expanded)["actions"]
+    }
     bound = _bind_task_graph_action_contracts(graph, catalog)
 
     assert "required_success_evidence" not in json.dumps(view)

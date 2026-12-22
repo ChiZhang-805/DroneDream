@@ -333,6 +333,9 @@ class RuntimePerceptionFusion:
         *,
         now_unix_ms: int,
         now_monotonic_seconds: float | None = None,
+        tracker=None,
+        received_at: float | None = None,
+        timings=None,
     ) -> PerceptionFusionHealth:
         if type(now_unix_ms) is not int or now_unix_ms < 0:
             raise ValueError("PERCEPTION_CLOCK_INVALID")
@@ -342,6 +345,25 @@ class RuntimePerceptionFusion:
         ):
             raise ValueError("PERCEPTION_CLOCK_INVALID")
         frame = freeze_perception_frame(frame)
+        if tracker is not None:
+            from dronedream_agent_core.sensors.depth_tracker import DepthMotionTracker
+
+            if type(tracker) is not DepthMotionTracker or frame.dynamic_obstacles:
+                raise ValueError("DEPTH_TRACK_AMBIGUOUS_SOURCE")
+            # Only share rays frozen above, never a caller-provided frozen
+            # instance. Revalidate the new dynamic field and its count bound.
+            prepared = tracker._prepare_validated(frame, received_at)
+            # The rays were strictly validated and frozen just above. Validate
+            # only the newly produced tracks before binding them to that scan.
+            tracks = tuple(
+                FrozenDynamicObstacle.model_validate(p.model_dump(), strict=True)
+                for p in prepared.observations
+            )
+            if len(tracks) > 512:
+                raise ValueError("DEPTH_TRACK_OBSERVATION_LIMIT")
+            frame = frame.model_copy(update={"dynamic_obstacles": tracks})
+            if timings is not None:
+                timings.mark("dynamic_tracking")
         if frame.sensor_id not in self.accepted_sensor_ids:
             raise ValueError("PERCEPTION_SENSOR_NOT_CALIBRATED")
         previous_sequence = self._latest_sequence_by_sensor.get(frame.sensor_id, 0)
@@ -486,6 +508,8 @@ class RuntimePerceptionFusion:
                 now_monotonic_seconds=accepted_at_monotonic,
             )
         self.world.commit_scan(prepared_scan)
+        if tracker is not None:
+            tracker.commit(prepared)
         self._latest_sequence_by_sensor[frame.sensor_id] = frame.sequence
         self._latest_frame = frame
         self._accepted_ray_count += len(frame.range_rays)

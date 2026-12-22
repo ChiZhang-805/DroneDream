@@ -7,15 +7,17 @@ import json
 import subprocess
 from pathlib import Path
 
+from dronedream_agent_core.plugins.files import hash_plugin_file
 from dronedream_agent_core.sensors.runtime import (
     MAGNETIC_SENSOR_CONTRACT,
     MAGNETIC_SENSOR_CONTRACT_SHA256,
+    MAX_BRIDGE_SOURCE_BYTES,
     magnetic_wire_contract,
     verify_magnetic_bridge,
 )
 
 
-def pinned_bridge(pins: Path) -> dict:
+def pinned_bridge(pins: Path, px4_root: Path) -> dict:
     commits = [
         line.removeprefix("PX4_GIT_COMMIT=")
         for line in pins.read_text(encoding="utf-8").splitlines()
@@ -23,7 +25,9 @@ def pinned_bridge(pins: Path) -> dict:
     ]
     if len(commits) != 1:
         raise ValueError("Expected one pinned PX4 commit")
-    return magnetic_wire_contract(commits[0])
+    source = px4_root / "src/modules/simulation/gz_bridge/GZBridge.cpp"
+    digest = hash_plugin_file(source, limit=MAX_BRIDGE_SOURCE_BYTES)
+    return magnetic_wire_contract(commits[0], digest)
 
 
 # 功能：
@@ -56,7 +60,7 @@ def main() -> None:
 
     original_sources = source_hashes()
     pins = root.parent / "runtime/installer/pins.env"
-    bridge = pinned_bridge(pins)
+    bridge = pinned_bridge(pins, args.px4_root)
     verify_magnetic_bridge(args.px4_root, bridge)
     table = args.px4_root / "src/lib/world_magnetic_model/geo_magnetic_tables.hpp"
     original_table = hashlib.sha256(table.read_bytes()).hexdigest()
@@ -67,7 +71,7 @@ def main() -> None:
     subprocess.run(["ctest", "--test-dir", str(output), "--output-on-failure"], check=True)
     library = output / "libdronedream-magnetometer.so"
     verify_magnetic_bridge(args.px4_root, bridge)
-    if (pinned_bridge(pins) != bridge or source_hashes() != original_sources
+    if (pinned_bridge(pins, args.px4_root) != bridge or source_hashes() != original_sources
             or hashlib.sha256(table.read_bytes()).hexdigest() != original_table
             or hashlib.sha256((output / table.name).read_bytes()).hexdigest() != original_table):
         raise RuntimeError("native sensor build inputs changed; rebuild in a new directory")

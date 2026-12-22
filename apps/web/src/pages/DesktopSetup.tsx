@@ -1575,6 +1575,11 @@ export function DesktopSetup() {
           </>
         )}
 
+        {!busy && !updaterBlocksWorkspace && !updaterBusy && !automaticStartPending && !installState.commandBusy ? (
+          <Link to="/fly" className="btn">
+            {locale === "zh-CN" ? "自由飞行 · 无需 Runtime" : "Free flight · no Runtime required"}
+          </Link>
+        ) : null}
         </RuntimeLauncherHero>
 
         {requestedFeatureLabel && !workspaceReady ? (

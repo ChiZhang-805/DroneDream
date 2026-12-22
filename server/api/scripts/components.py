@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
-import io
 import json
 import sys
 from pathlib import Path
@@ -22,13 +20,12 @@ from app.orchestration.component_ablation import (  # noqa: E402
     verify_harness_component_ablation_artifact,
     verify_harness_component_ablation_manifest,
 )
-from scripts.evidence_output import write_new_evidence_files  # noqa: E402
+from scripts.evidence_output import BENCHMARKS, csv_bytes, write_new_evidence_files  # noqa: E402
 
-_STEM = "harness-component-outcome-ablation-v2"
-DEFAULT_JSON_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.json"
-DEFAULT_CSV_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.csv"
-DEFAULT_MANIFEST_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.manifest.json"
-DEFAULT_SHA256_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.sha256"
+DEFAULT_JSON_OUTPUT = BENCHMARKS / "components.json"
+DEFAULT_CSV_OUTPUT = BENCHMARKS / "components.csv"
+DEFAULT_MANIFEST_OUTPUT = BENCHMARKS / "components.manifest.json"
+DEFAULT_SHA256_OUTPUT = BENCHMARKS / "components.sha256"
 
 CSV_FIELDS = (
     "block_id",
@@ -103,18 +100,6 @@ def _csv_rows(artifact: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _csv_bytes(artifact: dict[str, Any]) -> bytes:
-    buffer = io.StringIO(newline="")
-    writer = csv.DictWriter(
-        buffer,
-        fieldnames=list(CSV_FIELDS),
-        lineterminator="\n",
-    )
-    writer.writeheader()
-    writer.writerows(_csv_rows(artifact))
-    return buffer.getvalue().encode("utf-8")
-
-
 def render_harness_component_ablation_files(
     artifact: dict[str, Any],
     manifest: dict[str, Any],
@@ -131,7 +116,7 @@ def render_harness_component_ablation_files(
         manifest=manifest,
     )
     json_payload = _json_bytes(artifact)
-    csv_payload = _csv_bytes(artifact)
+    csv_payload = csv_bytes(CSV_FIELDS, _csv_rows(artifact))
     manifest_payload = _json_bytes(manifest)
     hashes = (
         f"{_sha256(json_payload)}  {json_name}\n"

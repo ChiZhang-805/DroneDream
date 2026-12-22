@@ -261,15 +261,25 @@ def approach_frame(record, *, image_index: int, current_source: float) -> dict:
     }
 
 
-def observation_approach_records(review: dict) -> list:
+def observation_approach_records(review: dict, *, unreviewed_capture=None) -> list:
     """Validate the frozen context against the action's first fresh capture."""
     values = review.get("approach_records", [])
     if not isinstance(values, list) or len(values) > 2:
         raise ValueError("invalid approach image count")
     if not values:
         return []
-    reference = RuntimeMultimodalDatasetRecord.model_validate(
-        review["rounds"][0]["capture"]["capture_record"])
+    rounds = review.get("rounds")
+    if not isinstance(rounds, list):
+        raise ValueError("invalid approach review rounds")
+    if rounds:
+        reference = RuntimeMultimodalDatasetRecord.model_validate(
+            rounds[0]["capture"]["capture_record"])
+    elif review.get("status") == "unconfirmed" and unreviewed_capture is not None:
+        # A model failure before its first answer does not erase the verified
+        # capture. It stays explicitly unconfirmed throughout completion.
+        reference = unreviewed_capture
+    else:
+        raise ValueError("missing approach reference capture")
     records = [RuntimeMultimodalDatasetRecord.model_validate(value) for value in values]
     if (len({r.record_sha256 for r in records}) != len(records)
             or any(not approach_record_valid(r, reference) for r in records)):
@@ -377,7 +387,10 @@ def completion_observation_evidence(
                 started_at_unix_ms=int(receipt.started_at.timestamp() * 1000),
                 completed_at_unix_ms=int(receipt.completed_at.timestamp() * 1000),
             )
-            context = observation_approach_records(review) if isinstance(review, dict) else []
+            context = (
+                observation_approach_records(review, unreviewed_capture=record)
+                if isinstance(review, dict) else []
+            )
             geometry = {}
             if isinstance(review, dict):
                 requirement = ObservationRequirement.model_validate(review["requirement"])

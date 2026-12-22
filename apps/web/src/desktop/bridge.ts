@@ -77,6 +77,7 @@ export interface RuntimeStatusReport {
   ready: boolean;
   version?: string | null;
   dataRoot?: string | null;
+  imageBytes?: number;
   components: RuntimeComponentStatus[];
   diagnostics: string[];
 }
@@ -1024,6 +1025,28 @@ async function invokeDesktop<T>(
 /** Detect IPC availability only, not runtime readiness or hardware permission. */
 export function isDesktopRuntime(): boolean {
   return getTauriCore() !== null;
+}
+
+export type FlightModel = { name: string; digest: string; size: number; vram: number };
+
+export function flightModels(): Promise<FlightModel[]> {
+  return invokeDesktop("flight_models", (value) =>
+    expectArray(value, "models").map((item) => {
+      const m = expectRecord(item, "model");
+      return {
+        name: expectString(m.name, "model.name"),
+        digest: expectString(m.digest, "model.digest"),
+        size: expectNonNegativeNumber(m.size, "model.size"),
+        vram: expectNonNegativeNumber(m.vram, "model.vram"),
+      };
+    }),
+  );
+}
+
+export function flightSuggestion({ name, digest }: FlightModel, prompt: string, world = false): Promise<string> {
+  return invokeDesktop("flight_suggestion", (reply) => expectString(reply, "draft"), {
+    name, digest, prompt, world,
+  });
 }
 
 export async function setEditionCaption(edition: string): Promise<void> {
@@ -2239,6 +2262,7 @@ function parseRuntimeStatus(value: unknown): RuntimeStatusReport {
     ready: expectBoolean(record.ready, "report.ready"),
     version: expectNullableString(record.version, "report.version"),
     dataRoot: expectNullableString(record.dataRoot, "report.dataRoot"),
+    ...(record.imageBytes == null ? {} : { imageBytes: expectNonNegativeNumber(record.imageBytes, "report.imageBytes") }),
     components,
     diagnostics: parseStringArray(record.diagnostics, "report.diagnostics"),
   };

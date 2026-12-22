@@ -4,12 +4,11 @@ import json
 
 import cv2
 import numpy as np
-from haining_paths import REVIEW, STUDY
+from haining_paths import ASSETS, REVIEW
 from PIL import Image, ImageDraw, ImageFont
 
 cv2.setNumThreads(2)
-root = STUDY
-assets = root.parents[2] / "Caches/maps/campus/haining/tour-captures"
+assets = ASSETS / "tour-captures"
 groups = [
     ("图书馆外景", "outdoor/library-exterior"),
     ("教学区庭院", "outdoor/west-lecture"),

@@ -11,6 +11,7 @@ import unittest
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -21,6 +22,50 @@ spec = importlib.util.spec_from_file_location(
 )
 photo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(photo)
+
+
+class CalibrationArchiveTest(unittest.TestCase):
+    def test_packed_scene_only_unpacks_the_model_and_selected_images(self):
+        spec = importlib.util.spec_from_file_location(
+            "block", Path(photo.__file__).with_name("prepare-block.py")
+        )
+        block = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(block)
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            scene = base / "road"
+            model = scene / "sparse/0"
+            out = base / "training"
+            buf = io.BytesIO()
+            Image.new("RGB", (8, 8), "red").save(buf, format="JPEG")
+            with zipfile.ZipFile(base / "calibrated.zip", "w") as z:
+                for name in ("cameras.bin", "images.bin", "points3D.bin"):
+                    z.writestr("road/sparse/0/" + name, b"table")
+                z.writestr("road/images/street/a.jpg", buf.getvalue())
+                z.writestr("road/images/unused.jpg", b"unused")
+
+            def reconstruction(folder):
+                self.assertEqual(len(list(Path(folder).iterdir())), 3)
+                view = SimpleNamespace(
+                    name="street/a.jpg", has_pose=True, points2D=[], camera_id=1,
+                    cam_from_world=lambda: SimpleNamespace(matrix=lambda: np.eye(4)[:3]),
+                )
+                camera = SimpleNamespace(
+                    camera_id=1, width=8, height=8, model=SimpleNamespace(name="PINHOLE"),
+                    calibration_matrix=lambda: np.eye(3),
+                )
+                return SimpleNamespace(images={1: view}, camera=lambda key: camera)
+
+            colmap = SimpleNamespace(Reconstruction=reconstruction)
+            with patch.dict("sys.modules", {"pycolmap": colmap}):
+                block.prepare(model, scene / "images", out, "street", 0)
+                self.assertEqual((out / "images/street__a.jpg").read_bytes(), buf.getvalue())
+                self.assertEqual({p.name for p in base.iterdir()}, {"calibrated.zip", "training"})
+                self.assertEqual(json.loads((out / "source.json").read_bytes())["publisher_model"],
+                                 "road/sparse/0")
+                (scene / "images").mkdir(parents=True)
+                with self.assertRaises(FileNotFoundError):
+                    block.prepare(model, scene / "images", out, "street", 0)
 
 
 class PhotoSourcesTest(unittest.TestCase):

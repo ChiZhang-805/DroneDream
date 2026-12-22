@@ -33,7 +33,7 @@ def prepare(directory, workspace, package, scene, message, destination):
     source = base / ("lidar" if scene == "uiuc-engineering" else "scene")
     osm = (
         workspace
-        / "Caches/maps/campus"
+        / "Assets/maps/campus"
         / ("uiuc" if scene == "uiuc-engineering" else scene)
         / "campus-streets.osm"
     )
@@ -65,7 +65,7 @@ def prepare(directory, workspace, package, scene, message, destination):
         nearby_radius_m=10.0,
     )
     if scene == "tum-downtown":
-        photos = workspace / "Caches/maps/photos/tum-campus-reference/audimax"
+        photos = workspace / "Assets/maps/photos/tum-campus-reference/audimax"
         item = next(
             p
             for p in json.loads((photos / "source.json").read_bytes())

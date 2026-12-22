@@ -84,20 +84,29 @@ export function sunCamera(bounds: T.Box3, direction: T.Vector3) {
 function daylight(tiles: T.Mesh[], owner: T.Material) {
   const sunClip = {value:new T.Matrix4()};
   const sunStep = {value:new T.Vector3()};
-  const sunDepth = {value:null as T.DepthTexture | null};
+  // Even a skipped sampling branch must bind a compatible shadow texture.
+  // A null sampler2DShadow silently drops every terrain draw on ANGLE.
+  const emptyDepth = new T.DepthTexture(1,1,T.UnsignedShortType);
+  emptyDepth.compareFunction = T.LessEqualCompare;
+  emptyDepth.needsUpdate = true;
+  owner.addEventListener("dispose", () => emptyDepth.dispose());
+  const sunDepth = {value:emptyDepth};
   let target: T.WebGLRenderTarget | undefined;
   let canvas: HTMLCanvasElement | undefined;
   let unavailable = false;
   function release() {
-    canvas?.removeEventListener("webglcontextrestored",release);
+    canvas?.removeEventListener("webglcontextlost",release);
     target?.dispose();
     target = undefined;
-    sunDepth.value = null;
+    sunDepth.value = emptyDepth;
     sunStep.value.set(0,0,0);
   }
   owner.addEventListener("dispose",release);
+  const sunlightDirection = new T.Vector3();
   function bake(renderer:T.WebGLRenderer, direction:T.Vector3) {
+    if (target && sunlightDirection.angleTo(direction) > .04) release();
     if (target || unavailable || !tiles.length) return;
+    sunlightDirection.copy(direction).normalize();
     const bounds = new T.Box3();
     const casters = new T.Scene();
     const depth = new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide});
@@ -129,13 +138,15 @@ function daylight(tiles: T.Mesh[], owner: T.Material) {
       sunStep.value.set(1/size,width/size,1/(camera.far-camera.near));
       sunDepth.value = texture;
       canvas = renderer.domElement;
-      canvas.addEventListener("webglcontextrestored",release);
+      // Dispose with the old renderer's resource table, before Three installs
+      // the replacement GL context. Rebuild the depth map on the next draw.
+      canvas.addEventListener("webglcontextlost",release);
     } finally {
       renderer.setRenderTarget(previous);
       depth.dispose();
     }
   }
-  return {bake,release,uniforms:{sunClip,sunStep,sunDepth}};
+  return {bake,release,uniforms:{sunClip,sunStep,sunDepth,sunlightDirection:{value:sunlightDirection}}};
 }
 
 const sunlight = T.ShaderChunk.lights_fragment_begin.replace(
@@ -145,6 +156,7 @@ const sunlight = T.ShaderChunk.lights_fragment_begin.replace(
 
 const surfaces = `
 uniform float seconds;
+uniform vec3 precipitation;
 uniform sampler2D land;
 uniform bool curbs;
 uniform bool reflecting;
@@ -155,6 +167,7 @@ varying vec3 campusPos;
 varying vec4 bay;
 varying vec3 planeNormal;
 uniform highp sampler2DShadow sunDepth;
+uniform vec3 sunlightDirection;
 uniform mat4 sunClip;
 uniform vec3 sunStep;
 float campusShadow(float local, vec4 coord) {
@@ -165,7 +178,7 @@ float campusShadow(float local, vec4 coord) {
   vec3 normalWorld = vec3(planeNormal.x,planeNormal.z,-planeNormal.y);
   // Move the lookup, never the silhouette. A grazing surface needs a
   // larger receiver offset than the level paths under trees.
-  float facing = dot(normalWorld,normalize(vec3(31.,70.,26.)));
+  float facing = dot(normalWorld,sunlightDirection);
   world += normalWorld*sign(facing)*(1.-abs(facing))*sunStep.y*1.24;
   vec3 uv = (sunClip*vec4(world,1.)).xyz*.5+.5;
   uv.z -= (.071+sunStep.y*.58)*sunStep.z;
@@ -830,6 +843,8 @@ vec3 detail(vec3 color, vec2 atlas) {
     glass+=vec3(.073,.093,.111)*pow(1.-min(1.,abs(dot(eye,n))),2.);
     float rail=abs(fract((z-sill)/((height-sill)*.25)+.5)-.5)*(height-sill)*.25;
     float frame=max(max(joint(x,.034,aa),joint(rail,.025,aa)),joint(border,.061,aa));
+    if(sunlightDirection.y<.08 && room>.42+.13*sin(room*40.+seconds*.01))
+      glass+=vec3(4.1,2.55,1.15)*(1.-smoothstep(-.15,.08,sunlightDirection.y));
     vec3 window=mix(glass,vec3(.053,.031,.019),frame);
     float ledge=joint(z-sill+.092,.046,aa)*smoothstep(-.232,-.19,jamb);
     return mix(stone,window,smoothstep(-aa,aa,border))+ledge*vec3(.108,.099,.079);
@@ -855,10 +870,11 @@ vec3 detail(vec3 color, vec2 atlas) {
     vec3 stone = masonry(vec3(.34,.196,.131)*(.74+.26*band),wall,vec2(.247,.083),.29);
     vec2 reveal = vec2(.302,.314)-abs(uv-vec2(.5,.527));
     float gap = min(reveal.x,reveal.y);
-    float rim = smoothstep(.006,.026,min(gap,abs(uv.x-.5)));
+    float aa = clamp(max(fwidth(cells.x),fwidth(cells.y))*.55,.006,.06);
+    float rim = smoothstep(.016-aa,.016+aa,min(gap,abs(uv.x-.5)));
     vec3 glass = vec3(.076,.119,.149)*(.5+.6*uv.y+.27*grain(floor(cells)));
     vec3 room = mix(vec3(.032,.033,.037),glass,rim);
-    vec3 face = mix(stone,room,smoothstep(-.007,.003,gap));
+    vec3 face = mix(stone,room,smoothstep(-aa,aa,gap));
     return mix(color,face,.94*smoothstep(0.,.05,tall));
   }
   if (atlas.x>3163. && atlas.x<3304. && atlas.y>3075. && atlas.y<3353.) {
@@ -949,7 +965,16 @@ function mirror(shore: T.Box3[], owner: T.Material) {
   let target: T.WebGLRenderTarget | undefined;
   let drawn = -Infinity;
   const eye = new T.Vector3(), direction = new T.Quaternion();
-  owner.addEventListener("dispose", () => target?.dispose());
+  let canvas: HTMLCanvasElement | undefined;
+  function release() {
+    canvas?.removeEventListener("webglcontextlost",release);
+    target?.dispose();
+    target = undefined;
+    uniforms.reflectionMap.value = null;
+    uniforms.mirrored.value = false;
+    drawn = -Infinity;
+  }
+  owner.addEventListener("dispose",release);
   function draw(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
     camera.updateMatrixWorld();
     clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -965,7 +990,11 @@ function mirror(shore: T.Box3[], owner: T.Material) {
     const time=performance.now();
     if (uniforms.mirrored.value && time-drawn < 64 &&
         eye.distanceToSquared(camera.position)<.012 && direction.angleTo(camera.quaternion)<.012) return;
-    target ??= new T.WebGLRenderTarget(640,360,{samples:2});
+    if (!target) {
+      target = new T.WebGLRenderTarget(640,360,{samples:2});
+      canvas = renderer.domElement;
+      canvas.addEventListener("webglcontextlost",release);
+    }
     lakeCamera(camera,plane);
     const previous=renderer.getRenderTarget(), shadows=renderer.shadowMap.autoUpdate;
     uniforms.reflectionMap.value = null;
@@ -1110,11 +1139,15 @@ export function finishCampus(tiles: T.Mesh[], map?: T.Texture) {
     border.computeVertexNormals();
     tiles[0].parent?.add(new T.Mesh(border,new T.MeshStandardMaterial({color:0x94846c,side:T.DoubleSide})));
   }
+  const foliageWind = {value:1};
+  const precipitation = {value:new T.Vector3()};
+  let resolution = 2;
   const leaves = new T.ShaderMaterial({
     alphaToCoverage:true,
-    uniforms:{seconds},
+    uniforms:{seconds,foliageWind},
     vertexShader: `
       uniform float seconds;
+      uniform float foliageWind;
       attribute vec4 leaf;
       varying vec2 local;
       varying vec3 tint;
@@ -1128,7 +1161,7 @@ export function finishCampus(tiles: T.Mesh[], map?: T.Texture) {
           (.49+.39*noiseSeed)*smoothstep(24.,62.,distanceToEye)*(1.-smoothstep(174.,220.,distanceToEye)) :
           (.14+.19*noiseSeed)*(1.-smoothstep(35.,70.,distanceToEye));
         float breeze = sin(seconds*1.36+dot(leaf.xz,vec2(.85,.41))+.4*leaf.y);
-        pos.x += .045*breeze*(.42+noiseSeed);
+        pos.x += foliageWind*.045*breeze*(.42+noiseSeed);
         pos.xyz += vec3(position.xy,.42)*size;
         gl_Position = projectionMatrix*pos;
         float angle = leaf.w*67.;
@@ -1199,6 +1232,7 @@ export function finishCampus(tiles: T.Mesh[], map?: T.Texture) {
       shader.uniforms.curbs = {value:land.userData.curbs === true};
       shader.uniforms.land = {value:land};
       shader.uniforms.seconds = seconds;
+      shader.uniforms.precipitation = precipitation;
       shader.vertexShader = "attribute vec4 opening; varying vec4 bay; varying vec3 planeNormal; varying vec3 campusPos;\n" + shader.vertexShader.replace(
         "#include <begin_vertex>", "#include <begin_vertex>\nbay=opening; planeNormal=vec3(normal.x,-normal.z,normal.y); campusPos=vec3(position.x,-position.z,position.y);");
       // A seat base, jamb or internal return can meet the back of its
@@ -1213,23 +1247,39 @@ export function finishCampus(tiles: T.Mesh[], map?: T.Texture) {
         .replace("#include <map_fragment>",
         `#include <map_fragment>
          vec2 atlas=vMapUv*vec2(6144.,4096.);
-         diffuseColor.rgb=detail(diffuseColor.rgb,atlas);`);
+         diffuseColor.rgb=detail(diffuseColor.rgb,atlas);
+         // Only exposed upper faces collect snow and rain. Exclude the lake plane.
+         float accumulation=smoothstep(.55,.96,planeNormal.z)*step(.001,abs(campusPos.z+.026));
+         float wetFilm=precipitation.x*accumulation;
+         float snowCover=precipitation.y*accumulation;
+         diffuseColor.rgb*=1.-.28*wetFilm;
+         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.79,.84,.91),snowCover*.76);
+         vec2 drift=campusPos.xy*.018+vec2(seconds*.037,seconds*.011);
+         float shade=.5+.25*sin(drift.x+.8*sin(drift.y))+.25*cos(drift.y*1.4);
+         diffuseColor.rgb*=1.-precipitation.z*.18*shade;`)
+        .replace("#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+         roughnessFactor=mix(roughnessFactor,.21,wetFilm);`);
     };
     terrain.push(tile);
   }
   // Keep dense foliage only around the active camera, including free flight.
   // Extra distance on unload prevents churn at tile boundaries.
   const last = new T.Vector3(Infinity, Infinity, Infinity);
-  const update = (position: T.Vector3, time = 0) => {
+  const update = (position: T.Vector3, time = 0, wind = 1, weather = "clear", quality = 2) => {
     if (basic) return;
+    foliageWind.value = Math.min(3,Math.max(0,wind));
     seconds.value = time / 1000;
-    if (last.distanceToSquared(position) < 36) return;
+    precipitation.value.set(weather === "storm" ? 1 : weather === "rain" ? .72 : 0,
+      weather === "snow" ? 1 : 0, weather === "cloud" ? 1 : weather === "clear" ? .18 : 0);
+    if (quality === resolution && last.distanceToSquared(position) < 36) return;
+    resolution = quality;
     last.copy(position);
     for (const tile of terrain) {
       const distance = tile.geometry.boundingBox!.distanceToPoint(position);
       for (const layer of [nearby, distant]) {
         const far = layer === distant;
-        const limit = far ? 226 : 76;
+        const limit = (far ? 226 : 76) * (quality < 2 ? .52 + .23 * quality : 1);
         if (distance < limit && !layer.has(tile)) layer.set(tile, foliage(tile,leaves,far));
         if (distance > limit+14 && layer.has(tile)) {
           const mesh = layer.get(tile);

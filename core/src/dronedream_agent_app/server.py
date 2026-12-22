@@ -692,6 +692,10 @@ def create_app(
     @app.patch("/v1/threads/{thread_id}", dependencies=[local])
     def patch_thread(thread_id: str, payload: ThreadPatch) -> dict[str, object]:
         try:
+            if runtime_manager.is_running(thread_id) and any(
+                field.startswith("selected_") for field in payload.model_fields_set
+            ):
+                raise HTTPException(status_code=409, detail="TASK_ALREADY_EXECUTING")
             return store.patch_thread(thread_id, payload.model_dump(exclude_unset=True))
         except KeyError as error:
             raise HTTPException(status_code=404, detail="THREAD_NOT_FOUND") from error
@@ -1265,6 +1269,8 @@ def create_app(
     ) -> dict[str, object]:
         try:
             require_identity_match(payload, identity)
+            if runtime_manager.is_running(thread_id):
+                raise HTTPException(status_code=409, detail="TASK_ALREADY_EXECUTING")
             projection_credentials, projection_configuration_issue = _projection_credentials(
                 identity, identity_token, publishable_key
             )
@@ -2063,7 +2069,9 @@ def create_app(
     ) -> dict[str, object]:
         try:
             require_runtime_thread_scope(thread_id, identity)
-            return runtime_manager.submit_message(thread_id, payload.text)
+            return runtime_manager.submit_message(
+                thread_id, **payload.model_dump(exclude_none=True)
+            )
         except (KeyError, RuntimeBridgeError) as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
 
@@ -2079,7 +2087,7 @@ def create_app(
     ) -> dict[str, object]:
         try:
             require_runtime_thread_scope(thread_id, identity)
-            if payload.operator_id != identity.owner_account_id:
+            if payload.operator_id is not None and payload.operator_id != identity.owner_account_id:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="OPERATOR_IDENTITY_MISMATCH",
@@ -2087,7 +2095,7 @@ def create_app(
             return runtime_manager.issue_takeover_grant(
                 thread_id,
                 message_id=payload.message_id,
-                operator_id=payload.operator_id,
+                operator_id=identity.owner_account_id,
                 duration_seconds=payload.duration_seconds,
             )
         except (KeyError, RuntimeBridgeError) as error:

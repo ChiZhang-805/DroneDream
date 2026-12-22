@@ -532,6 +532,11 @@ class SystemdContractTests(unittest.TestCase):
             dockerfile.index("systemctl enable dronedream-runtime-init.service"),
         )
 
+    def test_wsl_uses_host_clock_without_a_second_network_discipline(self) -> None:
+        dockerfile = (RUNTIME / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("ConditionVirtualization=!wsl", dockerfile)
+        self.assertIn("/etc/systemd/system/systemd-timesyncd.service.d/host.conf", dockerfile)
+
     def test_locked_python_downloads_tolerate_slow_package_delivery(self) -> None:
         dockerfile = (RUNTIME / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("ARG PIP_DOWNLOAD_TIMEOUT=300", dockerfile)

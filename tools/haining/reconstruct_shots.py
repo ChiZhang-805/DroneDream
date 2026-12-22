@@ -12,10 +12,10 @@ import json
 import cv2
 import numpy as np
 import pycolmap as pc
-from haining_paths import CACHE, STUDY
+from haining_paths import ASSETS, STUDY
 
 cv2.setNumThreads(2)
-root = CACHE / "video"
+root = ASSETS / "video"
 out = STUDY / "video-models"
 
 

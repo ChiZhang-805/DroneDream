@@ -9,6 +9,23 @@ export function sourceTime(sample: AgentCoreLiveTelemetry, now = performance.now
   return start === undefined ? Date.now() : sample.updated_at_unix_ms + Math.max(0, now - start);
 }
 
+// Gazebo stamps measure motion. Guest UTC can jump by seconds during a flight.
+// Keep UTC on the original sample for the separate freshness and fusion checks.
+export function sceneTime(sample: AgentCoreLiveTelemetry) {
+  const stamp = sample.simulation_time_ns;
+  return stamp != null && Number.isSafeInteger(stamp) && stamp >= 0 ? stamp / 1e6 : undefined;
+}
+
+export function poseInterval(previous: AgentCoreLiveTelemetry | null, sample: AgentCoreLiveTelemetry) {
+  if (!previous || sample.execution_id !== previous.execution_id) return Infinity;
+  const from = sceneTime(previous);
+  const to = sceneTime(sample);
+  if (from !== undefined && to !== undefined) return to - from;
+  const delta = sample.updated_at_unix_ms - previous.updated_at_unix_ms;
+  // Cut once on a clock-domain change. Never interpolate between UTC and scene time.
+  return from !== to && delta > 0 ? Infinity : delta;
+}
+
 // A static map is a prior. Only show measured returns with fresh synchronized depth.
 export function fresh(view: FlightPerception | undefined, now: number) {
   return !!view && view.source === "onboard" && view.healthy === true &&
@@ -110,8 +127,7 @@ export function usePosition(thread: string, active: boolean, fast: boolean) {
           const previous = last.current;
           if (value.mode === "simulation" && value.coordinate_frame === "gazebo-enu" &&
               [value.east_m, value.north_m, value.up_m, value.updated_at_unix_ms].every(Number.isFinite) &&
-              (!previous || previous.execution_id !== value.execution_id ||
-                value.updated_at_unix_ms > previous.updated_at_unix_ms)) {
+              poseInterval(previous, value) > 0) {
             const sample = value.route_points_m === undefined || measuredRoute(value.route_points_m)
               ? value : { ...value, route_points_m: undefined };
             received.set(sample, started);

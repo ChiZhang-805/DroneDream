@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   containsHan,
+  formatStorageBytes,
   humanizeIdentifier,
   localizedAssetName,
   localizedCategory,
@@ -115,4 +116,11 @@ describe("bilingual UI localization", () => {
     expect(localizedSpeechRecognitionError("not-allowed", "zh-CN")).toBe("麦克风权限未开启");
     expect(localizedSpeechRecognitionError("network", "en-US")).toBe("The speech recognition network is unavailable");
   });
+});
+
+it("formats storage consistently on startup and in the app", () => {
+  expect(formatStorageBytes(Number.NaN)).toBe("0 B");
+  expect(formatStorageBytes(0.5)).toBe("1 B");
+  expect(formatStorageBytes(1536)).toBe("1.5 KB");
+  expect(formatStorageBytes(10 * 1024 ** 3)).toBe("10 GB");
 });

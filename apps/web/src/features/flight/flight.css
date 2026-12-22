@@ -1,0 +1,794 @@
+.dd-flight {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  background: #122128;
+  color: #fff;
+  font:
+    500 14px/1.45 "Space Grotesk Variable",
+    "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+  letter-spacing: 0;
+  --glass: rgba(13, 24, 29, 0.84);
+  --mint: #aeefd1;
+  --line: rgba(255, 255, 255, 0.16);
+  --tiny: #cee0e4;
+}
+.dd-flight .dd-genie {
+  position: absolute;
+  right: 18px;
+  top: 82px;
+  width: min(340px, 38vw);
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  border-radius: 14px;
+  z-index: 7;
+  font-size: 12px;
+}
+.dd-genie header { display: flex; align-items: center; justify-content: space-between; }
+.dd-genie canvas { width: 100%; aspect-ratio: 16/9; border-radius: 6px; }
+.dd-flight .dd-panel textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  background: #0d181d;
+  color: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font: inherit;
+  padding: 8px;
+}
+.dd-flight * {
+  box-sizing: border-box;
+}
+.dd-flight svg {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  stroke-width: 1.8;
+}
+.dd-flight :is(button, a, select, input) {
+  color: inherit;
+  font: inherit;
+  box-shadow: none;
+  letter-spacing: inherit;
+  min-width: 0;
+}
+.dd-flight :is(button, a, select) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 11px;
+  padding: 0 13px;
+  min-height: 44px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.dd-flight :is(button, a):hover {
+  background: #ffffff20;
+}
+.dd-flight :focus-visible {
+  outline: 3px solid var(--mint);
+  outline-offset: 2px;
+}
+.dd-flight :disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+.dd-flight :is(button, a)[aria-pressed="true"],
+.dd-flight .dd-primary {
+  color: #102b25;
+  background: var(--mint);
+  font-weight: 650;
+}
+.dd-flight .dd-primary:hover {
+  background: #c9ffe1;
+}
+.dd-flight select {
+  border: 1px solid var(--line);
+  background: #20343c;
+  max-width: 100%;
+}
+.dd-flight option {
+  color: white;
+  background: #15262e;
+}
+.dd-flight input {
+  border: 1px solid var(--line);
+  background: #ffffff0e;
+  border-radius: 9px;
+  padding: 9px;
+  min-height: 40px;
+  accent-color: var(--mint);
+}
+.dd-flight kbd {
+  font: 600 11px monospace;
+  border: 1px solid #ffffff45;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: inherit;
+  background: none;
+}
+.dd-flight button[aria-pressed="true"] kbd {
+  border-color: #143e3555;
+}
+.dd-world,
+.dd-shade,
+.dd-thirds,
+.dd-loading {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.dd-shade,
+.dd-thirds,
+.dd-box {
+  pointer-events: none;
+}
+.dd-shade {
+  background: linear-gradient(#08141c99, transparent 21%, transparent 78%, #07151b99);
+}
+.dd-thirds {
+  background:
+    linear-gradient(90deg, transparent calc(100% - 1px), #fff8 0),
+    linear-gradient(transparent calc(100% - 1px), #fff8 0);
+  background-size: 33.3333% 33.3333%;
+}
+.dd-box {
+  position: absolute;
+  border: 2px solid var(--mint);
+  background: #82fbd31a;
+}
+.dd-loading {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 48% 112%, #2e5e61, #0d171f 73%);
+  text-align: center;
+}
+.dd-loading h1 {
+  font-size: 36px;
+  color: #fff;
+  letter-spacing: -1.8px;
+  margin: 0.4em 0;
+}
+.dd-loading svg {
+  width: 44px;
+  height: 44px;
+  color: var(--mint);
+}
+.dd-loading progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  accent-color: var(--mint);
+  margin: 24px auto;
+}
+.dd-flight
+  :is(
+    .dd-tools,
+    .dd-dock,
+    .dd-modes,
+    .dd-lenses,
+    .dd-view,
+    .dd-command form,
+    .dd-panel,
+    .dd-start,
+    .dd-center > *,
+    .dd-replay,
+    .dd-restore
+  ) {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow: 0 4px 16px #02111924;
+}
+.dd-flight
+  :is(
+    .dd-header,
+    .dd-tools,
+    .dd-brand,
+    .dd-command form,
+    .dd-start,
+    .dd-row,
+    .dd-replay,
+    .dd-status div,
+    .dd-status span,
+    .dd-panel header
+  ) {
+  display: flex;
+  align-items: center;
+}
+.dd-header,
+.dd-status,
+.dd-view,
+.dd-center,
+.dd-command,
+.dd-lenses,
+.dd-dock,
+.dd-panel,
+.dd-restore {
+  position: absolute;
+}
+.dd-header {
+  inset: 22px 26px auto;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.dd-header > * {
+  pointer-events: auto;
+}
+.dd-flight .dd-tools {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+.dd-tools svg {
+  filter: drop-shadow(0 1px 3px #0009);
+}
+.dd-brand {
+  gap: 4px;
+  max-width: calc(50% - 190px);
+  min-width: 0;
+  text-shadow: 0 1px 6px #0008;
+}
+.dd-brand a { flex: none; }
+.dd-place { min-width: 0; white-space: nowrap; }
+.dd-place span { overflow: hidden; text-overflow: ellipsis; }
+.dd-place i { flex: none; }
+.dd-brand button,
+.dd-brand a {
+  font-size: 14px;
+  text-shadow: 0 1px 4px #09151e;
+}
+.dd-brand b {
+  color: #fce7b0;
+  letter-spacing: 1px;
+}
+.dd-brand .dd-place {
+  display: flex;
+  align-items: center;
+  padding-inline: 4px;
+  gap: 9px;
+  text-shadow: 0 1px 5px #0008;
+}
+.dd-place i {
+  width: 3px;
+  height: 3px;
+  background: white;
+  border-radius: 100%;
+}
+.dd-tools,
+.dd-lenses,
+.dd-dock,
+.dd-start,
+.dd-modes,
+.dd-replay {
+  padding: 4px;
+}
+.dd-modes {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  gap: 8px;
+}
+.dd-flight .dd-modes button { font-weight: 650; padding-inline: 12px; }
+.dd-flight .dd-modes button[aria-pressed="true"] { background: var(--mint); }
+.dd-flight .dd-modes button:focus-visible { outline-offset: 1px; }
+.dd-center:has(> .dd-guide:only-child) { top: 88px; }
+.dd-dock,
+.dd-lenses {
+  display: grid;
+  gap: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+}
+.dd-dock {
+  left: 26px;
+}
+.dd-dock button {
+  justify-content: flex-start;
+  padding-inline: 14px 18px;
+}
+.dd-lenses {
+  right: 26px;
+}
+.dd-status,
+.dd-command > span {
+  text-shadow:
+    0 1px 5px #000,
+    0 1px 14px #001a28;
+}
+.dd-perf {
+  position: static;
+  white-space: nowrap;
+  font-size: 13px;
+  color: #f5fafb;
+  word-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.dd-perf span {
+  margin-right: 10px;
+}
+.dd-center,
+.dd-command {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.dd-center {
+  top: 30%;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+.dd-center > * {
+  padding: 8px 14px;
+}
+.dd-center strong {
+  font-size: 20px;
+}
+.dd-status {
+  bottom: 36px;
+  left: 34px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.dd-status b {
+  max-width: 120px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dd-status div {
+  gap: 12px;
+}
+.dd-status span {
+  gap: 5px;
+}
+.dd-status svg,
+.dd-award {
+  color: var(--mint);
+}
+.dd-stats {
+  font-size: 14px;
+  margin-bottom: 5px;
+}
+.dd-flight small {
+  display: block;
+  color: var(--tiny);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.dd-command {
+  bottom: 26px;
+  display: grid;
+  gap: 9px;
+  justify-items: center;
+}
+.dd-command form {
+  width: min(432px, 42vw);
+  padding: 5px;
+}
+.dd-command form input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  outline-offset: -1px;
+}
+.dd-command input::placeholder {
+  color: #d8e1e5;
+}
+.dd-replay {
+  max-width: 55vw;
+  flex-wrap: wrap;
+}
+.dd-replay select {
+  max-width: 150px;
+}
+.dd-replay input {
+  flex: 1;
+}
+.dd-view {
+  right: 26px;
+  bottom: 26px;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+}
+.dd-view select {
+  border: 0;
+  background: none;
+  min-width: 113px;
+  padding-left: 12px;
+}
+.dd-view svg {
+  width: 18px;
+}
+.dd-flight .dd-panel {
+  left: 181px;
+  top: 88px;
+  bottom: 150px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  width: min(345px, calc(100vw - 80px));
+  z-index: 4;
+  padding: 0 18px 24px;
+  background: #112028f5;
+  scrollbar-width: thin;
+  scrollbar-color: #718188 transparent;
+}
+.dd-panel header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  justify-content: space-between;
+  background: #112028;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+.dd-panel :is(h2, h3) {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+  color: white;
+}
+.dd-panel h3 {
+  font-size: 15px;
+  margin-top: 20px;
+}
+.dd-panel :is(label, fieldset, article) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  border: 0;
+  padding: 0;
+  color: #ecf4f7;
+}
+.dd-panel label {
+  width: 100%;
+}
+.dd-panel fieldset {
+  min-width: 0;
+}
+.dd-panel :is(input, select) {
+  max-width: 68%;
+}
+.dd-panel input[type="range"] {
+  flex-basis: 100%;
+  max-width: 100%;
+  padding: 0;
+  min-height: 18px;
+  margin: 1px 0 9px;
+}
+.dd-panel output {
+  font-variant-numeric: tabular-nums;
+  color: var(--mint);
+}
+.dd-panel p {
+  font-size: 13px;
+  margin: 10px 0;
+}
+.dd-panel :is(button, a) {
+  background: #ffffff0e;
+  margin: 3px 0;
+  white-space: normal;
+}
+.dd-panel a {
+  color: var(--mint);
+}
+.dd-panel .wide {
+  width: 100%;
+  justify-content: flex-start;
+}
+.dd-row {
+  gap: 4px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.dd-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.dd-panel article {
+  border-top: 1px solid var(--line);
+  justify-content: flex-start;
+  padding-top: 12px;
+}
+.dd-panel article a {
+  padding: 0;
+}
+.dd-panel img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+.dd-chart {
+  position: relative;
+  margin: 12px 0;
+}
+.dd-chart canvas {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+.dd-chart svg,
+.dd-flight .dd-trial {
+  width: 100%;
+  height: auto;
+}
+.dd-chart svg {
+  position: absolute;
+  inset: 0;
+}
+.dd-trial {
+  background: #08161c;
+}
+.dd-restore {
+  bottom: 12px;
+  left: 50%;
+  opacity: 0.1;
+}
+.dd-restore:hover,
+.dd-restore:focus {
+  opacity: 1;
+}
+.dd-flight.hud-1 :is(.dd-header, .dd-dock, .dd-lenses, .dd-perf, .dd-panel, .dd-command, .dd-view) {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .dd-brand .dd-place {
+    gap: 5px;
+    font-size: 12px;
+  }
+  .dd-dock button {
+    padding: 0 13px;
+  }
+  .dd-dock span {
+    display: none;
+  }
+  .dd-flight .dd-panel {
+    left: 92px;
+  }
+
+  .dd-status {
+    padding: 4px;
+  }
+  .dd-stats {
+    font-size: 15px;
+  }
+}
+@media (max-width: 910px) {
+  .dd-header {
+    inset: 10px 10px auto;
+  }
+  .dd-place span,
+  .dd-place i,
+  .dd-stats span:last-child,
+  .dd-modes kbd {
+    display: none;
+  }
+  .dd-modes {
+    top: 62px;
+  }
+  .dd-brand { max-width: none; }
+  .dd-center:has(> .dd-guide:only-child) { top: 136px; }
+  .dd-tools button,
+  .dd-flight .dd-brand a {
+    padding: 0 10px;
+  }
+  .dd-dock,
+  .dd-status {
+    left: 8px;
+  }
+  .dd-lenses,
+  .dd-view {
+    right: 8px;
+  }
+  .dd-status,
+  .dd-view {
+    bottom: 10px;
+  }
+  .dd-brand .dd-place {
+    display: none;
+  }
+  .dd-command {
+    bottom: 80px;
+    width: 88vw;
+  }
+  .dd-flight .dd-command form {
+    width: min(420px, 100vw - 24px);
+  }
+  .dd-flight .dd-panel {
+    left: 8px;
+    top: 136px;
+    bottom: 150px;
+    width: min(345px, calc(100vw - 16px));
+    z-index: 5;
+  }
+  .dd-replay {
+    max-width: 85vw;
+  }
+  .dd-center {
+    z-index: 6;
+  }
+}
+@media (max-width: 520px) {
+  .dd-flight .dd-modes button { padding-inline: 8px; }
+  .dd-flight .dd-status { max-width: calc(100vw - 146px); }
+  .dd-status .dd-stats { flex-wrap: wrap; gap: 2px 7px; font-size: 12px; }
+  .dd-flight .dd-view select { min-width: 0; width: 116px; }
+  .dd-flight .dd-command { width: calc(100vw - 24px); }
+  .dd-center { max-width: calc(100vw - 132px); }
+  .dd-flight .dd-center .dd-guide { white-space: normal; }
+}
+@media (max-height: 690px) {
+  .dd-dock,
+  .dd-lenses {
+    max-height: 56%;
+    overflow: auto;
+  }
+  .dd-flight .dd-panel {
+    top: 86px;
+    bottom: 116px;
+  }
+}
+@media (max-height: 690px) and (max-width: 910px) {
+  .dd-flight .dd-panel { top: 132px; bottom: 20px; }
+  .dd-flight .dd-dock, .dd-flight .dd-lenses { max-height: calc(100vh - 150px); }
+  .dd-flight .dd-center:has(> .dd-guide:only-child) { display: none; }
+}
+@media (min-width: 740px) and (max-width: 910px) {
+  .dd-modes { top: 0; }
+  .dd-flight .dd-command { bottom: 10px; }
+  .dd-flight .dd-command form { width: min(408px, 100vw - 390px); }
+  .dd-flight .dd-panel { top: 76px; bottom: 76px; }
+}
+.dd-flight svg.dd-stroke {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 3px #0f252b);
+}
+.dd-flight .dd-card {
+  display: grid;
+  gap: 6px;
+  max-width: min(450px,76vw);
+  padding: 10px 14px;
+  box-shadow: 0 8px 36px #0a191f29;
+}
+.dd-flight .dd-card strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.dd-card small {
+  font-variant-numeric: tabular-nums;
+}
+.dd-flight .dd-panel details {
+  margin: 12px 0;
+  padding-block: 6px;
+  border-block-start: 1px solid #d0eeee26;
+}
+.dd-panel summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-weight: 600;
+}
+.dd-panel input:not([type="range"]):not([type="color"]):not([type="checkbox"]),
+.dd-panel .dd-row select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px;
+}
+.dd-panel .dd-row > select {
+  flex: 1 1 100px;
+}
+.dd-panel .dd-row > span {
+  flex: 1 1 92px;
+  overflow-wrap: anywhere;
+}
+.dd-panel .dd-grid button {
+  white-space: normal;
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 42px;
+}
+.dd-panel .dd-grid small {
+  flex-basis: 100%;
+}
+.dd-flight .dd-panel input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+}
+.dd-flight .dd-replay {
+  max-width: min(720px,77vw);
+  flex-wrap: wrap;
+}
+.dd-flight .dd-card {
+  max-height: min(420px,55vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dd-compare {
+  position: relative;
+  aspect-ratio: 16/9;
+  background: #09151d;
+  overflow: hidden;
+}
+.dd-compare :is(div, a, i) { position: absolute; inset: 0; pointer-events: none; }
+.dd-panel .dd-compare a { padding: 0; }
+.dd-panel .dd-compare img { width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
+.dd-compare i { width: 1px; background: var(--mint); }
+.dd-best img {
+  display: block;
+  width: 100%;
+  max-height: min(130px,19vh);
+  object-fit: contain;
+  border-radius: 9px;
+}
+.dd-shutter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  color: var(--mint);
+  background: #0d1c23eb;
+  border-radius: 16px;
+  pointer-events: none;
+}
+.dd-world[data-ready="false"] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .dd-world[data-ready="true"] { transition: opacity .32s ease-out; }
+}
+@keyframes dd-capture {
+  0% { opacity: 0; scale: .96; }
+  15%,75% { opacity: 1; scale: 1; }
+  100% { opacity: 0; translate: 0 -4px; }
+}
+@keyframes dd-slide {
+  from { opacity: 0; translate: var(--entry,-9px) 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes dd-appear {
+  from { opacity: 0; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dd-shutter { animation: dd-capture 710ms both; }
+  .dd-flight .dd-panel { animation: dd-slide 160ms ease-out; }
+  .dd-panel[data-panel="7"] { --entry: 9px; }
+  .dd-flight :is(.dd-card, .dd-start, .dd-command > span) {
+    animation: dd-appear 160ms ease-out;
+  }
+  .dd-flight button:active:not(:disabled) {
+    scale: .97;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dd-flight * {
+    transition: none !important;
+  }
+}

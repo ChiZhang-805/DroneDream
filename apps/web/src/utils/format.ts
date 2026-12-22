@@ -32,3 +32,30 @@ export function formatNumber(value: number, digits = 2): string {
   const precision = Number.isInteger(digits) && digits >= 0 && digits <= 100 ? digits : 2;
   return value.toFixed(precision);
 }
+
+const HAN_PATTERN = /\p{Script=Han}/u;
+
+/**
+ * Keep dynamic backend/runtime errors inside the language selected by the
+ * user. Technical identifiers remain visible because they are useful for
+ * support, while prose from the other locale is replaced by authored copy.
+ */
+export function localeSafeError(
+  value: unknown,
+  locale: "en" | "zh-CN",
+  fallback: { zh: string; en: string },
+): string {
+  const raw = value instanceof Error ? value.message : String(value ?? "");
+  const normalized = raw.trim();
+  const english = locale === "en";
+  const localizedFallback = english ? fallback.en : fallback.zh;
+  if (!normalized) return localizedFallback;
+
+  const technicalCode = /^[A-Z0-9_.:-]+$/u.test(normalized);
+  if (english) {
+    if (HAN_PATTERN.test(normalized)) return localizedFallback;
+    return technicalCode ? `${localizedFallback} (${normalized})` : normalized;
+  }
+  if (HAN_PATTERN.test(normalized)) return normalized;
+  return technicalCode ? `${localizedFallback}（${normalized}）` : localizedFallback;
+}

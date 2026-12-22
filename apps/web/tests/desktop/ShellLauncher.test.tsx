@@ -59,6 +59,7 @@ function installDesktopBridge() {
   window.__TAURI__ = {
     core: {
       invoke: vi.fn(async (command: string) => {
+        if (command === "configure_caption_menu" || command === "set_edition_caption") return null;
         if (command === "probe_system_prerequisites") {
           return {
             platform: "windows",
@@ -410,6 +411,7 @@ describe("desktop launcher chrome", () => {
     window.__TAURI__ = {
       core: {
         invoke: vi.fn(async (command: string) => {
+          if (command === "configure_caption_menu" || command === "set_edition_caption") return null;
           if (command === "probe_system_prerequisites") {
             return {
               platform: "windows",

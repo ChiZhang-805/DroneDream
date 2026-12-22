@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -264,6 +265,89 @@ def test_dynamic_follow_collision_holds_and_keeps_recovering_with_evidence(
 #   tmp_path：本测试的接管指令与证据目录。
 # 输出：
 #   None：不返回业务数据。
+def test_pilot_rejoin_stops_at_the_first_unfinished_task_or_waypoint():
+    _, executor = _modules()
+    path = list(range(101))
+    assert executor._pilot_anchor(path, 26, (10, 42, 90), {35: "inspect"}) == (35, 35)
+    assert executor._pilot_anchor(path, 35, (10, 42, 90), {35: "inspect"}) == (35, 35)
+    assert executor._pilot_anchor(path, 36, (10, 42, 90), {35: "inspect"}) == (42, 42)
+    assert executor._pilot_anchor(path, 91, (10, 42, 90), {}) == (91, 91)
+
+
+def test_cockpit_maps_axes_and_caps_position_lead():
+    base, executor = _modules()
+    origin = base.Setpoint(north_m=0., east_m=0., down_m=-5., yaw_deg=0.)
+    cmd = SimpleNamespace(action="manual", velocity_ned_mps=Vector3(x=1.5, y=0., z=-1.),
+                          duration_seconds=.2, yaw_rate_dps=45.)
+    manual = executor._pilot_target(base, origin, cmd, origin)
+    assert manual.north_m == pytest.approx(.3)
+    assert manual.down_m == pytest.approx(-5.16)
+    assert manual.yaw_deg == pytest.approx(4.)
+    cmd.action = "assist"
+    assisted = executor._pilot_target(base, origin, cmd, origin)
+    assert assisted.north_m == pytest.approx(.16)
+    assert assisted.down_m == pytest.approx(-5.07)
+    assert assisted.yaw_deg == pytest.approx(2.4)
+    assert executor._pilot_target(base, manual, cmd, origin) is None
+    far = base.Setpoint(north_m=45., east_m=3., down_m=-8., yaw_deg=0.)
+    assert executor._pilot_target(base, far, cmd, far).north_m == pytest.approx(45.16)
+
+
+@pytest.mark.parametrize(("condition", "outcome"), [
+    ("obstacle", "blocked"), ("expired", "sensing"), ("unhealthy", "sensing"),
+    ("mismatch", "sensing"), ("brake", "sensing"), ("dynamic", "blocked"),
+    ("approaching", "blocked"), ("far", "applied"),
+    ("delayed", "stale"), ("clear", "applied"), ("resume", "resumed"),
+])
+def test_cockpit_checks_before_moving(tmp_path, monkeypatch, condition, outcome):
+    base, executor = _modules()
+    origin = base.Setpoint(north_m=0., east_m=0., down_m=-4., yaw_deg=0.)
+    pose = SimpleNamespace(north_m=0., east_m=0., down_m=-4.,
+                           north_m_s=0., east_m_s=0., down_m_s=0.)
+    client = SimpleNamespace(sample_position_velocity_ned=AsyncMock(return_value=pose),
+                             set_position_ned=AsyncMock())
+    contract = Px4CoordinateContract(model_root_world_enu_m=[0., 0., 0.],
+                                     collision_center_offset_model_m=[0., 0., .2])
+    now = datetime.now(UTC)
+    stamp = int(now.timestamp() * 1000)
+    grant = SimpleNamespace(expires_at=now + timedelta(seconds=30))
+    command = SimpleNamespace(action="resume" if condition == "resume" else "manual",
+                              issued_at=now - timedelta(seconds=1 if condition == "delayed" else 0),
+                              velocity_ned_mps=Vector3(x=1., y=0., z=0.),
+                              yaw_rate_dps=0., duration_seconds=.18)
+    track = SimpleNamespace(
+        position_m=Vector3(x=0., y=1. if condition == "dynamic" else 7., z=4.2),
+        velocity_mps=Vector3(x=0., y=-4. if condition == "approaching" else .1, z=0.),
+        radius_m=.2, height_m=1., age_seconds=.1, confidence=.95,
+    )
+    observation = SimpleNamespace(
+        source="onboard", stream_healthy=condition != "unhealthy", sequence=13,
+        dynamic_obstacles=[track] if condition in {"dynamic", "approaching", "far"} else [],
+        stream_age_seconds=.1, observed_at_unix_ms=stamp, localization_covariance_m2=.02,
+    )
+    guard = SimpleNamespace(
+        source="onboard", generated_at_unix_ms=stamp,
+        valid_until_unix_ms=stamp + (0 if condition == "expired" else 250),
+        observation_sequence=12 if condition == "mismatch" else 13,
+        decision=SimpleNamespace(action="brake" if condition == "brake" else "continue"),
+    )
+    args = SimpleNamespace(
+        independent_route_control=True, gazebo_vehicle_model_name="sitl",
+        _runtime_vehicle_asset=SimpleNamespace(body_radius_m=.35, body_height_m=.5),
+        _local_safety_receiver=SimpleNamespace(read_latest=lambda: (observation, guard)),
+    )
+    monkeypatch.setattr(executor, "_static_corridor_bridge_clearance",
+                        lambda **kw: SimpleNamespace(accepted=condition != "obstacle"))
+    target, result = asyncio.run(executor._pilot_step(
+        base, client, args, contract, origin, command, grant, tmp_path / "abort"))
+    assert result == outcome
+    if condition in {"clear", "far"}:
+        assert target.north_m == pytest.approx(.18)
+        client.set_position_ned.assert_awaited_once_with(target)
+    else:
+        client.set_position_ned.assert_not_awaited()
+
+
 def test_operator_takeover_accepts_bounded_velocity_then_release_lands(tmp_path: Path) -> None:
     base, executor = _modules()
     semantic, vehicle_path = _write_assets(tmp_path)

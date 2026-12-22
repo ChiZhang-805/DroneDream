@@ -22,10 +22,10 @@ from app.orchestration.memory_evaluation import (  # noqa: E402
     verify_harness_cross_job_memory_artifact,
     verify_harness_cross_job_memory_manifest,
 )
-from scripts.evidence_output import write_new_evidence_files  # noqa: E402
+from scripts.evidence_output import BENCHMARKS, check_stem, write_new_evidence_files  # noqa: E402
 
-DEFAULT_ROOT = BACKEND_ROOT / "evaluation_artifacts"
-DEFAULT_STEM = "harness-cross-job-memory-contract-v1"
+DEFAULT_STEM = "memory"
+LEGACY_STEM = "harness-cross-job-memory-contract-v1"
 
 
 def _json_bytes(payload: object) -> bytes:
@@ -98,14 +98,15 @@ def write_harness_cross_job_memory_files(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument("--output-dir", type=Path, default=BENCHMARKS)
     args = parser.parse_args()
     root = args.output_dir
+    stem = check_stem(root, DEFAULT_STEM, LEGACY_STEM) if args.check else DEFAULT_STEM
     result = write_harness_cross_job_memory_files(
-        json_path=root / f"{DEFAULT_STEM}.json",
-        csv_path=root / f"{DEFAULT_STEM}.csv",
-        manifest_path=root / f"{DEFAULT_STEM}.manifest.json",
-        sha256_path=root / f"{DEFAULT_STEM}.sha256",
+        json_path=root / f"{stem}.json",
+        csv_path=root / f"{stem}.csv",
+        manifest_path=root / f"{stem}.manifest.json",
+        sha256_path=root / f"{stem}.sha256",
         check=args.check,
     )
     print(json.dumps(result, sort_keys=True))

@@ -382,11 +382,11 @@ def ground_map(origin):
     unclassified = (site > 0) & (planting == 0) & (shore == 0)
     # Infer the dominant ground finish in metres, before applying any
     # materials. A dark canopy or roof shadow on a path is not a new lawn.
-    from haining_paths import CACHE
+    from haining_paths import ASSETS
     from pyproj import Transformer
 
-    ortho = json.loads((CACHE / "campus-aerial.json").read_bytes())
-    photo = cv2.imdecode(np.frombuffer((CACHE / "campus-aerial.jpg").read_bytes(), np.uint8),
+    ortho = json.loads((ASSETS / "campus-aerial.json").read_bytes())
+    photo = cv2.imdecode(np.frombuffer((ASSETS / "campus-aerial.jpg").read_bytes(), np.uint8),
                          cv2.IMREAD_COLOR)
     if photo is None or photo.shape[:2] != (3072, 3072):
         raise ValueError("Missing or incompatible campus orthophoto")

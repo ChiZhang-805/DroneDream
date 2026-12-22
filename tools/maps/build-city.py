@@ -11,6 +11,7 @@ import json
 import math
 import struct
 import sys
+import tempfile
 import time
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -20,6 +21,11 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helsinki_photogrammetry import read_glb
+
+sys.path.pop(0)
 
 
 def ecef_origin(lon, lat, height):
@@ -279,6 +285,18 @@ def world_document(resources, origin, name):
     return ET.tostring(sdf, encoding="unicode")
 
 
+def import_tile(path, raw, output):
+    if path.is_file():
+        bpy.ops.import_scene.gltf(filepath=str(path))
+        return
+    # Blender imports by filename. Keep one tile only until its embedded
+    # meshes and textures have been loaded into the scene.
+    with tempfile.TemporaryDirectory(dir=output) as scratch:
+        transient = Path(scratch) / path.name
+        transient.write_bytes(raw)
+        bpy.ops.import_scene.gltf(filepath=str(transient))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
@@ -311,12 +329,11 @@ def main():
             parser.error("--triangle-budget must be positive")
         source_triangles = 0
         for tile in manifest["tiles"]:
-            with (source_root / tile["glb"]).open("rb") as stream:
-                stream.seek(12)
-                size, chunk_type = struct.unpack("<II", stream.read(8))
-                if chunk_type != 0x4E4F534A:
-                    raise ValueError(f"Missing GLB JSON chunk in {tile['glb']}")
-                source_triangles += source_triangle_count(json.loads(stream.read(size)))
+            raw = read_glb(source_root, tile)
+            size, chunk_type = struct.unpack_from("<II", raw, 12)
+            if chunk_type != 0x4E4F534A:
+                raise ValueError(f"Missing GLB JSON chunk in {tile['glb']}")
+            source_triangles += source_triangle_count(json.loads(raw[20 : 20 + size]))
         interaction_ratio = min(1.0, args.triangle_budget / max(1, source_triangles))
     origin, rotation = ecef_origin(*manifest["origin_wgs84"])
     bpy.ops.object.select_all(action="SELECT")
@@ -331,7 +348,7 @@ def main():
     glb_hashes = {}
     started = time.monotonic()
     for number, tile in enumerate(manifest["tiles"]):
-        raw = (source_root / tile["glb"]).read_bytes()
+        raw = read_glb(source_root, tile)
         glb_hashes[tile["glb"]] = hashlib.sha256(raw).hexdigest()
         length = struct.unpack_from("<I", raw, 12)[0]
         document = json.loads(raw[20 : 20 + length])
@@ -346,7 +363,7 @@ def main():
             invisible_tiles.append(tile["url"])
             continue
         existing = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=str(source_root / tile["glb"]))
+        import_tile(source_root / tile["glb"], raw, args.output)
         imported = set(bpy.data.objects) - existing
         helpers = [obj for obj in imported if obj.type != "MESH"]
         transform = np.array(tile["transform"], dtype=np.float64).reshape((4, 4), order="F")

@@ -86,7 +86,7 @@ from dronedream_agent_core.runtime.scheduling import (
     SimulationSourceIntervals,
 )
 from dronedream_agent_core.runtime.state_channel import IdentityMonitor
-from dronedream_agent_core.runtime.world import materialize_runtime_world_plugins
+from dronedream_agent_core.runtime.world import materialize_runtime_world_plugins, windy_vehicle
 from dronedream_agent_core.sensors.camera_clock import prepare_native_camera_clock
 from dronedream_agent_core.sensors.camera_profile import (
     prepare_camera_profile,
@@ -438,12 +438,13 @@ def _executor_contract_arguments(checkpoint, actions, semantic, vehicle, control
 # 输出：
 #   None：绑定不一致或训练专用动作进入产品执行时拒绝启动。
 def _validate_execution_contract_binding(checkpoints, actions, route, contract_id, teacher_payload):
+    observation_indices = set()
     if type(teacher_payload) is not bool:
         raise ValueError("EXECUTOR_TEACHER_MODE_INVALID")
     if checkpoints is None:
         if actions is not None:
             raise ValueError("EXECUTOR_CHECKPOINT_BINDING_REQUIRED")
-        return None
+        return ()
     checkpoints = RuntimeCheckpointContract.model_validate(checkpoints.model_dump(), strict=True)
     if checkpoints.contract_id != contract_id:
         raise ValueError("EXECUTOR_CHECKPOINT_MISSION_MISMATCH")
@@ -476,7 +477,11 @@ def _validate_execution_contract_binding(checkpoints, actions, route, contract_i
                 or step.target_node != by_id[step.checkpoint_id].target_node
             ):
                 raise ValueError("EXECUTOR_ACTION_CHECKPOINT_MISMATCH")
-    return None
+            if (step.trigger == "checkpoint" and step.action == "inspection.capture-rgb"
+                    and isinstance(step.parameters.get("observation"), dict)
+                    and step.parameters["observation"].get("viewpoint_mode") == "local-view"):
+                observation_indices.add(by_id[step.checkpoint_id].track_point_index)
+    return tuple(sorted(observation_indices))
 
 
 # 功能：
@@ -2878,6 +2883,34 @@ def _ros_overlay_environment(*, ros_workspace: Path, env: dict[str, str]) -> dic
     return sourced
 
 
+def _simulation_cache(state: Path) -> Path:
+    """Share regenerable XDG caches only for this checkout's local test runs."""
+    source = Path(__file__).resolve()
+    for root in source.parents:
+        if root.name != "DroneDream-Workspace":
+            continue
+        runs = root / "TestRuns"
+        if (
+            not source.is_relative_to(root / "DroneDream/core/src")
+            or not (root / "AGENTS.md").is_file()
+            or runs.resolve() != runs
+            or not state.resolve().is_relative_to(runs)
+        ):
+            break
+        cache = root / "Caches/simulation"
+        try:
+            if cache.resolve() == cache:
+                cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+                if os.access(cache, os.W_OK | os.X_OK):
+                    return cache
+        except OSError:
+            pass
+        break
+    cache = state / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache
+
+
 # 功能：
 #   为产品自带的无噪声 Gazebo NavSat 传感器提供匹配的 PX4 仿真估计器参数。
 # 输入：
@@ -3661,7 +3694,7 @@ def run_px4_gazebo_track(
     world_name = _sdf_entity_name(world_sdf, "world", world_name)
     vehicle_name = _sdf_entity_name(vehicle_sdf, "model", vehicle_name)
     route = _runtime_contract(route_path, GraphRoute)
-    _validate_execution_contract_binding(
+    observation_indices = _validate_execution_contract_binding(
         _runtime_contract(checkpoint_contract_path, RuntimeCheckpointContract)
         if checkpoint_contract_path is not None
         else None,
@@ -3900,8 +3933,9 @@ def run_px4_gazebo_track(
         env.update(_simulation_px4_estimator_environment())
     partition = f"dronedream_agent_{os.getpid()}_{int(time.time())}"
     state = run_dir / "runtime-state"
-    for name in ("cache", "config", "data"):
+    for name in ("config", "data"):
         (state / name).mkdir(parents=True, exist_ok=True)
+    cache = _simulation_cache(state)
     _write_json(
         state / "tracking-corridor-policy.json",
         {
@@ -4003,7 +4037,7 @@ def run_px4_gazebo_track(
             "PYTHONUNBUFFERED": "1",
             # 安装资源按完整文件索引校验，子进程不得向该目录写入隐式 Python 缓存。
             "PYTHONDONTWRITEBYTECODE": "1",
-            "XDG_CACHE_HOME": str(state / "cache"),
+            "XDG_CACHE_HOME": str(cache),
             "XDG_CONFIG_HOME": str(state / "config"),
             "XDG_DATA_HOME": str(state / "data"),
             "ROS_DOMAIN_ID": env.get("ROS_DOMAIN_ID", "74"),
@@ -4122,11 +4156,21 @@ def run_px4_gazebo_track(
     # Gazebo Harmonic ignores server.config whenever the world already declares
     # any system plugin. Materialize the final verified plugin set into a run-owned
     # world so native sensors and the camera relay load on every supported map.
+    # Explicit sandbox runs only. A trial or a separate render replica must
+    # never silently use a different atmosphere from its qualified world.
+    weather = env.get("DRONEDREAM_SIM_WEATHER", "").strip().lower()
+    if weather == "clear":
+        weather = ""
+    if weather and (trial_permit is not None or render_replica_runtime is not None):
+        raise ValueError("SIMULATION_WEATHER_REQUIRES_SANDBOX_RENDERING")
     render_world, runtime_world_deployment = materialize_runtime_world_plugins(
         world_sdf=render_world,
         server_config=Path(env["GZ_SIM_SERVER_CONFIG_PATH"]),
         output=run_dir / "runtime-world",
+        sync_host=independent_route_control and trial_permit is None,
+        weather=weather,
     )
+    spawn_sdf = windy_vehicle(vehicle_sdf, run_dir) if weather else vehicle_sdf
     actuator_output_channel_maxima = _px4_sitl_actuator_output_channel_maxima(
         px4_root,
         px4_sitl_model,
@@ -5044,9 +5088,19 @@ def run_px4_gazebo_track(
             (run_dir / "depth-safety-worker.log").open("w", encoding="utf-8") as depth_worker_log,
             (run_dir / "render-replica.log").open("w", encoding="utf-8") as render_replica_log,
         ):
-            from dronedream_agent_core.graphics.selection import select_render_process_environment
+            from dronedream_agent_core.graphics.selection import (
+                pace_camera,
+                select_render_process_environment,
+            )
 
             selected_graphics_env, graphics_selection = select_render_process_environment(env)
+            if independent_route_control and trial_permit is None:
+                pace_camera(selected_graphics_env, env, simulation_camera_profile)
+                graphics_selection["software_camera"] = {
+                    key: selected_graphics_env[key]
+                    for key in ("LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "GALLIVM_PERF")
+                    if key in selected_graphics_env and key not in env
+                }
             gazebo_env, graphics_lifetime = prepare_render_process_environment(
                 selected_graphics_env
             )
@@ -5181,7 +5235,7 @@ def run_px4_gazebo_track(
                 gz_binary,
                 world_name=world_name,
                 entity_name=vehicle_name,
-                sdf_path=vehicle_sdf,
+                sdf_path=spawn_sdf,
                 pose=(float(model_root[0]), float(model_root[1]), float(model_root[2])),
                 env=env,
                 yaw_rad=initial_sensor_yaw,
@@ -5247,8 +5301,11 @@ def run_px4_gazebo_track(
             # consume the simulator overview. Keep the onboard stream independent.
             # Qualification has no overview consumer. Preserve explicit requests
             # for that camera and keep onboard RGB and depth subscriptions active.
+            # The live 3D observer consumes poses. Avoid rasterizing a second
+            # stationary camera in software alongside real RGB and depth.
             telemetry_observer = os.environ.get(
-                "DRONEDREAM_TELEMETRY_OBSERVER", "1" if simulation_ground_truth_control else "0"
+                "DRONEDREAM_TELEMETRY_OBSERVER",
+                "1" if simulation_ground_truth_control or independent_route_control else "0",
             ) == "1"
             if live_camera_enabled and not telemetry_observer:
                 camera_sdf, camera_pose = _live_camera_sdf(
@@ -5489,6 +5546,9 @@ def run_px4_gazebo_track(
                             str(development_depth_fault_path),
                         ]
                     )
+                if independent_route_control or local_navigation_provider:
+                    for index in observation_indices:
+                        depth_worker_command.extend(["--observation-index", str(index)])
                 if independent_route_control:
                     depth_worker_command.extend(
                         [

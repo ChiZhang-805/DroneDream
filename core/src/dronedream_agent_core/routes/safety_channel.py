@@ -11,6 +11,7 @@ Every receiver verifies the full maximum datagram size before advertising itself
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import hashlib
 import hmac
@@ -225,6 +226,26 @@ class LocalSafetyReceiver:
             return latest
         latest = tuple(item.model_copy(deep=True) for item in self._latest)
         return latest
+
+    async def wait_readable(self, timeout: float) -> bool:
+        """Wait for the next datagram without consuming or authorizing it."""
+        if self._closed or timeout <= 0.:
+            return False
+        loop = asyncio.get_running_loop()
+        signal = asyncio.Event()
+        fd = self._socket.fileno()
+        try:
+            loop.add_reader(fd, signal.set)
+        except NotImplementedError:  # Windows ProactorEventLoop
+            await asyncio.sleep(min(.003, timeout))
+            return True
+        try:
+            await asyncio.wait_for(signal.wait(), timeout)
+            return True
+        except TimeoutError:
+            return False
+        finally:
+            loop.remove_reader(fd)
 
     # 功能：
     #   幂等关闭套接字，只移除身份、内容和最终状态仍属于本次运行的端点，不删除替换文件。

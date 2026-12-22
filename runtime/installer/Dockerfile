@@ -58,8 +58,10 @@ RUN git -c http.version=HTTP/1.1 clone \
     bash Tools/setup/ubuntu.sh --no-nuttx && \
     chown -R dronedream:dronedream /opt/PX4-Autopilot
 
+COPY runtime/installer/imu.patch /tmp/imu.patch
 USER dronedream
 RUN cd /opt/PX4-Autopilot && \
+    git apply /tmp/imu.patch && \
     git config --global http.version HTTP/1.1 && \
     CI=true make px4_sitl_default -j"${PX4_BUILD_JOBS}" && \
     cp -a build/px4_sitl_default/etc build/px4_sitl_default/rootfs/etc
@@ -204,6 +206,9 @@ RUN test -n "${OIDC_ISSUER}" && test -n "${OIDC_JWKS_URL}" && \
     : >/etc/machine-id && \
     ln -s /etc/machine-id /var/lib/dbus/machine-id && \
     ln -sfn /dev/null /etc/systemd/system/systemd-firstboot.service && \
+    mkdir -p /etc/systemd/system/systemd-timesyncd.service.d && \
+    printf '[Unit]\nConditionVirtualization=!wsl\n' \
+      >/etc/systemd/system/systemd-timesyncd.service.d/host.conf && \
     rm -rf /root/.cache /home/dronedream/.cache /tmp/* /var/lib/apt/lists/*
 
 STOPSIGNAL SIGRTMIN+3

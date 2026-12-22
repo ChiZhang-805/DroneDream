@@ -6,7 +6,67 @@ import pytest
 from test_executor_bounds import executor_module
 from test_runtime_manager import _manager
 
+from dronedream_agent_app.models import RuntimeMessageRequest
+from dronedream_agent_app.runtime_manager import ActiveRun, RuntimeBridgeError
 from dronedream_agent_core.gazebo_adapter import _read_external_abort_evidence
+from dronedream_agent_core.runtime.interrupt import create_runtime_control_session
+
+
+def test_runtime_message_binding_requires_both_ids():
+    assert RuntimeMessageRequest(text="hold").model_dump(exclude_none=True) == {"text": "hold"}
+    with pytest.raises(ValueError, match="identify both"):
+        RuntimeMessageRequest(text="hold", expected_execution_id="execution-" + "a" * 32)
+
+
+def test_flight_change_is_scoped_to_the_confirmed_run(tmp_path):
+    manager = _manager(tmp_path / "store", tmp_path / "resources")
+    store = manager.store
+    thread_id = store.create_thread("flight change", "gpt-5.4")["thread_id"]
+    manager.plugin_manager.snapshot(thread_id=thread_id)
+    run = ActiveRun(
+        execution_id="execution-" + "a" * 32,
+        plan_revision_id="plan-" + "b" * 32,
+        run_dir=tmp_path / "run",
+        process=SimpleNamespace(poll=lambda: None),
+        started_at="now",
+    )
+    manager._active_runs[thread_id] = run
+    store.set_thread_state(thread_id, "executing")
+    binding = {
+        "expected_execution_id": run.execution_id,
+        "expected_plan_revision_id": run.plan_revision_id,
+    }
+    for key in binding:
+        with pytest.raises(RuntimeBridgeError, match="RUNTIME_MESSAGE_BINDING_CHANGED"):
+            manager.submit_message(thread_id, "return", **{**binding, key: "old"})
+    with pytest.raises(RuntimeBridgeError, match="RUNTIME_MESSAGE_SESSION_INVALID"):
+        manager.submit_message(thread_id, "return", **binding)
+
+    control = run.run_dir / "runtime-control"
+    session = create_runtime_control_session(
+        control_dir=control, conversation_id=thread_id, mission_id="mission-" + "c" * 32,
+        plan_revision_id=run.plan_revision_id,
+        contract_id="test",
+        execution_id="execution-" + "d" * 32,
+        prepared_mission_sha256="e" * 64,
+    )
+    phase = run.run_dir / "runtime-phase.json"
+    phase.write_text('{"phase":"LANDING"}', encoding="utf-8")
+    with pytest.raises(RuntimeBridgeError, match="RUNTIME_MESSAGE_TOO_LATE:LANDING"):
+        manager.submit_message(thread_id, "return", **binding)
+    assert not list((control / "inbox").iterdir())
+    assert store.get_thread(thread_id)["state"] == "executing"
+    phase.write_text('{"phase":"TRACK"}', encoding="utf-8")
+    run.plan_revision_id = "plan-" + "f" * 32
+    with pytest.raises(RuntimeBridgeError, match="RUNTIME_MESSAGE_BINDING_CHANGED"):
+        manager.submit_message(thread_id, "return")
+    assert not list((control / "inbox").iterdir())
+    run.plan_revision_id = session.plan_revision_id
+    receipt = manager.submit_message(thread_id, "return", **binding)
+    assert receipt["host_execution_id"] == run.execution_id
+    assert receipt["execution_id"] == session.execution_id
+    assert (control / "inbox" / f"{receipt['message_id']}.json").is_file()
+    assert store.get_thread(thread_id)["state"] == "holding"
 
 
 # 功能：

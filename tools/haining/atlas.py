@@ -8,12 +8,11 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from haining_paths import REVIEW, STUDY
+from haining_paths import ASSETS, REVIEW, STUDY
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 here = STUDY
-ws = here.parents[2]
-source = ws / "Caches/maps/campus/haining/tour-captures"
+source = ASSETS / "tour-captures"
 survey = source / "campus"
 outdoor = json.loads((here / "tour-selection.json").read_text(encoding="utf8"))
 previous_labels = {

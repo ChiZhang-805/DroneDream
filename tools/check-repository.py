@@ -40,6 +40,30 @@ TEXT_NAMES = {
     "LICENSE",
 }
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+# Match whole labels. Aircraft identifiers, 3D formats and animation frames
+# contain meaningful numbers and remain valid.
+REVISION_NAME = re.compile(
+    r"(?i)(?:^|[._ -])(?:"
+    r"(?:19|20)\d{2}[-_.]?(?:0[1-9]|1[012])[-_.]?(?:0[1-9]|[12]\d|3[01])(?:T?\d{6}Z?)?"
+    r"|(?:v|rev|r)\d+(?:\.\d+)*|\d+\.\d+\.\d+"
+    r"|(?:sha(?:1|256)?[-_.]?)?[a-f0-9]{7,64}|final|latest|backup"
+    r")(?=$|[._ -])"
+)
+
+
+def revision_name(path: Path) -> str | None:
+    for index, part in enumerate(path.parts):
+        # The two database migration tools use ordered revision identifiers.
+        if index == len(path.parts) - 1 and (
+            (path.parent.as_posix() == "server/database/migrations" and path.suffix == ".sql")
+            or (path.parent.as_posix() == "server/api/alembic/versions" and path.suffix == ".py")
+        ):
+            continue
+        if REVISION_NAME.search(part):
+            return part
+    return None
+
+
 SECRET_PATTERNS = {
     "PEM private key": re.compile(
         r"-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
@@ -189,6 +213,8 @@ def main() -> int:
 
     casefolded_paths: dict[str, Path] = {}
     for relative_path in files:
+        if label := revision_name(relative_path):
+            errors.append(f"{relative_path}: use a functional name for {label!r}")
         if relative_path.parts and relative_path.parts[0] == "artifacts":
             errors.append(f"{relative_path}: generated artifacts must not be committed")
         folded = relative_path.as_posix().casefold()

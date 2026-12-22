@@ -21,8 +21,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-import requests
-
 SOURCE = "https://kartta.hel.fi/3d/mesh/Helsinki_2024/tileset.json"
 SOURCE_PAGE = "https://www.hel.fi/en/decision-making/information-on-helsinki/maps-and-geospatial-data/helsinki-3d"
 IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
@@ -59,7 +57,38 @@ def unpack_b3dm(data: bytes) -> tuple[bytes, list[float]]:
     if glb[:4] != b"glTF":
         raise ValueError("3D Tiles payload is not a binary glTF")
     # B3DM can pad the embedded GLB to an eight-byte boundary.
-    return glb[: struct.unpack_from("<I", glb, 8)[0]], center
+    length = struct.unpack_from("<I", glb, 8)[0]
+    if not 12 <= length <= len(glb):
+        raise ValueError("Invalid embedded GLB length")
+    return glb[:length], center
+
+
+def tile_root(folder: Path) -> Path | None:
+    folder = folder.resolve()
+    if folder.parent.name == "interactive" and folder.parent.parent.name == "photogrammetry":
+        return folder.parent.parent / "helsinki"
+    return None
+
+
+def read_glb(folder: Path, tile: dict) -> bytes:
+    """Local city selections share B3DM data. Standalone exports carry loose GLBs."""
+    name = tile["glb"]
+    if Path(name).name != name or not name.endswith(".glb") or any(c in name for c in ":/\\"):
+        raise ValueError("Invalid GLB filename")
+    root = tile_root(folder)
+    loose = folder / name
+    if root is None or loose.is_file():
+        return loose.read_bytes()
+    path = TileSource(root).path(tile["url"])
+    if path.suffix != ".b3dm":
+        raise ValueError("Expected a city tile")
+    data = path.read_bytes()
+    if len(data) != tile["bytes"] or hashlib.sha256(data).hexdigest() != tile["sha256"]:
+        raise ValueError(f"Source tile differs from the map manifest: {name}")
+    glb, center = unpack_b3dm(data)
+    if center != tile["rtc_center_ecef_m"]:
+        raise ValueError(f"Tile origin differs from the map manifest: {name}")
+    return glb
 
 
 class TileSource:
@@ -81,7 +110,7 @@ class TileSource:
         except (ValueError, struct.error, UnicodeDecodeError):
             return False
 
-    def fetch(self, url: str) -> Path:
+    def path(self, url: str) -> Path:
         # Published tile documents are external input. Keep downloads confined
         # to this public dataset and this cache, including after redirects.
         if not url.startswith(self.prefix) or urlsplit(url).query:
@@ -90,6 +119,12 @@ class TileSource:
         destination = (self.cache / relative).resolve()
         if not destination.is_relative_to(self.cache):
             raise ValueError("Tile path leaves the cache")
+        return destination
+
+    def fetch(self, url: str) -> Path:
+        import requests
+
+        destination = self.path(url)
         if destination.is_file() and self.valid_payload(destination, destination.read_bytes()):
             return destination
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -205,6 +240,7 @@ def acquire(
     )
     print(f"Selected {len(tiles)} tiles: {selection}", flush=True)
     output.mkdir(parents=True, exist_ok=True)
+    shared = tile_root(output) == source.cache
 
     def prepare(tile):
         path = source.fetch(tile["url"])
@@ -212,7 +248,8 @@ def acquire(
         glb, center = unpack_b3dm(data)
         identifier = hashlib.sha256(tile["url"].encode()).hexdigest()[:16]
         target = output / f"{identifier}.glb"
-        target.write_bytes(glb)
+        if not shared or target.exists():
+            target.write_bytes(glb)
         return {
             **tile,
             "glb": target.name,
@@ -328,7 +365,11 @@ def map_region(key: str) -> tuple[list[float], list[float], list[float]]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument(
+        "--tiles", "--cache", dest="tiles", type=Path,
+        default=Path(__file__).resolve().parents[3] / "Assets/maps/photogrammetry/helsinki",
+        help="Local Helsinki source tiles. Missing tiles are downloaded as needed.",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--bounds", type=float, nargs=4, metavar=("WEST", "SOUTH", "EAST", "NORTH"))
     parser.add_argument("--origin", type=float, nargs=3, metavar=("LON", "LAT", "ELLIPSOID_HEIGHT"))
@@ -346,7 +387,7 @@ if __name__ == "__main__":
         args.bounds, args.origin, extent = map_region(args.map)
     elif args.bounds is None or args.origin is None:
         parser.error("Specify --map or both --bounds and --origin")
-    manifest = acquire(args.cache, args.output, args.bounds, args.origin, args.error)
+    manifest = acquire(args.tiles, args.output, args.bounds, args.origin, args.error)
     if args.map:
         manifest.update(map_key=args.map, extent_enu_m=extent)
         (args.output / "source.json").write_text(

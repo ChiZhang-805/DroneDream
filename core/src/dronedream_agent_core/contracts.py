@@ -2148,7 +2148,7 @@ class RuntimeOperatorControlCommand(StrictModel):
     execution_id: str = Field(pattern=r"^execution-[0-9a-f]{32}$")
     grant_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     sequence: int = Field(ge=1)
-    action: Literal["velocity", "release"]
+    action: Literal["velocity", "release", "manual", "assist", "resume"]
     velocity_ned_mps: Vector3 = Field(default_factory=lambda: Vector3(x=0.0, y=0.0, z=0.0))
     yaw_rate_dps: float = Field(ge=-180.0, le=180.0)
     duration_seconds: float = Field(gt=0.0, le=0.5)

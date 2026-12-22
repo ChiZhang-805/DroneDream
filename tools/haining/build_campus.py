@@ -10,7 +10,6 @@ import cv2
 import mapbox_earcut
 import numpy as np
 from campus_geometry import (
-    CACHE,
     HERE,
     band_corners,
     band_spans,
@@ -28,6 +27,7 @@ from campus_geometry import (
     wall_outline,
     waterways,
 )
+from haining_paths import ASSETS
 from pack_gazebo import export
 from PIL import Image
 from pyproj import CRS, Transformer
@@ -48,7 +48,7 @@ passages = unary_union([area for _, _, area in corridors])
 water, crossings = waterways(areas, lines, campus, passages)
 roles = dict(building_roles(areas, campus))
 party, junctions = shared_walls((key, areas[key][1]) for key in roles if roles[key] == "building")
-ortho = json.loads((CACHE / "campus-aerial.json").read_text())
+ortho = json.loads((ASSETS / "campus-aerial.json").read_text())
 geo = CRS.from_proj4(f"+proj=aeqd +lat_0={origin[1]} +lon_0={origin[0]} +datum=WGS84 +units=m")
 merc = Transformer.from_crs(geo, 3857, always_xy=True)
 
@@ -66,12 +66,12 @@ def image_xy(xy):
 
 
 atlas = Image.new("RGB", (6144, 4096))
-atlas.paste(Image.open(CACHE / "campus-aerial.jpg"), (0, 0))
+atlas.paste(Image.open(ASSETS / "campus-aerial.jpg"), (0, 0))
 tour = "tour-captures/campus/verified/"
 
 
 def warp(file, quad, w, h):
-    im = np.array(Image.open(CACHE / file).convert("RGB"))
+    im = np.array(Image.open(ASSETS / file).convert("RGB"))
     matrix = cv2.getPerspectiveTransform(
         np.float32(quad), np.float32([[0, h - 1], [w - 1, h - 1], [w - 1, 0], [0, 0]])
     )
@@ -281,8 +281,8 @@ photo(
 )
 # One source is used for the water and the parapet, keeping their
 # distinct sampling scales. Exclude the bridge reflection and foreground.
-lake_photo = next(CACHE.glob("official/DSC07756_*.jpg"))
-lake_source = lake_photo.relative_to(CACHE).as_posix()
+lake_photo = next(ASSETS.glob("official/DSC07756_*.jpg"))
+lake_source = lake_photo.relative_to(ASSETS).as_posix()
 photo(
     "water",
     lake_source,
@@ -328,7 +328,7 @@ add("cream", Image.new("RGB", (8, 8), (191, 177, 144)), "approximate architectur
 # Dedicated exteriors for buildings away from the lake. These are samples of
 # each named building, not separate observations of all four of its elevations.
 def elevation(name, file, corners):
-    w, h = Image.open(CACHE / file).size
+    w, h = Image.open(ASSETS / file).size
     photo(name, file, np.array(corners) * [w / 320, h / 240], 225, 176)
 
 
@@ -1111,7 +1111,7 @@ ground_control = np.float32(
 )
 photo_control = np.float32([[764, 581], [842, 583], [722, 551], [466, 550], [625, 551]])
 H, _ = cv2.findHomography(ground_control, photo_control)
-ground_picture = Image.open(CACHE / (tour + "library-and-lake.jpg")).convert("RGB")
+ground_picture = Image.open(ASSETS / (tour + "library-and-lake.jpg")).convert("RGB")
 patch = ground_picture.crop((290, 547, 1092, 705))
 add("plaza", patch, tour + "library-and-lake.jpg")
 def street_materials():

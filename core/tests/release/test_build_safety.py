@@ -153,7 +153,7 @@ def test_build_work_is_unique_and_outside_packaged_resources(tmp_path: Path) -> 
     assert first.returncode == second.returncode == 0
     first_path, second_path = Path(first.stdout.strip()), Path(second.stdout.strip())
     assert first_path != second_path
-    expected = tmp_path / "DroneDream-Workspace/Build/Official-Plugins/example"
+    expected = tmp_path / "DroneDream-Workspace/Build/plugins/example"
     assert first_path.parent == second_path.parent == expected
     assert first_path.is_dir() and second_path.is_dir()
 

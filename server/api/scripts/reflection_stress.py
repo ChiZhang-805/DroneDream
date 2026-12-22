@@ -22,13 +22,12 @@ from app.orchestration.reflection_stress import (  # noqa: E402
     verify_harness_reflection_outcome_stress_artifact,
     verify_harness_reflection_outcome_stress_manifest,
 )
-from scripts.evidence_output import write_new_evidence_files  # noqa: E402
+from scripts.evidence_output import BENCHMARKS, write_new_evidence_files  # noqa: E402
 
-_STEM = "harness-reflection-outcome-stress-v1"
-DEFAULT_JSON_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.json"
-DEFAULT_CSV_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.csv"
-DEFAULT_MANIFEST_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.manifest.json"
-DEFAULT_SHA256_OUTPUT = BACKEND_ROOT / "evaluation_artifacts" / f"{_STEM}.sha256"
+DEFAULT_JSON_OUTPUT = BENCHMARKS / "stress.json"
+DEFAULT_CSV_OUTPUT = BENCHMARKS / "stress.csv"
+DEFAULT_MANIFEST_OUTPUT = BENCHMARKS / "stress.manifest.json"
+DEFAULT_SHA256_OUTPUT = BENCHMARKS / "stress.sha256"
 
 CSV_FIELDS = (
     "block_id",

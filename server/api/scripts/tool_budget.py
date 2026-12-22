@@ -27,10 +27,10 @@ from app.orchestration.budget_evaluation import (  # noqa: E402
     build_harness_multi_tool_budget_manifest,
 )
 from app.orchestration.harness_context import HarnessGenerationPlanMemory  # noqa: E402
-from scripts.evidence_output import write_new_evidence_files  # noqa: E402
+from scripts.evidence_output import BENCHMARKS, check_stem, write_new_evidence_files  # noqa: E402
 
-DEFAULT_ROOT = BACKEND_ROOT / "evaluation_artifacts"
-DEFAULT_STEM = "harness-multi-tool-budget-evaluation-v1"
+DEFAULT_STEM = "tools"
+LEGACY_STEM = "harness-multi-tool-budget-evaluation-v1"
 _TIMING_FIELDS = frozenset(
     {
         "actual_tool_cpu_ms",
@@ -128,20 +128,21 @@ def _csv_bytes(artifact: dict[str, object]) -> bytes:
 def _payloads(
     artifact: dict[str, object],
     manifest: dict[str, object],
+    stem: str = DEFAULT_STEM,
 ) -> dict[str, bytes]:
     json_bytes = _json_bytes(artifact)
     csv_bytes = _csv_bytes(artifact)
     manifest_bytes = _json_bytes(manifest)
     checksums = (
-        f"{_sha256_bytes(json_bytes)}  {DEFAULT_STEM}.json\n"
-        f"{_sha256_bytes(csv_bytes)}  {DEFAULT_STEM}.csv\n"
-        f"{_sha256_bytes(manifest_bytes)}  {DEFAULT_STEM}.manifest.json\n"
+        f"{_sha256_bytes(json_bytes)}  {stem}.json\n"
+        f"{_sha256_bytes(csv_bytes)}  {stem}.csv\n"
+        f"{_sha256_bytes(manifest_bytes)}  {stem}.manifest.json\n"
     ).encode("ascii")
     return {
-        f"{DEFAULT_STEM}.json": json_bytes,
-        f"{DEFAULT_STEM}.csv": csv_bytes,
-        f"{DEFAULT_STEM}.manifest.json": manifest_bytes,
-        f"{DEFAULT_STEM}.sha256": checksums,
+        f"{stem}.json": json_bytes,
+        f"{stem}.csv": csv_bytes,
+        f"{stem}.manifest.json": manifest_bytes,
+        f"{stem}.sha256": checksums,
     }
 
 
@@ -328,13 +329,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--generated-at", required=True)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_ROOT)
+    parser.add_argument("--output-dir", type=Path, default=BENCHMARKS)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     root = args.output_dir
     if args.check:
-        artifact = json.loads((root / f"{DEFAULT_STEM}.json").read_text(encoding="utf-8"))
-        manifest = json.loads((root / f"{DEFAULT_STEM}.manifest.json").read_text(encoding="utf-8"))
+        stem = check_stem(root, DEFAULT_STEM, LEGACY_STEM)
+        artifact = json.loads((root / f"{stem}.json").read_text(encoding="utf-8"))
+        manifest = json.loads((root / f"{stem}.manifest.json").read_text(encoding="utf-8"))
         artifact, manifest = _verify_loaded(
             artifact,
             manifest,
@@ -346,7 +348,7 @@ def main() -> int:
             source_commit=args.source_commit,
             generated_at=args.generated_at,
         )
-        expected = _payloads(artifact, manifest)
+        expected = _payloads(artifact, manifest, stem)
         mismatches = [
             name
             for name, payload in expected.items()

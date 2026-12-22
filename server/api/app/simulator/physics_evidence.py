@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from app.json_boundaries import file_digest
 from app.json_boundaries import json_digest as _sha256_value
 from app.json_boundaries import pretty_bytes as _pretty_bytes
 from app.simulator.scenario_effects import (
@@ -189,14 +190,6 @@ _TERMINAL_ONLY_PREFLIGHTS = (
 
 def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -731,7 +724,7 @@ def _inventory_and_retain(
     )
     for relative, path in source_files:
         size = path.stat().st_size
-        digest = _sha256_file(path)
+        digest = file_digest(path)
         source_bytes += size
         record: dict[str, Any] = {
             "source_path": relative,
@@ -1000,14 +993,14 @@ def _verify_retained_inventory(
             if (
                 not retained_file.is_file()
                 or retained_file.stat().st_size != row.get("retained_bytes")
-                or _sha256_file(retained_file) != row.get("retained_sha256")
+                or file_digest(retained_file) != row.get("retained_sha256")
             ):
                 raise ValueError(f"retained evidence drifted: {retained_path}")
             compression = row.get("compression")
             if compression == "none":
                 if (
                     retained_file.stat().st_size != source_bytes
-                    or _sha256_file(retained_file) != source_sha
+                    or file_digest(retained_file) != source_sha
                 ):
                     raise ValueError(f"retained source drifted: {retained_path}")
             elif compression == "gzip-level-9-mtime-0":
@@ -1035,7 +1028,7 @@ def _verify_retained_inventory(
             if (
                 not source_file.is_file()
                 or source_file.stat().st_size != source_bytes
-                or _sha256_file(source_file) != source_sha
+                or file_digest(source_file) != source_sha
             ):
                 raise ValueError(
                     f"raw source no longer matches inventory: {directory}/{source_path}"
