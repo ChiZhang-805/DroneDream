@@ -13,6 +13,26 @@ sys.path.pop(0)
 
 
 class Subjects(unittest.TestCase):
+    def test_byte_budget_covers_vertices_faces_and_header_together(self):
+        self.assertFalse(neural.fits_packet(47182, 94368))
+        self.assertTrue(neural.fits_packet(45000, 90000))
+        self.assertFalse(neural.fits_packet(48001, 10))
+
+    def test_translation_keeps_aliases_out_of_the_negative_set(self):
+        for text, phrase, corrected in (("红色双翼飞机", "red two-wing aircraft", "red biplane"),
+                                       ("玻璃蝠鲼", "glass gill", "glass manta ray"),
+                                       ("热气球", "hot balloons", "hot air balloon")):
+            self.assertEqual(neural.translate(text, lambda _, s=phrase: s), corrected)
+        self.assertEqual(neural.translate("鱼鳃", lambda _: "gills"), "gills")
+
+    def test_local_vision_accepts_one_label_and_a_complete_frame_only(self):
+        data = bytes(96*54*4)
+        self.assertEqual(neural.frame(b"glass manta ray\n"+data), ("glass manta ray", data))
+        for invalid in ("", b"octopus\n", b"\n"+data, b"../mesh\n"+data,
+                        b"whale\n"+data+b"x", b"a"*65+b"\n"+data):
+            with self.assertRaises(ValueError):
+                neural.frame(invalid)
+
     def test_curved_detail_does_not_replace_hybrids_or_explicit_changes(self):
         self.assertEqual(neural.profile("blue crystal seahorse"), "curl")
         self.assertEqual(neural.profile("copper gramophone"), "bell")
@@ -33,6 +53,9 @@ class Subjects(unittest.TestCase):
         ]
         for words, raw, expected in cases:
             self.assertEqual(neural.translate(words, lambda _, text=raw: text), expected)
+        retry = neural.prompts_for("a red vintage biplane", 2, retry=True)
+        self.assertEqual(len(set(retry)), 2)
+        self.assertTrue(all("red vintage biplane" in p and "complete a " not in p for p in retry))
         self.assertIn("copper gramophone", neural.prompts_for("copper gramophone", 2))
         self.assertEqual(neural.prompts_for("an unfamiliar bird", 2)[0], "an unfamiliar bird")
 
@@ -95,6 +118,68 @@ class Surface(unittest.TestCase):
         x, y, z = torch.meshgrid(axis, axis, axis, indexing="ij")
         cls.loop = 2.5 - torch.hypot(torch.hypot(x, y) - 10, z)
 
+    def test_sparse_tiles_skip_six_experts_and_preserve_grid(self):
+        torch = self.torch
+        model = self.surface.Experts()
+        with torch.no_grad():
+            model.route[-1].weight.zero_()
+            model.route[-1].bias.copy_(torch.arange(8))
+        field = torch.randn(1, 1, 15, 12, 13)
+        out, idx, _ = model(field, True)
+        self.assertEqual(out.shape, field.shape)
+        self.assertEqual(idx.shape, (48, 2))
+        self.assertTrue(torch.isfinite(out).all())
+        out.sum().backward()
+        self.assertEqual(model.up.grad[:6].abs().sum(), 0)
+        self.assertGreater(model.up.grad[6:].abs().sum(), 0)
+        # A non-finite weight in an inactive branch cannot enter the computation.
+        with torch.no_grad():
+            model.up[2].fill_(float("nan"))
+            torch.testing.assert_close(model(field), out)
+
+    def test_local_blend_is_bounded_and_preserves_agreement(self):
+        torch = self.torch
+        mix = self.surface.Blend()
+        sample = torch.randn(2, 1, 9, 12, 13)
+        old, new = sample.roll(1, -1), sample.roll(-1, -2)
+        merged = mix(sample, old, new)
+        self.assertTrue(torch.all(merged >= torch.minimum(old, new)))
+        self.assertTrue(torch.all(merged <= torch.maximum(old, new)))
+        torch.testing.assert_close(mix(sample, new, new), new)
+
+    def test_only_compatible_expert_weights_are_loaded(self):
+        import hashlib
+
+        from safetensors.torch import save_file
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "surface.safetensors"
+            target = Path(d) / "experts.safetensors"
+            save_file(self.surface.network().state_dict(), path)
+            meta = {"parent": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "experts": "8", "active": "2", "router": "normalized"}
+            state = self.surface.Experts().state_dict()
+            save_file(state, target, metadata=meta)
+            f = self.surface.load_filter(path, "cpu")
+            self.assertTrue(f.routed)
+            self.assertEqual(f(self.loop).shape, self.loop.shape)
+            blend = self.surface.Blend()
+            mix = path.with_name("blend.safetensors")
+            self.assertFalse(f.calibrated)
+            binding = {"parent": meta["parent"],
+                       "routed": hashlib.sha256(target.read_bytes()).hexdigest()}
+            save_file(blend.state_dict(), mix, metadata=binding)
+            calibrated = self.surface.load_filter(path, "cpu")
+            self.assertTrue(calibrated.calibrated)
+            self.assertEqual(calibrated(self.loop).shape, self.loop.shape)
+            self.assertFalse(self.surface.load_filter(path, "cpu", ensemble=False).calibrated)
+            save_file(blend.state_dict(), mix, metadata={**binding, "routed": "different"})
+            self.assertFalse(self.surface.load_filter(path, "cpu").calibrated)
+            save_file(state, target, metadata={**meta, "parent": "other"})
+            self.assertFalse(self.surface.load_filter(path, "cpu").routed)
+            target.write_bytes(b"truncated")
+            self.assertFalse(self.surface.load_filter(path, "cpu").routed)
+
     def test_swept_curves_have_closed_edges_and_finite_colours(self):
         torch = self.torch
         vertices = torch.tensor([[0., 0., 0.], [.5, .2, 1.], [-.4, .13, .6]])
@@ -111,6 +196,27 @@ class Surface(unittest.TestCase):
             self.assertTrue((counts == 2).all())
             a, b, c = xyz[triangles].unbind(1)
             self.assertTrue((torch.linalg.cross(b-a, c-a).norm(dim=1)>1e-10).all())
+
+    def test_two_measured_wings_get_struts_without_filling_the_air_gap(self):
+        volume = self.torch.full((64, 64, 64), -1.)
+        volume[4:60, 20:33, 20:24] = 1
+        volume[27:37, 12:48, 17:25] = 1
+        volume[5:59, 21:32, 31:34] = 1
+        volume[25:30, 24:28, 31:34] = -1
+        with self.assertRaisesRegex(ValueError, "fragmented"):
+            neural.refine(volume, whole=True)
+        repaired = neural.refine(volume, whole=True, braced=True)
+        self.assertGreater(repaired[27, 26, 32].item(), 0)
+        gap = repaired[:, :, 28] > 0
+        self.assertTrue(gap[:24].any() and gap[40:].any())
+        self.assertLess(gap.sum().item(), 16)
+        self.assertFalse(gap[24:40].any())
+        disjoint = volume.clone()
+        disjoint[:, :, 30:] = disjoint[:, :, 30:].roll(19, 1)
+        for shifted in (disjoint, volume.transpose(0, 2)):
+            # An anomalous configuration cannot bypass the connectivity gate.
+            with self.assertRaisesRegex(ValueError, "fragmented"):
+                neural.refine(shifted, whole=True, braced=True)
 
     def test_rejects_separated_chunks_but_keeps_handles_and_intentional_groups(self):
         broken = self.torch.full_like(self.loop, -1.)

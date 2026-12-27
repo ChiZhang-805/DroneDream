@@ -7,6 +7,8 @@ build output.  It is suitable for both local worktrees and a clean CI checkout.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 import shutil
@@ -132,11 +134,24 @@ EXTERNAL_LITERAL_FILES = {
 }
 
 
+def _mask_weights(match: re.Match[str]) -> str:
+    data = match[1]
+    try:
+        decoded = base64.b64decode(data, validate=True)
+    except binascii.Error:
+        return match[0]
+    return '""' if base64.b64encode(decoded).decode("ascii") == data else match[0]
+
+
 def public_label_errors(path: Path, text: str) -> list[str]:
     relative = path.as_posix()
     if relative in EXTERNAL_LITERAL_FILES or path.suffix.lower() not in PUBLIC_TEXT_SUFFIXES:
         return []
     frontend = relative.startswith("apps/web/src/") and path.suffix.lower() in {".ts", ".tsx"}
+    # A binary coefficient can spell a revision by chance. Only mask canonical
+    # encoded values here. Metadata, JSON keys and secret scans stay intact.
+    if path.parent == Path("apps/web/src/features/flight/models") and path.suffix == ".json":
+        text = re.sub(r'"([A-Za-z0-9+/]{1024,}={0,2})"(?=\s*[,}\]])', _mask_weights, text)
     violations: list[str] = []
     for number, line in enumerate(text.splitlines(), start=1):
         experiment = EXPERIMENT_SEQUENCE_LABEL.search(line)

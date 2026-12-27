@@ -4,40 +4,46 @@ import type { Art } from "./art";
 import { design, motifsOf, withMotifs, limit, sector, seedFor, span, tile, type Atlas, type Block } from "./atlas";
 import { recipe, type Concept } from "./mind";
 
-// One binary surface = dimensions, a directional decoder and an indexed
-// triangle mesh. No model-authored shader, file path or external URL.
-const header=12+51*4, stride=14;
+import {stride,surfaceData,prepare,silhouette,fingerprint,footprint} from "./mesh";
+export {surfaceData,broadside,footprint} from "./mesh";
+
 const validId=(s:string)=>/^[a-f0-9]{64}$/.test(s);
-export function surfaceData(bytes:ArrayBuffer) {
-  if(bytes.byteLength<header || bytes.byteLength>3200000) throw Error("invalid");
-  const meta=new DataView(bytes);
-  const count=meta.getUint32(4,true),n=meta.getUint32(8,true);
-  if(meta.getUint32(0)!==0x44444e52 || count<4 || count>48000 || n<12 || n>288000 ||
-     n%3 || header+count*stride*4+n*2!==bytes.byteLength) throw Error("invalid");
-  const model=new Float32Array(bytes,12,51);
-  const size=model.slice(0,3);
-  const vertices=new Float32Array(bytes,header,count*stride);
-  const indices=new Uint16Array(bytes,header+vertices.byteLength,n);
-  if(!size.every(v=>v>=.002 && v<=3) || !model.every(v=>Math.abs(v)<64) ||
-      !vertices.every((v,i)=>Math.abs(v)<=(i%stride<3?.50001:64)) ||
-      !indices.every(i=>i<count)) throw Error("invalid");
-  // Normalized coordinates must span the envelope on all three axes.
-  // Ignore unused vertices when checking for empty or collapsed assets.
-  const bounds=[0,0,0],lo=[1,1,1],hi=[-1,-1,-1];
-  let faces=0;
-  for(let i=0;i<indices.length;i+=3){
-    const a=indices[i],b=indices[i+1],c=indices[i+2];
-    if(a===b || b===c || a===c) continue;
-    faces++;
-    for(let j=0;j<3;j++){
-      const x=vertices[a*stride+j],y=vertices[b*stride+j],z=vertices[c*stride+j];
-      lo[j]=Math.min(lo[j],x,y,z);
-      hi[j]=Math.max(hi[j],x,y,z);
-      bounds[j]=hi[j]-lo[j];
-    }
+
+// Validation, triangle accumulation and normalization on a separate
+// worker. Transfer ownership of transient packets only. A shared IDB
+// value or a caller-owned buffer must never be detached.
+type Prepared=Awaited<ReturnType<typeof prepare>>;
+let decoder:Worker|undefined,idle:ReturnType<typeof setTimeout>|undefined,serial=0;
+const waiting=new Map<number,{finish:(p:Prepared)=>void;fail:()=>void}>();
+function release(){
+  decoder?.terminate();decoder=undefined;
+  clearTimeout(idle);
+  for(const request of waiting.values())request.fail();
+  waiting.clear();
+}
+
+async function prepareAsync(bytes:ArrayBuffer,draw:boolean){
+  if(typeof Worker==="undefined")return prepare(bytes,draw);
+  clearTimeout(idle);
+  if(!decoder){
+    try{decoder=new Worker(new URL("../view/growth.ts",import.meta.url),{type:"module"});}
+    catch{return prepare(bytes,draw);}
+    decoder.onerror=decoder.onmessageerror=release;
+    decoder.onmessage=({data}:MessageEvent<{key:number;packet?:Prepared}>)=>{
+      const item=waiting.get(data.key);
+      waiting.delete(data.key);
+      if(data.packet)item?.finish(data.packet);else item?.fail();
+      if(!waiting.size)idle=setTimeout(release,15000);
+    };
   }
-  if(faces<4 || bounds.some(span=>span<.98)) throw Error("invalid");
-  return {size,model,vertices,indices};
+  const key=++serial;
+  return new Promise<Prepared>((resolve,reject)=>{
+    const timer=setTimeout(()=>{if(waiting.has(key))release();},10000);
+    waiting.set(key,{finish:p=>{clearTimeout(timer);resolve(p);},fail:()=>{
+      clearTimeout(timer);reject(Error("invalid"));
+    }});
+    try{decoder!.postMessage({bytes,key,draw},[bytes]);}catch{release();}
+  });
 }
 
 function finishOf(subject:string) {
@@ -46,7 +52,10 @@ function finishOf(subject:string) {
     /铜制|黄铜|青铜|铬金属|银制|镀金|\b(?:copper|brass|bronze|chrome|gilded)\b/i.test(subject)?2:0;
 }
 export function decodeSurface(bytes:ArrayBuffer, climate=new T.Vector3(),subject="") {
-  const {model,vertices,indices,size}=surfaceData(bytes);
+  return materialize(surfaceData(bytes),climate,subject);
+}
+function materialize(surface:ReturnType<typeof surfaceData>,climate:T.Vector3,subject:string,normal?:Float32Array){
+  const {model,vertices,indices,size}=surface;
   const data=new T.InterleavedBuffer(vertices,stride);
   const geometry=new T.BufferGeometry();
   geometry.setIndex(new T.BufferAttribute(indices,1));
@@ -54,8 +63,9 @@ export function decodeSurface(bytes:ArrayBuffer, climate=new T.Vector3(),subject
   geometry.setAttribute("baseLogit",new T.InterleavedBufferAttribute(data,3,3));
   geometry.setAttribute("featureA",new T.InterleavedBufferAttribute(data,4,6));
   geometry.setAttribute("featureB",new T.InterleavedBufferAttribute(data,4,10));
-  geometry.computeVertexNormals();
-  geometry.computeBoundingSphere();
+  if(normal)geometry.setAttribute("normal",new T.BufferAttribute(normal,3));
+  else geometry.computeVertexNormals();
+  geometry.boundingSphere=new T.Sphere(new T.Vector3(),.867);
   const finish=finishOf(subject);
   const material=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.49,metalness:finish===2?.38:0});
   material.customProgramCacheKey=()=>"neural-surface";
@@ -144,10 +154,6 @@ function database(){
     };
   }).catch(error=>{storage=undefined;throw error;});
 }
-async function fingerprint(bytes:ArrayBuffer){
-  const hash=await crypto.subtle.digest("SHA-256",bytes);
-  return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("");
-}
 async function read(id:string){
   if(!validId(id)) throw Error("invalid");
   const db=await database();
@@ -164,7 +170,7 @@ async function read(id:string){
 // Probing the loopback helper must not load weights, initiate a generation
 // or transmit the current draft. Older helpers may lack the status endpoint.
 export function sculptorStatus() {
-  return new Promise<{device:"cuda"|"cpu";busy:boolean;translator:boolean;surface:boolean;detail?:boolean}|undefined>(resolve=>{
+  return new Promise<{device:"cuda"|"cpu";busy:boolean;translator:boolean;surface:boolean;detail?:boolean;vision?:boolean;routed?:boolean}|undefined>(resolve=>{
     let socket:WebSocket;
     try {socket=new WebSocket("ws://127.0.0.1:17487/status");} catch {resolve(undefined);return;}
     const stop=()=>{
@@ -180,6 +186,7 @@ export function sculptorStatus() {
         const data=JSON.parse(event.data);
         if((data?.device==="cuda" || data?.device==="cpu") &&
           (data.detail===undefined || data.detail===false || (data.detail===true && data.surface===true)) &&
+          [data.vision,data.routed].every(value=>value===undefined || typeof value==="boolean") &&
           [data.busy,data.translator,data.surface].every(value=>typeof value==="boolean"))resolve(data);
       } catch { /* A non-conforming process is not a local model. */ }
       finally {stop();}
@@ -262,49 +269,13 @@ async function candidate(subject:string,seed:number,signal:AbortSignal):Promise<
     // A helper may already be running independently or on another dev setup.
     await fetch("/local/sculptor",{method:"POST",headers:{"X-DroneDream":"sculpt"},signal}).catch(()=>undefined);
   }
-  const bytes=await infer(subject,seed,signal);
+  const raw=await infer(subject,seed,signal);
   const seconds=(performance.now()-start)/1000;
-  const {size,vertices}=surfaceData(bytes);
+  const {bytes,surface:{size},outline,profile,facing}=await prepareAsync(raw,false);
+  if(signal.aborted)throw Error("cancelled");
+  if(!outline || !profile)throw Error("invalid");
   const id=await fingerprint(bytes);
-  const [outline,profile]=await Promise.all([silhouette(vertices),fingerprint(footprint(vertices))]);
-  return {size,id,outline,profile,facing:broadside(vertices,size),packet:{bytes,subject,seconds}};
-}
-
-// Surface occupancy is independent of vertex order, shading and radiance.
-// Keep the original exact key too, so older flight records still participate.
-export function footprint(vertices:Float32Array){
-  const grid=new Uint8Array(32*32*32/8);
-  const cell=(v:number)=>Math.max(0,Math.min(31,Math.floor((v+.5)*32)));
-  for(let k=0;k<vertices.length;k+=stride){
-    const i=cell(vertices[k])+32*cell(vertices[k+1])+1024*cell(vertices[k+2]);
-    grid[i>>3]|=1<<(i&7);
-  }
-  return grid.buffer;
-}
-
-function silhouette(vertices:Float32Array){
-  // Quantize positions alone, ignoring material and learned view coefficients.
-  const xyz=new Int16Array(vertices.length/stride*3);
-  for(let k=0;k<xyz.length;k++) xyz[k]=Math.round(vertices[Math.floor(k/3)*stride+k%3]*1024);
-  return fingerprint(xyz.buffer);
-}
-
-// Fit up = a*east + b*north + c in metres. A strongly planar subject
-// presents its broad side towards (-a,-b,1). Round objects have no preference.
-export function broadside(vertices:Float32Array,size:Float32Array) {
-  let x=0,y=0,z=0,xx=0,xy=0,yy=0,xz=0,yz=0,zz=0;
-  const n=vertices.length/stride;
-  for(let i=0;i<vertices.length;i+=stride){
-    const e=vertices[i]*size[0],u=vertices[i+1]*size[2],v=-vertices[i+2]*size[1];
-    x+=e;y+=v;z+=u;
-    xx+=e*e;xy+=e*v;yy+=v*v;xz+=e*u;yz+=v*u;zz+=u*u;
-  }
-  xx-=x*x/n;xy-=x*y/n;yy-=y*y/n;xz-=x*z/n;yz-=y*z/n;zz-=z*z/n;
-  const det=xx*yy-xy*xy;
-  if(det<=1e-8 || zz<=1e-8) return;
-  const a=(xz*yy-yz*xy)/det,b=(yz*xx-xz*xy)/det;
-  if((xz*a+yz*b)/zz<.82 || Math.hypot(a,b)<.27) return;
-  return Math.atan2(-a,-b);
+  return {size,id,outline,profile,facing,packet:{bytes,subject,seconds}};
 }
 
 async function generate(subject:string,seed:number,signal:AbortSignal) {
@@ -658,7 +629,9 @@ export function surfaces(a:Atlas,io=local){
     if(closed || shapes.has(id) || failed.has(id) || !validId(id)) return;
     const task=io.read(id).then(async({bytes,subject,seconds:elapsed}:Packet)=>{
       if(closed) return;
-      const shape=decodeSurface(bytes,climate,subject);
+      const packet=io===local?await prepareAsync(bytes,true):undefined;
+      if(closed)return;
+      const shape=packet?materialize(packet.surface,climate,subject,packet.normal):decodeSurface(bytes,climate,subject);
       shapes.set(id,shape);revision++;
       if(roots.has(id)){
         if(typeof elapsed==="number" && Number.isFinite(elapsed))

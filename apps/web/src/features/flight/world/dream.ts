@@ -18,7 +18,7 @@ export function build(r:Recipe) {
   const shapes={
     bloom:new T.IcosahedronGeometry(.5,0),water:new T.CylinderGeometry(.5,.5,1,80), grass:new T.ConeGeometry(.5,1,4),
     ridge:new T.DodecahedronGeometry(.5,1),gable:new T.CylinderGeometry(1,1,1,3),
-    crops:new T.BoxGeometry(), stem:new T.CylinderGeometry(.3,.5,1,4),
+    crops:new T.BoxGeometry(), furniture:new T.BoxGeometry(),stem:new T.CylinderGeometry(.3,.5,1,4),
     box:new T.BoxGeometry(), glass:new T.BoxGeometry(), pane:new T.BoxGeometry(), slab:new T.BoxGeometry(),
     trunk:new T.CylinderGeometry(.32,.5,1,9), crown:new T.DodecahedronGeometry(.5,1),
     spire:new T.ConeGeometry(.5,1,10), leaf:new T.ConeGeometry(.5,1,9),
@@ -105,11 +105,50 @@ export function build(r:Recipe) {
     }
     add(0,0,13,40,40,.15,0xd4d5cd,"slab");
     for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++) add(i*6,j*6,12.88,3,.7,.11,0xfff4da,"glass");
-    if(r.kind==="class") {
+    if(r.kind==="class" && r.layers?.includes("desks")) {
+      // A pair of students share a desk. All dimensions use the same metres
+      // as the people and airframe. Use a plain finish rather than masonry.
+      const part=(x:number,y:number,z:number,w:number,d:number,h:number,c:number)=>
+        add(x,y,z,w,d,h,c,"furniture");
+      const frame=0x36434b,oak=0xc99361,seat=0x365869;
+      const board=17.96;
+      part(0,board,1.05,11,.14,2.26,0x234b42);
+      for(const z of [.98,3.31])part(0,board,z,11.16,.24,.07,frame);
+      for(const x of [-5.54,0,5.54])part(x,board,1.05,.08,.16,2.26,frame);
+      part(0,board-.13,.95,11,.3,.04,0xb0b4b2);
+      for(const x of [-4.35,1.2,3.52])part(x,board-.2,.99,.14,.025,.024,0xede9d6);
+      for(const sign of [-1,1]) {
+        // Continuous central and side aisles. Leave a cross aisle between
+        // the two banks of seats and open space for the instructor.
+        for(let col=0;col<6;col++)for(let row=0;row<9;row++) {
+          const x=sign*(3.6+col*2.04+(col>=3?1.54:0)),y=-8.4+2.1*row+(row>=5?1.32:0);
+          part(x,y,.715,1.62,.64,.045,oak);
+          part(x,y+.27,.41,1.48,.04,.3,0xaf794e);
+          for(const side of [-1,1]){
+            const support=x+side*.73,cx=x+side*.402,cy=y-.65;
+            part(support,y,0,.06,.55,.045,frame);
+            part(support,y,.045,.055,.09,.67,frame);
+            part(cx,cy,.423,.445,.425,.042,seat);
+            part(cx,cy-.205,.568,.445,.036,.28,seat);
+            for(const dx of [-.18,.18]){
+              part(cx+dx,cy-.18,0,.03,.03,.76,frame);
+              part(cx+dx,cy+.18,0,.03,.03,.423,frame);
+            }
+            if(random()<.34){
+              part(cx,y,.76,.31,.235,.02,choose(palette));
+              part(cx,y,.78,.3,.223,.004,0xf8efda);
+            }
+          }
+        }
+      }
+      part(-3.4,14,0,1.03,.63,1.02,0x955f3e);
+      part(-3.4,14,1.02,1.19,.75,.06,oak);
+      place(0,board,2.2,"Chalkboard","黑板",9);
+    } else if(r.kind==="class") {
       add(0,18,2,19,.45,5,0x235448);
       for(let j=0;j<3;j++) for(let k=0;k<6;k++)
         add(-6+k*2.2,17.75,3.4+j,random()*1.5+.6,.06,.065,0xece6da);
-      for(let i=-3;i<=3;i++) if(i) for(let j=-2;j<=2;j++) {
+      if(!r.layers?.includes("empty"))for(let i=-3;i<=3;i++) if(i) for(let j=-2;j<=2;j++) {
         const x=i*4.3,y=j*4;
         add(x,y,1.02,2.8,1.42,.14,0xcd8e59);
         for(const k of [-1,1]) add(x+k*1.21,y,0,.12,1.2,1.02,0x394654);
@@ -117,7 +156,21 @@ export function build(r:Recipe) {
         add(x,y-1.98,.62,1.4,.13,.83,0x40556a);
       }
       place(0,18,4.4,"Chalkboard","黑板",10);
-    } else {
+    } else if(r.layers?.includes("bed")){
+      // Keep a clear approach to both sides of the bed, with the headboard
+      // against the back wall and the aisle towards the launch point.
+      add(0,11.8,0,10,12,.96,0x724534);
+      add(0,18.05,0,10.6,.82,3.95,0x7c5946);
+      add(0,11.8,.96,9.8,11.95,.74,0xf6edde);
+      add(0,10,1.7,9.8,8.35,.46,0x528993);
+      for(const sign of [-1,1]){
+        add(sign*2.42,16,1.7,4.25,2.45,.67,0xfff3db);
+        add(sign*7.4,16,0,3,3.1,2,0x804e31);
+        add(sign*7.4,16,2,.19,.19,1.3,0xb09361,"round");
+        add(sign*7.4,16,3.3,1.58,1.58,1.4,0xffdfa6,"round");
+      }
+      place(0,11,2,"Bed","床",12);
+    } else if(!r.layers?.includes("empty")){
       add(0,11,0,14,4,1.28,choose(palette));
       add(0,12.85,1.28,14,.68,2,0x547481);
       for(let i=-2;i<=2;i++) add(i*2.7,11,1.28,2.61,3,.58,0x7897a0);
@@ -219,7 +272,7 @@ export function build(r:Recipe) {
       add(x,y,0,.13,.18,.13+random()*.24,choose(trees),"grass",true);
     }
   }
-  const count=inside?1:r.density*3;
+  const count=inside?(r.layers?.includes("vacant")?0:1):r.density*3;
   for(let i=0;i<count;i++) {
     const x=inside?1.3:(i%2?1.4:-1.4),y=inside?-5:i*16+8+(r.kind==="fairy" && i>=3?34:0);
     actors.push({from:point(x,y),to:point(x,y+(inside?5:14)),speed:.77+random()*.61,kind:i%2?2:0,radius:.37,size:1.8});

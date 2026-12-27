@@ -24,11 +24,14 @@ import {
   type Place,
   type Point,
   type Stop,
-  identifySite,
+  type Landmark,
+  siteNames,
+  isVisual,identifySite,
 } from "../world/space";
 
 import {elevation} from "../world/atlas";
 import {colorName} from "../world/mind";
+import {breeze,phase,sunlight} from "../world/geography";
 import type {Vision} from "../view/vision";
 import { Approach, Frontier, localize, odometry, navigate, register, trustMatch, Revisits, type Fix, type Scan } from "./scout";
 
@@ -146,7 +149,7 @@ export type Command =
   | { kind:"reorder"; from:number; to:number; key:string }
   | { kind: "detour"; stop: Stop }
   | { kind: "cancel" | "cancelReturn" }
-  | { kind:"scout"; blind?:boolean; seek?:boolean; history?:Point[] }
+  | { kind:"scout"; blind?:boolean; seek?:boolean; target?:Landmark; pacing?:number[]; history?:Point[] }
   | { kind: "turn"; degrees: number }
   | { kind: "focus"; point?: Point; actor?:number }
   | { kind:"race"; gates:Point[] }
@@ -210,6 +213,10 @@ export const initial = (home: Point) => ({
   corrections:0,
   revisits:0,
   seek:false,
+  target:undefined as Landmark|undefined,
+  inspected:[] as Point[],
+  sightings:0,
+  pacing:[] as number[],
   found:false,
   sweeps: 0,
   best: undefined as (Stop & {rank:number}) | undefined,
@@ -222,6 +229,7 @@ export const initial = (home: Point) => ({
   recommendations: 0,
   limited: 0,
   range: [] as number[],
+  rangeLimit:0,
   actors: [] as Point[],
   light: 1,
   wet: 0,
@@ -337,7 +345,7 @@ export function crossedGate(origin:Point,gate:Point,p:Point,v:Point,dt:number) {
 
 // Reject a merely exposed thumbnail for a named landmark. Keep ordinary
 // survey frames separate, since they can still carry range information.
-export const minimumPhoto = (stop?:Stop) => stop?.place && stop.look ? 30 : 10;
+export const minimumPhoto = (stop?:Stop) => (stop?.place || stop?.identify) && stop.look ? 30 : 10;
 export const documented = (stop:Stop) => !!stop.shot && stop.takenAt!==undefined &&
   Number.isFinite(stop.quality) && stop.quality!>=minimumPhoto(stop) &&
   (!stop.identify || stop.observed===stop.identify);
@@ -470,7 +478,43 @@ export class Pilot {
         Number.isFinite(cmd.quality) && cmd.quality>=minimumPhoto(goal));
       const detected=cmd.subject?.landmark;
       const observed=detected && Number.isFinite(detected.score) && detected.score>=.88 &&
-        detected.score<=1 ? identifySite(detected.name) : undefined;
+        detected.score<=1 ? (detected.source==="clip" && isVisual(detected.name) ?
+          detected.name : identifySite(detected.name)) : undefined;
+      if(s.target && goal?.look && s.tracking && s.blind){
+        const fix=s.fix;
+        const range=s.range[12],look=goal.look;
+        const fresh=fix && fix.confidence>=.65 && !s.dropoutUntil && s.t>=s.scan && s.t-s.scan<.14;
+        const approach=fix && flat(fix.p,goal)<.5 && Math.abs(angle(towards(fix.p,look)-s.yaw))<.08;
+        const aligned=fresh && approach && range>1 && range<Math.min(36,s.sight) &&
+          flat(offset(fix.p,s.yaw,range),look)<4;
+        const accepted=usable && aligned && observed===s.target && (cmd.quality??0)>=30;
+        if(accepted){
+          goal.takenAt=s.t;
+          goal.quality=cmd.quality;
+          goal.observed=observed;
+          s.photos++;
+          s.sightings++;
+          const previous=s.done.find(q=>q.observed===s.target && q.look && flat(q.look,look)<.25 &&
+            documented(q) && q.takenAt!<s.t && flat(q,goal)>1.7);
+          if(previous && goal.review){
+            s.reviews++;
+            s.found=true;
+            s.best={...goal,rank:cmd.quality!};
+            s.survey=0;
+            this.advance();
+            return;
+          }
+        }
+        if(!cmd.ok && cmd.quality===undefined){
+          s.failed=true;
+          this.home();
+          this.say("Could not save search photo · returning","无法保存搜寻照片，正在返航");
+          return;
+        }
+        if(!goal.review && this.retry())return;
+        this.advance();
+        return;
+      }
       const expected=goal?.identify ?? (this.w.field.atlas && goal?.place && identifySite(goal.name));
       const mismatch=usable && expected && observed!==expected && (!!goal?.identify || !!observed);
       if (mismatch) {
@@ -576,13 +620,14 @@ export class Pilot {
       return;
     }
     if (cmd.kind === "scout") {
+      if(cmd.target && (!cmd.blind || (!isVisual(cmd.target) && !identifySite(cmd.target)) || !this.w.field.atlas || this.w.indoor))return;
       if (s.armed || s.energy<=20) {
         this.say("Start on the ground with over 20% charge","请落地并充电至 20% 以上");
         return;
       }
       // Seek low facades at window height. A wider outdoor survey can
       // cross the canopy of smaller trees and see further.
-      const z=Math.min(this.w.indoor?3:cmd.seek?3.1:9,this.w.field.ceiling??110);
+      const z=Math.min(this.w.indoor?3:cmd.target?(cmd.target==="Footbridge"?3.1:isVisual(cmd.target)?8:12):cmd.seek?3.1:9,this.w.field.ceiling??110);
       const lift={...s.p,z};
       if(cmd.blind) {
         if(peak(this.w.field,s.p,lift,.95,true)>.25) {
@@ -600,9 +645,12 @@ export class Pilot {
         this.say("Local odometry · no GPS or prior map","无 GPS 探索 · 从起点测距建图");
       }
       if (cmd.blind || this.command({kind:"go",stops:[lift],home:true})) {
+        this.levels=[];
         s.survey=8;
         s.tracking=true;
-        s.seek=!!cmd.seek;
+        s.seek=!!cmd.seek || !!cmd.target;
+        s.target=cmd.target;
+        s.pacing=cmd.pacing?.slice(0,8)??[];
         s.scans=[];
         s.history=cmd.blind?[]:cmd.history?.slice(-64)??[];
         this.frontier=new Frontier();
@@ -921,10 +969,30 @@ export class Pilot {
       return false;
     }
     const p=fix.p;
+    if(this.levels.length){
+      // During ascent we can cross the whole silhouette of a short object.
+      // Start mapping at the middle of the best measured vertical segment.
+      // Return down the already cleared launch column before opening a map.
+      const candidates=this.levels;
+      this.levels=[];
+      if(isVisual(s.target) && s.blind && !s.scans.length && flat(p,s.origin)<.4){
+        const best=candidates.sort((a,b)=>b.score-a.score)[0];
+        const band=candidates.filter(q=>Math.abs(q.depth-best.depth)<2.5 && q.score>=best.score*.65)
+          .sort((a,b)=>a.z-b.z);
+        const z=band[Math.floor(band.length/2)].z;
+        if(band.length>=3 && z>=2.7 && z<p.z-.6){
+          const q={...p,z};
+          s.stops.push(q);s.route=[q];s.phase="cruise";
+          s.wait=s.settled=s.coverage=0;
+          this.say("Rechecking a lower return","下降至测距候选高度重观");
+          return true;
+        }
+      }
+    }
     const scan:Scan={p,hits:[],shots:s.photos,beams:[],yaw:s.yaw};
     // A denser depth sweep at each station. Moving returns end a ray
     // but do not become walls. Upper range is capped by the active sensor.
-    const max=Math.min(24,lidar(this.c)?55:s.sight);
+    const max=Math.min(s.target?36:24,lidar(this.c)?55:s.sight);
     scan.reach=max;
     for(let i=-36;i<=36;i++) {
       const yaw=s.yaw+i*.035;
@@ -950,7 +1018,7 @@ export class Pilot {
       s.trail.push({...p});
     }
     // Reject an unsafe candidate without losing the remaining measured options.
-    const next=this.frontier.choose(p,s.yaw,s.explored,s.sight,s.discoveries,q=>{
+    const permitted=(q:Point)=>{
       if(s.blocked.some(b=>flat(b,q)<3))return false;
       // Check the end of the stopping envelope as well as the corridor.
       // A reachable point against a wall can otherwise trigger repeated
@@ -964,12 +1032,47 @@ export class Pilot {
       }
       return peak(this.w.field,s.p,q,1.05,true)<Math.min(s.p.z,q.z)-1 &&
         peak(this.w.field,q,ahead,.65,true)<q.z-.75;
-    },s.history,s.seek && !s.found);
+    };
     const reserve=10+s.trail.reduce((d,q,i)=>d+flat(q,s.trail[i-1]??q),0)*.12;
+    const turnForScan=()=>{
+      s.sweeps++;
+      s.stops.push({...p,heading:angle(s.yaw+2.08)});
+      s.wait=s.settled=0;
+      this.say("Scanning the next sector","转身扫描侧后方");
+      return true;
+    };
+    if(s.target && s.energy>reserve){
+      // A return corridor behind the launch pad needs a second bearing.
+      // Keep the first cone; do not discard it after turning to scan.
+      const v=s.vision;
+      const hint=v?.landmark?.name===s.target && (!isVisual(s.target) || v.landmark.source==="clip") && v.landmark.score>=.88 && v.source &&
+        v.range>1 && v.range<max ? offset(v.source,v.yaw,v.range):undefined;
+      const bearings=s.scans.slice(-1-s.sweeps).map(f=>this.frontier.subjects(f,s.inspected,hint));
+      // Prefer a return reproduced by overlapping sectors over an isolated
+      // cluster on one fringe. This ranks inspections, never identifications.
+      const candidates=bearings.flatMap((items,i)=>items.map(({look,score})=>({
+        look,score:score+(bearings.some((other,j)=>i!==j && other.some(q=>flat(q.look,look)<4))?4:0)
+      }))).sort((a,b)=>b.score-a.score);
+      for(const {look} of candidates){
+        const q=this.frontier.approach(p,look,Math.min(s.sight,20),permitted);
+        if(!q)continue;
+        s.inspected.push(look);
+        s.stops.push({...q,look,shot:true,identify:s.target,name:isVisual(s.target)?s.target.slice(7):this.c.zh?siteNames(s.target)?.[0]:s.target});
+        s.sweeps=0;s.survey--;s.route=[q];s.phase="cruise";
+        s.wait=s.settled=s.coverage=0;
+        this.say("Inspecting a range candidate","正在靠近测距候选，等待画面确认");
+        return true;
+      }
+      // A measured facade may be in front while part of the reverse
+      // braking envelope is still in the blind sector behind us.
+      if(candidates.length && s.sweeps<2)return turnForScan();
+    }
+    const next=this.frontier.choose(p,s.yaw,s.explored,s.sight,s.discoveries,permitted,s.history,s.seek && !s.found);
     // World geometry has veto power only. It cannot nominate a destination.
     if(s.energy>reserve && next) {
       const look=next.look && (s.blind || visible(this.w.field,next.q,next.look)) ? next.look:undefined;
-      s.stops.push({...next.q,look,shot:true,name:this.c.zh?(look?"立面候选":"探索点"):(look?"Facade candidate":"Survey point")});
+      if(s.target) s.stops.push({...next.q,heading:towards(p,next.q)});
+      else s.stops.push({...next.q,look,shot:true,name:this.c.zh?(look?"立面候选":"探索点"):(look?"Facade candidate":"Survey point")});
       s.sweeps=0;
       s.survey--;
       s.route=[next.q];
@@ -977,13 +1080,7 @@ export class Pilot {
       this.say("Following measured free space","沿已测通道探索未知边界");
       return true;
     }
-    if (s.energy>reserve && s.sweeps<2) {
-      s.sweeps++;
-      s.stops.push({...p,heading:angle(s.yaw+2.08)});
-      s.wait=s.settled=0;
-      this.say("Scanning the next sector","转身扫描侧后方");
-      return true;
-    }
+    if (s.energy>reserve && s.sweeps<2)return turnForScan();
     if(!s.photos) s.failed=true;
     s.survey=0;
     return false;
@@ -1005,7 +1102,7 @@ export class Pilot {
             !visible(this.w.field,q,goal.look) || occluded(q,goal.look,this.w.actors,s.actors))) continue;
           s.trail.push({...anchor});
           if(goal.takenAt!==undefined)s.done.push(goal);
-          s.stops[0]={...goal,...q,review:true,takenAt:undefined,quality:undefined};
+          s.stops[0]={...goal,...q,review:true,takenAt:undefined,quality:undefined,observed:undefined};
           s.route=[q];s.capture=0;s.phase="cruise";s.settled=s.wait=0;
           this.say("Reframing from the surveyed corridor","沿实测通道平移，重新观察");
           return true;
@@ -1041,6 +1138,34 @@ export class Pilot {
     }
     if (!goal?.look || goal.action || goal.ring || goal.reshoot) return false;
     const target = goal.look;
+    if(isVisual(goal.identify) && goal.place && !goal.side){
+      // A long object seen end-on may have a perfectly sharp but ambiguous
+      // silhouette. Reacquire its centre from a new bearing, keeping evidence
+      // separate from unsuccessful poses and from the next requested shot.
+      const site=this.w.places.find(p=>p.en===goal.place);
+      const attempts=[...(goal.inspected??[]),{...s.p}];
+      if(!site || s.dropoutUntil || s.energy<=20 || attempts.length>3)return false;
+      const confirmed=s.done.filter(q=>q.place===goal.place && q.observed===goal.identify && documented(q));
+      const anchor=confirmed.at(-1)??attempts[0];
+      const views=confirmed.length?[.5,-.5,.88,-.88,1.45,-1.45]:[1.45,-1.45,.8,-.8,2.3,-2.3];
+      const later=s.stops.slice(1);
+      for(const rotation of views){
+        const next=vantage(this.w.field,anchor,site,site.distance,rotation);
+        if(!next?.look || [...attempts,...confirmed].some(q=>flat(q,next)<=2 ||
+           Math.abs(angle(towards(site,next)-towards(site,q)))<.28) ||
+           later.some(q=>q.place===goal.place && flat(q,next)<=2))continue;
+        const eye=point(next.x,next.y,next.z+.17);
+        if(dist(eye,next.look)>s.sight || !visible(this.w.field,eye,next.look) ||
+           occluded(eye,next.look,this.w.actors,s.actors) ||
+           framing(this.w.field,eye,next.look,this.w.actors,s.actors)<67 ||
+           !this.reachable([next,...later],s.goHome))continue;
+        s.stops[0]={...goal,...next,inspected:attempts};
+        this.plan();
+        this.say("Checking another silhouette","换个方向重新辨认轮廓");
+        return true;
+      }
+      return false;
+    }
     // A second view can lose the silhouette even with an unobstructed ray.
     // Approach from the other side of a confirmed bearing, never reuse its image.
     const prior=goal.identify && goal.place && goal.review && !goal.side &&
@@ -1140,7 +1265,7 @@ export class Pilot {
         s.settled=0;
         return;
       }
-      if (blocked || !visible(this.w.field,eye,g.look) || dist(eye,g.look)>s.sight) {
+      if (blocked || (!s.blind && !visible(this.w.field,eye,g.look)) || dist(eye,g.look)>s.sight) {
         if (this.retry()) return;
         s.failed = true;
         this.home();
@@ -1160,7 +1285,11 @@ export class Pilot {
     }
     s.wait=0;
     if (g.look) {
-      s.coverage=framing(this.w.field,point(s.p.x,s.p.y,s.p.z+.17),g.look,this.w.actors,s.actors);
+      if(s.blind){
+        const d=flat(s.fix?.p??s.p,g.look);
+        s.coverage=!s.dropoutUntil && s.t>=s.scan && s.t-s.scan<.14 && s.range.length===25?
+          Math.round(100*s.range.slice(11,14).filter(r=>r>=d-.6).length/3):0;
+      }else s.coverage=framing(this.w.field,point(s.p.x,s.p.y,s.p.z+.17),g.look,this.w.actors,s.actors);
       if (s.coverage<45) {
         if (this.retry()) return;
         s.failed=true;
@@ -1171,6 +1300,7 @@ export class Pilot {
     }
     s.capture=++s.iteration;
   }
+  private levels:{z:number;depth:number;score:number}[]=[];
   private sensed=-1;
   private approach=new Approach();
   private match?:{p:Point; yaw:number; ranges:number[]; range:number; sequence:number; t:number};
@@ -1184,7 +1314,9 @@ export class Pilot {
     const s = this.s,
       c = this.c;
     s.day = (c.hour + (c.cycle ? s.t / 3600 : 0)) % 24;
-    s.light = this.w.indoor ? .94 : clamp(0.25 + Math.sin(((s.day - 6) * Math.PI) / 12), 0.02, 1);
+    const earth=this.w.field.atlas?.design.earth;
+    s.light = this.w.indoor ? .94 : earth?sunlight(earth,s.day,phase(earth,c.art?.season,s.armed?s.flight:0)).light:
+      clamp(0.25 + Math.sin(((s.day - 6) * Math.PI) / 12), 0.02, 1);
     const weather: Record<string, number> = { rain: 48, storm: 27, fog: 18, snow: 36, cloud: 110, overcast: 85 };
     s.sight = this.w.indoor ? 54 : (weather[c.weather] ?? 160) * (0.34 + 0.66 * s.light);
     const range = lidar(c) ? 55 : Math.min(36, s.sight);
@@ -1219,6 +1351,7 @@ export class Pilot {
         this.say("Depth recovered · resuming","连续测距已恢复，继续任务");
       }
     }
+    s.rangeLimit=range;
     s.range = Array.from({ length: 25 }, (_, i) => {
       const yaw = s.yaw + (i - 12) * 0.105;
       for (let d = 0.5; d < range; d += 0.5) {
@@ -1233,6 +1366,17 @@ export class Pilot {
       }
       return range;
     });
+    if(isVisual(s.target) && s.blind && !s.dropoutUntil && s.fix.confidence>=.65 &&
+       s.tracking && !s.scans.length && s.phase==="cruise" && s.v.z>.25 &&
+       s.fix.p.z>=2.7 && flat(s.fix.p,s.origin)<.4 && this.levels.length<80){
+      const depth=s.range[12];
+      if(depth>6 && depth<Math.min(34,range)){
+        const width=s.range.slice(8,17).filter(d=>d<range && Math.abs(d-depth)<4).length;
+        const match=s.vision?.landmark;
+        const recognised=match?.name===s.target && match.source==="clip" && match.score>=.88;
+        if(width>=2 || recognised)this.levels.push({z:s.fix.p.z,depth,score:width+(recognised?6:0)});
+      }
+    }
     if(s.blind && !s.dropoutUntil && s.fix.confidence>=.65 && s.armed && s.phase!=="landing" &&
         Math.abs(s.rate)<.6 && Math.abs(s.v.z)<.4 && s.fix.p.z>1) {
       const update=this.revisits.sample({p:s.fix.p,yaw:s.yaw,ranges:s.range,range},s.t,s.returning);
@@ -1295,6 +1439,26 @@ export class Pilot {
       const reading=s.vision && s.vision.label!=="unknown" ? s.vision:undefined;
       s.policy=navigate(s.range,angle(towards(s.fix.p,s.route[0])-s.yaw),s.speed,
         {closing,near:s.vision?.near,detail:reading?.detail,confidence:reading?.confidence,balance:reading?.balance});
+      // Slow to acquire a moving image only when the current centre beam
+      // and the recognized object agree with the surveyed inspection point.
+      const view=s.vision, goal=s.stops[0];
+      if(s.policy && s.target && s.blind && !s.returning && goal?.look && view?.source &&
+         view.landmark?.name===s.target && (!isVisual(s.target) || view.landmark.source==="clip") && view.landmark.score>=.88 &&
+         view.range>0 && view.range<Math.min(25,range) && s.t-view.t<.6 &&
+         flat(offset(view.source,view.yaw,view.range),goal.look)<3.8 &&
+         s.range[12]<range && flat(offset(s.fix.p,s.yaw,s.range[12]),goal.look)<3.8){
+        // Give the camera time for further updates over the last few
+        // metres. Express the acquisition speed in metres/second so a
+        // faster aircraft cannot rush through the observation window.
+        const approach=clamp((s.range[12]-17)/8,0,1);
+        const cruise=Math.max(1,Math.min(this.tuning[0],s.speedLimit,s.fault?3:15,Math.max(2,s.sight/3)));
+        const floor=Math.min(1,2.4/cruise);
+        const cap=floor+(1-floor)*approach*approach*(3-2*approach);
+        if(cap<s.policy.throttle){
+          s.policy.visual??={turn:s.policy.turn,throttle:s.policy.throttle};
+          s.policy.throttle=cap;
+        }
+      }
       if(s.policy && s.vision && s.vision.confidence>.68 && s.vision.range>0 && s.vision.range<Math.min(13,s.sight) &&
          (s.vision.label==="canopy" || s.vision.label==="facade")) {
         const cap=s.vision.label==="canopy"?.56:.75;
@@ -1327,6 +1491,7 @@ export class Pilot {
       !s.failed &&
       (!s.race || s.race.time!==undefined) &&
       (!s.seek || s.found) &&
+      (!s.target || (s.sightings>=2 && s.found)) &&
       s.returning &&
       flat(s.p, s.origin) < 0.6 &&
       !s.stops.length &&
@@ -1435,20 +1600,29 @@ export class Pilot {
         const normal = Math.min(approach, Math.max(approach * 0.78, s.learned), limit*(advice?.throttle??1));
         // A command can soften cruise speed on complex legs. It can never
         // move a waypoint, initiate flight, or change a requested speed.
-        const pace=!s.returning && Number.isFinite(g?.pace)?clamp(g!.pace!, .85,1):1;
+        const proposed=g?.pace??(s.tracking?s.pacing[7-s.survey]:undefined);
+        const pace=!s.returning && Number.isFinite(proposed)?clamp(proposed!, .85,1):1;
         const guided=Math.min(normal,limit*pace);
         const hazard=advice && Math.abs(angle(yaw-s.yaw))<.33 ?
           clamp((s.caution-.32)/.48,0,1):0;
-        const speed=Math.min(guided,limit*(1-.42*hazard));
+        // Let the forward sensors see a new bearing before accelerating
+        // into it. Keep the final alignment and vertical lift independent.
+        const headingError=angle(yaw-s.yaw);
+        const facing=clamp((1.55-Math.abs(headingError))/1.14,0,1);
+        const turnCap=s.blind && d>.8 ? limit*facing : limit;
+        // Forward depth cannot steer a U-turn. Adding a correction before
+        // wrapping at pi reverses the chosen turn at every new sensor tick.
+        const influence=facing*clamp((d-2)/5,0,1);
+        const speed=Math.min(guided,turnCap,limit*(1-.42*hazard));
         if(s.lastRisk!==s.scan){
           s.lastRisk=s.scan;
           if(guided<normal-.005)s.languageAdjustments++;
-          if(speed<guided-.005)s.riskAdjustments++;
+          if(speed<Math.min(guided,turnCap)-.005)s.riskAdjustments++;
         }
         if(advice?.visual && s.visualStamp!==s.scan &&
-          ((Math.abs(advice.visual.turn-advice.turn)*clamp((d-2)/5,0,1)>.001) ||
+          ((Math.abs(advice.visual.turn-advice.turn)*influence>.001) ||
           (speed<Math.min(approach,Math.max(approach*.78,s.learned),limit*advice.visual.throttle,
-            limit*pace,limit*(1-.42*hazard))-.005 &&
+            limit*pace,turnCap,limit*(1-.42*hazard))-.005 &&
            advice.throttle<advice.visual.throttle))) {
           s.visualControl++;s.visualStamp=s.scan;
         }
@@ -1457,7 +1631,7 @@ export class Pilot {
         vy = Math.cos(yaw) * speed;
         vz = clamp((q.z - nav.z) * 1.6, -3.8, 4.5);
         // Blend into yaw, never move the track outside its validated corridor.
-        if (d > 0.8) rate = angle(yaw - s.yaw + (advice?.turn??0)*clamp((d-2)/5,0,1)) * 2.6;
+        if (d > 0.8) rate = (headingError+(advice?.turn??0)*influence)*2.6;
         else if (!s.returning && g?.look) rate = angle(towards(nav, g.look) - s.yaw) * 2.6;
         if (dist(nav, q) < 0.23 && Math.hypot(v.x, v.y, v.z) < 0.6) s.route.shift();
       } else if (s.returning || g) {
@@ -1609,8 +1783,8 @@ export class Pilot {
       if (floor > 0.25 && vz < 0 && p.z - floor < 1 + (v.z * v.z) / 10) vz = 0;
     }
     const gust = (this.w.indoor?0:c.wind) * (0.48 + 0.23 * Math.sin(s.t * 0.6) + 0.1 * Math.cos(s.t * 2.2));
-    const windX = gust * 0.31,
-      windY = gust * 0.16;
+    const windX = gust * breeze.east,
+      windY = gust * breeze.north;
     // Relative airflow sets drag and battery demand. The assisted controller
     // compensates drag within its existing acceleration limit.
     const airX=v.x-gust*.89,airY=v.y-gust*.46;

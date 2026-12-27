@@ -4,7 +4,7 @@ import { disposeScene } from "../../autonomy/scene";
 import { watchSurface } from "../../autonomy/observer";
 import { angle, clamp, flat, height, offset, point, visible, towards, type Viewpoint } from "../world/space";
 import { environment, vec, training } from "./environment";
-import { recognize, fabricColor, retina } from "./vision";
+import { compareFrame, recognize, fabricColor, retina, imageDepth } from "./vision";
 import { optics, type State, type Config } from "../control/pilot";
 import { span, type Design } from "../world/atlas";
 import { aircraft, type loadWorld } from "../world/load";
@@ -87,6 +87,23 @@ export async function camera(
     throw new Error("Closed");
   }
   const render = new T.WebGLRenderer({ canvas, powerPreference: "high-performance", antialias: true });
+  // draw() submits shader compilation and texture transfers asynchronously.
+  // Avoid queuing more complete scenes behind an unfinished first frame.
+  const gl=render.getContext() as WebGL2RenderingContext;
+  let first:WebGLSync|null=null,deadline=0;
+  function warmup(){
+    if(!stream || !gl.fenceSync)return;
+    first=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    deadline=performance.now()+3000;
+    gl.flush();
+  }
+  function warming(cancel=false){
+    if(!first)return false;
+    if(!cancel && !gl.isContextLost() && performance.now()<deadline &&
+      gl.clientWaitSync(first,0,0)===gl.TIMEOUT_EXPIRED)return true;
+    gl.deleteSync(first);first=null;
+    return false;
+  }
   const anisotropy = Math.min(8, render.capabilities.getMaxAnisotropy());
   view.scene.traverse(o => {
     if (!(o instanceof T.Mesh)) return;
@@ -293,6 +310,27 @@ export async function camera(
   const pixels=new Uint8Array(96*54*4);
   const feed=new T.WebGLRenderTarget(96,54);
   feed.texture.colorSpace=T.SRGBColorSpace;
+  // The display and the sensor use different tone mapping/output programs.
+  // Precompile the offscreen variant before enabling input. This submits no
+  // observations and never holds the sensor target across an async boundary.
+  async function prepare(s:State,c:Config,l:Lens) {
+    if(!stream && !w.indoor)return;
+    // Populate the streamed terrain, light rig and vegetation before asking
+    // Three for their shader variants. An empty scene misses most programs.
+    stream?.update(s,c,false,l.quality);
+    env.update(s,c,vec(s.p),false,l.quality);
+    render.shadowMap.enabled=env.sun.castShadow=l.quality>=2;
+    render.shadowMap.type=T.PCFSoftShadowMap;
+    const before=render.getRenderTarget();
+    let compiling:Promise<unknown>;
+    try {
+      render.setRenderTarget(feed);
+      compiling=render.compileAsync(scene,optical);
+    } finally {
+      render.setRenderTarget(before);
+    }
+    await compiling;
+  }
   // Mission photos share the sensor's aspect, never the shape of the app
   // window. Keep the view and the low-resolution recognition pass independent.
   let still:T.WebGLRenderTarget|undefined;
@@ -331,7 +369,7 @@ export async function camera(
           return {index,uv:vec(target).project(optical),target};
         }).find(({uv,target})=>uv.z>0 && uv.z<1 && Math.abs(uv.x)<.95 && Math.abs(uv.y)<.9 &&
           visible(w.field,{...s.p,z:s.p.z+.17},target));
-      const depth=s.range[12]<s.sight-.01?s.range:[];
+      const depth=imageDepth(s),query=s.target ?? s.stops[0]?.identify;
       return render.readRenderTargetPixelsAsync(feed,0,0,96,54,pixels).then(()=>{
         sample?.(retina(pixels,96,54));
         const observation=recognize(pixels,96,54,depth,!!w.field.atlas && !w.indoor,true);
@@ -344,7 +382,7 @@ export async function camera(
           const color=fabricColor([pixels[i],pixels[i+1],pixels[i+2]]);
           if(color) observation.person={index,color};
         }
-        return observation;
+        return compareFrame(observation,query,pixels,true);
       });
     } finally {
       render.setRenderTarget(before);
@@ -371,6 +409,7 @@ export async function camera(
     width = 0,
     high = 0,
     economy = false,
+    adaptive = false,
     quality = -1,
     scale = 0;
   const pickActor=(x:number,y:number)=>{
@@ -436,6 +475,7 @@ export async function camera(
         width !== canvas.clientWidth ||
         high !== canvas.clientHeight ||
         economy !== compact ||
+        adaptive !== l.adaptive ||
         quality !== l.quality ||
         scale !== l.scale
       ) {
@@ -447,13 +487,21 @@ export async function camera(
         const ratio=[0.58, 0.8, 1, Math.min(1.6, devicePixelRatio), scale][quality];
         render.setPixelRatio(economy?Math.min(ratio,Math.sqrt(330000/(width*high))):ratio);
         render.setSize(width, high, false);
-        const shadowSize=quality>=3?2048:1024;
+        adaptive=l.adaptive;
+        // Changing the directional shadow count forces Three to compile
+        // every lit shader again on the flight thread. Reuse the existing
+        // program and texture when adaptive resolution lowers the tier.
         const shadow=env.sun.shadow;
+        const dynamic=quality>=2;
+        const keep=!!stream && adaptive && !!shadow.map && render.shadowMap.enabled;
+        const shadowSize=dynamic?(quality>=3?2048:1024):shadow.mapSize.x;
         if(shadow.mapSize.x!==shadowSize) {
           shadow.map?.dispose();shadow.map=null;
           shadow.mapSize.set(shadowSize,shadowSize);
         }
-        render.shadowMap.enabled = env.sun.castShadow = quality >= 2;
+        render.shadowMap.enabled = env.sun.castShadow = dynamic || keep;
+        shadow.autoUpdate=dynamic;
+        shadow.intensity=dynamic?1:0;
         render.shadowMap.type = T.PCFSoftShadowMap;
       }
       if (cut) {
@@ -546,7 +594,15 @@ export async function camera(
     const skyline=here+(there-here)*blend*blend*(3-2*blend);
     const rise=clamp(1-s.p.z/26,0,1);
     const reveal=rise*rise*(3-2*rise);
-    const opening=exterior?clamp(1-s.p.z/10,0,1):0;
+    const lowHeight=exterior?clamp(1-s.p.z/12,0,1):0;
+    const opening=lowHeight*lowHeight*(3-2*lowHeight);
+    // Fit the launch landmark above the aircraft, clear of the mode switcher.
+    // Weight by bearing and range to ease out as we turn or leave the pad.
+    const site=exterior && w.places[0];
+    const elevation=site?Math.atan2(site.z*1.86-s.p.z,flat(s.p,site)+3.6):0;
+    const frameTop=site?opening*(1-skyline)*clamp((elevation-.24)/.43,0,1)*
+      Math.max(0,Math.cos(angle(towards(s.p,site)-yaw-l.pan*unit)))**4*
+      clamp(1-flat(s.p,w.home)/27,0,1):0;
     // Protect horizontal coverage in narrow windows, including after takeoff.
     const portrait=exterior?clamp((1.12-cam.aspect)/.68,0,1):0;
     // Pull back from a broad obstruction, with damping for the half-metre
@@ -556,7 +612,7 @@ export async function camera(
       clamp((16-Math.max(s.range[10],s.range[12],s.range[14]))/12,0,1):0;
     if(!photo) framing=cut?wall:framing+(wall-framing)*(1-Math.exp(-dt*2.75));
     const retreat=chase?framing:0;
-    const wide=skyline*(12+9*reveal)+(1-skyline)*9*opening+portrait*(31-11*skyline)+retreat*12;
+    const wide=skyline*(12+9*reveal)+(1-skyline)*9*opening+portrait*(31-11*skyline)+retreat*12+frameTop*13;
     cam.fov = photo ? optics(c) : clamp((l.fov+wide)/l.zoom*(l.view===1?optics(c)/51:1), 12, 105);
     cam.updateProjectionMatrix();
     guide.visible = scan || (l.trace && !photo && !garage);
@@ -586,7 +642,10 @@ export async function camera(
         lead = 0.17;
       d+=skyline*(1.3+1.2*reveal)+(1-skyline)*opening*.86+retreat*2.2;
       up=Math.max(.25,up-skyline*.65*reveal-(1-skyline)*.39*opening)+retreat*.72;
-      lead+=skyline*(.15+1.35*reveal)+(1-skyline)*opening*.58;
+      // A floating subject has no base at ground level. Leave room for
+      // its upper silhouette and the full oscillation under the HUD.
+      const hover=exterior?clamp((exterior.design.motifs[0].lift??0)/10,0,1):0;
+      lead+=skyline*(.15+1.35*reveal)+(1-skyline)*opening*.58+frameTop*(.39+.37*hover);
       d+=portrait*2.1;
       lead+=portrait*.33;
       if (l.view === 2) {
@@ -625,7 +684,11 @@ export async function camera(
           .add(new T.Vector3(5, 0, 3))
           .setY(1.65);
       const top = l.view === 6 || l.shot === 5;
-      if (top) q.copy(focus).add(new T.Vector3(0, 32, 0));
+      if (top) {
+        q.copy(focus).add(new T.Vector3(0,32,0));
+        // Look from below any floating island, canopy or bridge overhead.
+        if(w.field.atlas)clear(focus,q);
+      }
       if (!top) {
         clear(focus, q);
         // When a wall closes in, raise the observer before it clips into
@@ -742,6 +805,7 @@ export async function camera(
   }
   return {
     simplified:drone.userData.simplified===true,
+    prepare,warmup,warming,
     secondScreen,
     headset,
     immersive:()=>presenting,
@@ -762,6 +826,7 @@ export async function camera(
     },
     dispose() {
       closed=true;renderFrame=undefined;
+      warming(true);
       void helmet?.end().catch(()=>undefined);
       closeMirror();
       feed.dispose();

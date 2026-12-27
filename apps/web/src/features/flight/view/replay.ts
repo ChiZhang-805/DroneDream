@@ -103,12 +103,16 @@ export class Quality {
     if(this.samples.length<3) return;
     const steady=this.samples.sort((a,b)=>a-b)[1];
     this.recommended=clamp(l.quality+(steady<.48?-2:steady<.78?-1:steady>.98?1:0),0,3);
-    this.tier=Math.min(this.tier,this.recommended);
+    if(this.tier>this.recommended){
+      // The same three samples also feed update(). Don't downgrade twice.
+      this.tier=this.recommended;
+      this.pressure=this.recovery=0;
+    }
   }
   private pressure = 0;
   private recovery = 0;
   tier = 3;
-  update(l: Lens, fps: number, busy: boolean) {
+  update(l: Lens, fps: number, busy: boolean, airborne=false) {
     // A saturated graphics queue can take longer than a normal sampling
     // window. Only adapt the spectator pass, never observation photos.
     if(!l.adaptive || l.quality===4){
@@ -129,7 +133,10 @@ export class Quality {
     const target = Math.min(60,l.fps || 60);
     this.pressure = fps < target*.74 ? this.pressure+1 : 0;
     this.recovery = fps > target*.93 ? this.recovery+1 : 0;
-    if (this.pressure >= 3 || this.recovery >= 10) {
+    // A reduced resolution reaching 60 fps is not evidence the original
+    // resolution can sustain it. Probe above the benchmark only on the ground.
+    const ceiling=airborne?Math.min(l.quality,this.recommended??l.quality):l.quality;
+    if (this.pressure >= 3 || (this.recovery >= 10 && this.tier<ceiling)) {
       this.tier = clamp(this.tier + (this.pressure ? -1 : 1),0,l.quality);
       this.pressure = this.recovery = 0;
     }

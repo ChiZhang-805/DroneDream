@@ -180,7 +180,6 @@
     .dd-dock,
     .dd-modes,
     .dd-lenses,
-    .dd-view,
     .dd-command form,
     .dd-panel,
     .dd-start,
@@ -211,7 +210,6 @@
 }
 .dd-header,
 .dd-status,
-.dd-view,
 .dd-center,
 .dd-command,
 .dd-lenses,
@@ -287,9 +285,8 @@
   gap: 8px;
 }
 .dd-flight .dd-modes button { font-weight: 650; padding-inline: 12px; }
-.dd-flight .dd-modes button[aria-pressed="true"] { background: var(--mint); }
 .dd-flight .dd-modes button:focus-visible { outline-offset: 1px; }
-.dd-center:has(> .dd-guide:only-child) { top: 88px; }
+.dd-center:has(> .dd-welcome) { top:auto; bottom:calc(90px + env(safe-area-inset-bottom)); }
 .dd-dock,
 .dd-lenses {
   display: grid;
@@ -314,17 +311,6 @@
     0 1px 5px #000,
     0 1px 14px #001a28;
 }
-.dd-perf {
-  position: static;
-  white-space: nowrap;
-  font-size: 13px;
-  color: #f5fafb;
-  word-spacing: 2px;
-  font-variant-numeric: tabular-nums;
-}
-.dd-perf span {
-  margin-right: 10px;
-}
 .dd-center,
 .dd-command {
   left: 50%;
@@ -348,17 +334,13 @@
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
-.dd-status b {
-  max-width: 120px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.dd-status .dd-stats {
+  gap: 14px;
+  margin: 0;
 }
-.dd-status div {
-  gap: 12px;
-}
-.dd-status span {
+.dd-status .dd-stats span {
   gap: 5px;
+  white-space: nowrap;
 }
 .dd-status svg,
 .dd-award {
@@ -404,21 +386,65 @@
 .dd-replay input {
   flex: 1;
 }
-.dd-view {
-  right: 26px;
-  bottom: 26px;
-  display: flex;
-  align-items: center;
-  padding: 3px;
+.dd-flight {
+  --stick-size: clamp(92px, min(11vw, 17vh), 138px);
 }
-.dd-view select {
-  border: 0;
-  background: none;
-  min-width: 113px;
-  padding-left: 12px;
+.dd-stick {
+  position: absolute;
+  width: var(--stick-size);
+  aspect-ratio: 1;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+  color: #fff;
+  background:
+    radial-gradient(ellipse at 30% -10%, #ffffff4a, transparent 58%),
+    linear-gradient(145deg, #2136405c, #0f26365c);
+  border: 1px solid #ffffff63;
+  box-shadow: 0 5px 18px #05132130, inset 1px 1px 1px #ffffff95,
+    inset -1px -1px 2px #ffffff45, inset 0 -4px 12px #ffffff1c;
+  backdrop-filter: blur(13px) saturate(150%);
 }
-.dd-view svg {
-  width: 18px;
+.dd-flight .dd-stick svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  filter: drop-shadow(0 1px 2px #071c30aa);
+}
+.dd-stick i {
+  width: 37%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 37% 12%, #fff, transparent 52%),
+    linear-gradient(145deg, #f6fffcdf, #b3e1d4a1 75%, #ffffffcc);
+  border: 1px solid #fff9;
+  box-shadow: 0 3px 7px #061b2859, inset 0 1px 2px white, inset 0 -2px 5px #ffffff8f;
+  transform: translate(var(--dx, 0),var(--dy, 0));
+  transition: transform 230ms cubic-bezier(.23, 1.45, .37, 1);
+}
+.dd-stick[data-dragging] { cursor: grabbing; border-color: var(--mint); }
+.dd-stick[data-dragging] i { background-color: var(--mint); transition: none; }
+@media (prefers-reduced-transparency: reduce) {
+  .dd-stick { background: #213640; backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .dd-stick i { background: ButtonText; }
+}
+.dd-command > span {
+  max-width: min(42vw, 520px);
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+}
+@keyframes dd-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .dd-command .dd-caption { animation: dd-fade 230ms ease-out both; }
+  .dd-command .dd-caption.leaving { animation: dd-fade 150ms ease-in reverse both; }
 }
 .dd-flight .dd-panel {
   left: 181px;
@@ -571,7 +597,7 @@
 .dd-restore:focus {
   opacity: 1;
 }
-.dd-flight.hud-1 :is(.dd-header, .dd-dock, .dd-lenses, .dd-perf, .dd-panel, .dd-command, .dd-view) {
+.dd-flight.hud-1 :is(.dd-header, .dd-dock, .dd-lenses, .dd-panel, .dd-command) {
   display: none;
 }
 @media (max-width: 1100px) {
@@ -592,9 +618,13 @@
   .dd-status {
     padding: 4px;
   }
-  .dd-stats {
-    font-size: 15px;
+  .dd-flight .dd-status .dd-stats {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 5px 12px;
+    font-size: 13px;
   }
+  .dd-status { bottom: 26px; left: 22px; }
 }
 @media (max-width: 910px) {
   .dd-header {
@@ -602,7 +632,6 @@
   }
   .dd-place span,
   .dd-place i,
-  .dd-stats span:last-child,
   .dd-modes kbd {
     display: none;
   }
@@ -610,7 +639,6 @@
     top: 62px;
   }
   .dd-brand { max-width: none; }
-  .dd-center:has(> .dd-guide:only-child) { top: 136px; }
   .dd-tools button,
   .dd-flight .dd-brand a {
     padding: 0 10px;
@@ -619,19 +647,14 @@
   .dd-status {
     left: 8px;
   }
-  .dd-lenses,
-  .dd-view {
-    right: 8px;
-  }
-  .dd-status,
-  .dd-view {
-    bottom: 10px;
-  }
+  .dd-lenses { right: 8px; }
+  .dd-stick { right: 12px; bottom: max(10px,env(safe-area-inset-bottom)); }
+  .dd-status { bottom: 10px; }
   .dd-brand .dd-place {
     display: none;
   }
   .dd-command {
-    bottom: 80px;
+    bottom: calc(var(--stick-size) + 19px);
     width: 88vw;
   }
   .dd-flight .dd-command form {
@@ -654,11 +677,9 @@
 @media (max-width: 520px) {
   .dd-flight .dd-modes button { padding-inline: 8px; }
   .dd-flight .dd-status { max-width: calc(100vw - 146px); }
-  .dd-status .dd-stats { flex-wrap: wrap; gap: 2px 7px; font-size: 12px; }
-  .dd-flight .dd-view select { min-width: 0; width: 116px; }
+  .dd-flight .dd-status .dd-stats { gap: 4px 8px; font-size: 12px; }
   .dd-flight .dd-command { width: calc(100vw - 24px); }
   .dd-center { max-width: calc(100vw - 132px); }
-  .dd-flight .dd-center .dd-guide { white-space: normal; }
 }
 @media (max-height: 690px) {
   .dd-dock,
@@ -673,8 +694,8 @@
 }
 @media (max-height: 690px) and (max-width: 910px) {
   .dd-flight .dd-panel { top: 132px; bottom: 20px; }
-  .dd-flight .dd-dock, .dd-flight .dd-lenses { max-height: calc(100vh - 150px); }
-  .dd-flight .dd-center:has(> .dd-guide:only-child) { display: none; }
+  .dd-flight .dd-dock { max-height: calc(100vh - 150px); }
+  .dd-flight .dd-lenses { max-height: max(50px, 100vh - 230px); }
 }
 @media (min-width: 740px) and (max-width: 910px) {
   .dd-modes { top: 0; }
@@ -785,9 +806,76 @@
   15%,75% { opacity: 1; scale: 1; }
   100% { opacity: 0; translate: 0 -4px; }
 }
-@keyframes dd-slide {
-  from { opacity: 0; translate: var(--entry,-9px) 0; }
-  to { opacity: 1; translate: 0 0; }
+/* A single material layer for controls. Text, media and form fields remain
+   on solid surfaces and never blur the live camera a second time. */
+.dd-flight :is(.dd-modes,.dd-tools,.dd-dock,.dd-lenses,.dd-command form,.dd-start,.dd-replay,.dd-panel) {
+  border-radius: 24px;
+  border: 1px solid #eeffff38;
+  background: linear-gradient(155deg,#eefaff14,transparent 47%,#bcdfed0d),#11232cef;
+  box-shadow: 0 7px 23px #03121926,inset 0 1px 0 #ffffff40,inset 0 -1px 0 #ffffff12;
+}
+@supports (backdrop-filter: blur(8px)) {
+  .dd-flight :is(.dd-modes,.dd-tools,.dd-dock,.dd-lenses,.dd-command form,.dd-start,.dd-replay) {
+    background: linear-gradient(155deg,#ffffff12,transparent 45%,#cdefef0d),#081821ac;
+    backdrop-filter: blur(15px) saturate(145%);
+  }
+}
+.dd-flight :is(.dd-dock,.dd-tools,.dd-modes,.dd-lenses,.dd-command form,.dd-start) button {
+  border-radius: 19px;
+}
+.dd-modes { --shift: 0px; isolation:isolate; user-select:none; touch-action:pan-y; }
+.dd-modes[data-mode="assist"] { --shift:calc(100% + 8px); }
+.dd-modes[data-mode="auto"] { --shift:calc(200% + 16px); }
+.dd-modes::before {
+  content:""; position:absolute; z-index:-1; pointer-events:none;
+  left:4px; top:4px; bottom:4px; width:calc((100% - 24px)/3); border-radius:19px;
+  background: linear-gradient(165deg,#dcfff3ba,transparent 60%),var(--mint);
+  box-shadow: inset 0 1px 1px #fff, inset 0 -1px 2px #24403630, 0 2px 8px #071a254a;
+  transform:translateX(var(--pull,var(--shift)));
+}
+.dd-flight .dd-modes button[aria-pressed="true"] {background:transparent;}
+.dd-modes[data-sliding]::before {opacity:.42;}
+.dd-flight .dd-modes[data-sliding] button {color:white;text-shadow:0 1px 3px #061921;}
+.dd-flight .dd-panel {
+  transform-origin: left center; scrollbar-gutter:stable; scroll-padding-top:78px;
+  background:linear-gradient(138deg,#253a44f7,#0f1c24fa 55%);
+}
+.dd-panel[data-side="right"] { transform-origin:right center; }
+@media(min-width:911px) {
+  .dd-flight .dd-panel[data-side="right"] { left:auto;right:98px; }
+}
+.dd-panel header {
+  cursor:grab; user-select:none;touch-action:pan-y;
+  margin-inline:-18px; padding-inline:18px; background:#20343e;
+}
+.dd-panel[data-pulling] header {cursor:grabbing;}
+.dd-panel input[type="range"] { accent-color:var(--mint);cursor:ew-resize; }
+.dd-panel input[type="range"]:active {accent-color:#e1fff6;}
+.dd-flight .dd-command form:focus-within {
+  border-color:#aeffe1bf;box-shadow:0 0 0 3px #a6ffdb20,0 7px 24px #06182148;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .dd-modes:not([data-sliding])::before { transition: transform .32s cubic-bezier(.2,.85,.24,1.055),opacity .14s; }
+  .dd-panel:not([data-pulling]) {transition:translate .29s cubic-bezier(.22,.92,.24,1.08);}
+  .dd-flight button {transition:background .16s,color .14s,scale .23s cubic-bezier(.17,.87,.29,1.28);}
+  .dd-command form {transition:border-color .2s,box-shadow .25s;}
+  .dd-flight :is(.dd-dock,.dd-lenses,.dd-header,.dd-command,.dd-stick) {animation:dd-fade .32s ease-out both;}
+  @supports (interpolate-size:allow-keywords) {
+    .dd-panel details::details-content {
+      interpolate-size:allow-keywords;block-size:0;opacity:0;overflow:clip;
+      transition:block-size .28s cubic-bezier(.24,.83,.31,1),opacity .2s,content-visibility .28s allow-discrete;
+    }
+    .dd-panel details[open]::details-content {block-size:auto;opacity:1;overflow:visible;}
+  }
+}
+@media (prefers-reduced-transparency:reduce), (prefers-contrast:more), (forced-colors:active) {
+  .dd-flight :is(.dd-stick,.dd-modes,.dd-dock,.dd-tools,.dd-panel,.dd-command form,.dd-start,.dd-lenses,.dd-replay) {
+    background:#112630;backdrop-filter:none;box-shadow:none;
+  }
+}
+@media (forced-colors:active) {
+  .dd-modes::before {display:none;}
+  .dd-flight button[aria-pressed="true"] {outline:2px solid Highlight;}
 }
 @keyframes dd-appear {
   from { opacity: 0; translate: 0 5px; }
@@ -795,9 +883,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .dd-shutter { animation: dd-capture 710ms both; }
-  .dd-flight .dd-panel { animation: dd-slide 160ms ease-out; }
-  .dd-panel[data-panel="7"] { --entry: 9px; }
-  .dd-flight :is(.dd-card, .dd-start, .dd-command > span) {
+  .dd-flight :is(.dd-card, .dd-start) {
     animation: dd-appear 160ms ease-out;
   }
   .dd-flight button:active:not(:disabled) {

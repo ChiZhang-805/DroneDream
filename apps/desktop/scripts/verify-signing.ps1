@@ -1,4 +1,81 @@
-﻿$ErrorActionPreference = "Stop"
+﻿[CmdletBinding(DefaultParameterSetName = "Contract")]
+param(
+    [Parameter(Mandatory = $true, ParameterSetName = "Release")]
+    [string]$InstallerPath,
+    [Parameter(ParameterSetName = "Release")]
+    [switch]$BeforeUpdaterSigning
+)
+
+$ErrorActionPreference = "Stop"
+
+function Get-VerifiedPublisher([string]$Path) {
+    $signed = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signed.Status -ne "Valid" -or !$signed.SignerCertificate) {
+        throw "Windows publisher signature is $($signed.Status) on $Path"
+    }
+    $publisher = $signed.SignerCertificate.GetNameInfo(
+        [System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false
+    )
+    if ($publisher -cne "SignPath Foundation") {
+        throw "Unexpected Windows publisher on $Path"
+    }
+    return $signed.SignerCertificate.Thumbprint
+}
+
+if ($PSCmdlet.ParameterSetName -eq "Release") {
+    $installer = (Resolve-Path -LiteralPath $InstallerPath).ProviderPath
+    # While the production CSR is pending, one explicitly approved release
+    # may ship with updater signatures only. Pin both PE hashes for each
+    # edition outside the mutable draft. Never accept a failed or test signature.
+    $approved = $null
+    if ($env:GITHUB_ACTIONS -ceq "true" -and
+        $env:GITHUB_REPOSITORY -ceq "ChiZhang-805/DroneDream" -and
+        $env:GITHUB_REF -ceq "refs/heads/main" -and
+        $env:HANDOFF_TAG -ceq "five-edition-v1.0.0-build-2455" -and
+        $env:REVIEWED_HANDOFF) {
+        $review = $env:REVIEWED_HANDOFF | ConvertFrom-Json -AsHashtable
+        if ($review.commit -cne $env:GITHUB_SHA -or $review.commit -cnotmatch '^[a-f0-9]{40}$' -or
+            $review.files.Count -ne 5) { throw "Handoff approval does not match this workflow." }
+        $approved = $review.files[[IO.Path]::GetFileName($installer)]
+        if (!$approved -or $approved.installer -cne (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -or
+            (Get-AuthenticodeSignature -LiteralPath $installer).Status -ne "NotSigned") {
+            throw "Installer is not the reviewed updater-only candidate."
+        }
+        Write-Warning "Reviewed build 2455 has no Windows publisher signature."
+    } else {
+        $publisher = Get-VerifiedPublisher $installer
+    }
+    if (!$BeforeUpdaterSigning) {
+        & node (Join-Path $PSScriptRoot "signatures.mjs") verify $installer
+        if ($LASTEXITCODE -ne 0) { throw "Updater signature verification failed." }
+    }
+
+    # Read the shipped executable without running the installer or changing user state.
+    $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+    New-Item -ItemType Directory -Path $scratch -ErrorAction Stop | Out-Null
+    $application = Join-Path $scratch "drone-dream-desktop.exe"
+    try {
+        & $sevenZip e -bd -aos "-o$scratch" -- $installer "drone-dream-desktop.exe" | Out-Null
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $application -PathType Leaf)) {
+            throw "Unable to extract the packaged desktop executable."
+        }
+        if ($approved) {
+            if ($approved.application -cne (Get-FileHash -LiteralPath $application -Algorithm SHA256).Hash.ToLowerInvariant() -or
+                (Get-AuthenticodeSignature -LiteralPath $application).Status -ne "NotSigned") {
+                throw "Application is not the reviewed updater-only candidate."
+            }
+        } elseif ((Get-VerifiedPublisher $application) -cne $publisher) {
+            throw "The application and installer were signed by different certificates."
+        }
+    } finally {
+        if (Test-Path -LiteralPath $application -PathType Leaf) {
+            Remove-Item -LiteralPath $application -Force
+        }
+        [IO.Directory]::Delete($scratch)
+    }
+    return
+}
 
 function Assert-Contract {
     param(

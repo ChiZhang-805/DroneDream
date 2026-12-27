@@ -1,5 +1,7 @@
-import {across,design,motifsOf,type Design} from "./atlas";
-import {brief,composition} from "./art";
+import {across,describeShape,design,motifsOf,type Design} from "./atlas";
+import {brief,composition,exclusions} from "./art";
+import {twilight,type Earth} from "./geography";
+import {assembleSubject,living,objectZh,partsEn,partsZh} from "./parts";
 
 // Compact bilingual intent model. Character n-grams keep it usable without a
 // tokenizer, network, or model service. Examples describe concepts, not images.
@@ -52,15 +54,16 @@ export const names:Record<PlaceKind,[string,string]>={
   forest:["Lakewood","林湖"],class:["Classroom","教室"],room:["Studio","客厅"],fairy:["Moonvale","童话谷"],
 };
 export const looks={natural:["Natural","自然"],anime:["Anime","动漫"],pastel:["Pastel","柔彩"],neon:["Neon","霓虹"]};
-export const props={pond:["Pond","池塘"],palace:["Castle","城堡"],orchard:["Grove","林地"],tower:["Spire","高塔"],flowers:["Flowers","花海"]};
+export const props={bed:["Bed","床"],desks:["Desks","课桌"],empty:["Unfurnished","无家具"],vacant:["Unoccupied","无人"],
+  pond:["Pond","池塘"],palace:["Castle","城堡"],orchard:["Grove","林地"],tower:["Spire","高塔"],flowers:["Flowers","花海"]};
 export type Prop=keyof typeof props;
 type Legacy={kind:PlaceKind;style:keyof typeof looks;seed:number;density:number;layers?:Prop[]};
 export type Recipe=(Legacy & {design?:undefined}) |
   {design:Design;seed:number;density:number;kind?:PlaceKind;style?:keyof typeof looks;layers?:Prop[]};
 function layers(words:string) {
-  const tests:Record<Prop,RegExp>={pond:/池塘|水池|湖|pond|lake/i,palace:/城堡|宫殿|castle|palace/i,
+  const tests:Record<Exclude<Prop,"bed"|"desks"|"empty"|"vacant">,RegExp>={pond:/池塘|水池|湖|pond|lake/i,palace:/城堡|宫殿|castle|palace/i,
     orchard:/树林|森林|林地|orchard|grove|forest/i,tower:/塔|spire|tower/i,flowers:/花海|花田|鲜花|flowers|blossom/i};
-  return (Object.keys(tests) as Prop[]).filter(k=>tests[k].test(words));
+  return (Object.keys(tests) as (keyof typeof tests)[]).filter(k=>tests[k].test(words));
 }
 export function address({kind,style,seed,density,layers,design}:Recipe) {
   if(design) return "dream.open."+seed+"."+density+"."+JSON.stringify(design);
@@ -80,6 +83,11 @@ export function recipe(id:string):Recipe|undefined {
     return;
   }
   const [tag,k,s,n,d,...extra]=id.split(".");
+  if(extra.some(t=>["empty","vacant","bed","desks"].includes(t))){
+    if(k!=="room" && k!=="class")return;
+    const furniture=extra.filter(t=>t!=="vacant");
+    if(furniture.length>1 || furniture.some(t=>t!=="empty" && t!==(k==="room"?"bed":"desks")))return;
+  }
   if(extra.length>5 || extra.some(v=>!Object.hasOwn(props,v)) || new Set(extra).size!==extra.length) return;
   if(tag!=="dream" || !Object.hasOwn(names,k) || !Object.hasOwn(looks,s) || !/^\d{1,10}$/.test(n) || +n>4294967295 || !/^[123]$/.test(d)) return;
   const result:Recipe={...(extra.length?{layers:extra as Prop[]}:{}),kind:k as PlaceKind,style:s as keyof typeof looks,seed:+n,density:+d};
@@ -96,23 +104,25 @@ export function title(id:string) {
     labels.set(id,item);
     return item;
   }
+  if(r?.layers?.includes("bed"))return [id,"Bedroom","卧室"];
   if(r) return [id,...names[r.kind].map((word,i)=>word+" · "+looks[r.style][i])];
 }
-export function climate(text:string) {
-  const weather=/停雨|雨停|雪停|停雪|不(?:再)?下[雨雪]|放晴|晴天|\bclear\b|stop (?:the )?(rain|snow)/i.test(text)?"clear":
-    /下(?:一?点|些|一场)?雪|雪景|飘(?:一?点|些)?雪|大雪|小雪|雪中|雪下大|snow/i.test(text)?"snow":/暴雨|大雨|雨下大|storm/i.test(text)?"storm":
+export function climate(text:string,earth?:Earth) {
+  const weather=/停雨|雨停|雪停|停雪|不(?:再)?下[雨雪]|放晴|晴天|无雪|没有雪|不要(?:再)?下雪|\b(?:clear|snow[- ]free|no snow|without snow)\b|stop (?:the )?(rain|snow)/i.test(text)?"clear":
+    /下(?:一?点|些|一场)?雪|雪景|飘(?:一?点|些)?雪|大雪|小雪|雪中|雪下大|\bsnow(?:ing|fall|storm|y)?\b(?![- ](?:capped|covered|clad|mountains?|hills?|peaks?|forest|ground|valley)\b)/i.test(text)?"snow":/暴雨|大雨|雨下大|storm/i.test(text)?"storm":
     /下(?:一?点|些|一场)?雨|雨天|雨中|小雨|细雨|雨夜|逆雨|雨.*(?:倒着飞|往上|向上)|rising rain|reverse rain|\brain(?:y|ing|fall)?\b/i.test(text)?"rain":/雾|fog|mist/i.test(text)?"fog":
     /阴天|overcast/i.test(text)?"overcast":/多云|cloudy/i.test(text)?"cloud":undefined;
-  const hour=/夜|晚上|天黑|night/i.test(text)?21:/金色时刻|金色夕照|golden hour/i.test(text)?17.25:/落日|日落|黄昏|傍晚|夕阳|暮色|sunset|dusk/i.test(text)?17.8:
-    /清晨|日出|早晨|黎明|sunrise|dawn/i.test(text)?6.5:/下午|\bafternoon\b/i.test(text)?16.5:
+  const hour=/夜|晚上|天黑|night/i.test(text)?21:/金色时刻|金色夕照|golden hour/i.test(text)?17.25:/落日|日落|黄昏|傍晚|夕阳|晚霞|暮色|sunset|afterglow|dusk/i.test(text)?17.8:
+    /清晨|晨光|日出|早晨|黎明|sunrise|dawn/i.test(text)?6.5:/下午|午后|\bafternoon\b/i.test(text)?16.5:
     /中午|正午|\bnoon\b/i.test(text)?12:undefined;
-  return {...(weather?{weather}:{}),...(hour!==undefined?{hour,cycle:false}:{})};
+  const edge=/日出|朝阳|日落|夕阳|晚霞|黄昏|暮色|sunrise|sunset|dusk|golden hour/i.test(text);
+  return {...(weather?{weather}:{}),...(hour!==undefined?{hour:edge?twilight(earth,hour):hour,cycle:false}:{})};
 }
-export function cue(text:string){
+export function cue(text:string,earth?:Earth){
   const m=/^(?:(?:再过|飞行)?(\d{1,3})秒后|in (\d{1,3}) seconds?)[，, ]*(.+?)[。！!.]?$/i.exec(text.trim());
   if(!m || /不要|取消|不许|别|禁止|不想|返航|起飞|降落|飞[向到往行]|拍|跟踪|转向|悬停|穿越|\b(?:don't|never|not|land|return|fly|take\s*off|go|turn|track|hover|shoot|record|photo)\b/i.test(m[3]))return;
   const seconds=Number(m[1]??m[2]);
-  const update=climate(m[3]);
+  const update=climate(m[3],earth);
   if(seconds>0 && seconds<=600 && Object.keys(update).length)return {seconds,update};
 }
 // Saved schedules may alter only the sky, never airframe settings or permissions.
@@ -143,8 +153,12 @@ export function imagine(words:string,seed:number) {
 export function inspiration(words:string) {
   return /我(?:该|应该|可以)(?:去|飞到?)哪|推荐.{0,4}(?:地点|地方|世界)|where (?:should|can) (?:i|we) fly|不知道(?:该|要)?(?:飞|去)|没想好(?:去|飞)|随便.{0,6}(?:世界|场景|环境|地图)|给我.{0,4}惊喜|帮我选.{0,4}(?:地方|地图)|想找个|随机(?:生成|世界|场景|地图)|surprise me|not sure where|random world/i.test(words);
 }
+const createIntent=/^(?:请|帮我|请帮我|我想)?(?:生成|构建|构造|创造|想象|创建|设计)|^(?:please )?(?:imagine|create|generate|design)\b/i;
 export function canvasIntent(words:string) {
   if(/吗[？?。!！]?$|请问|是什么|叫什么|在哪|(?:where|what) (?:is|are)|^is (?:this|that)|[?？]$/i.test(words) && !inspiration(words)) return false;
+  // 「生成山谷，不要树木」 excludes trees. 「不要生成山谷」 cancels creation.
+  // Remove recognised scenery exclusions only after an explicit creation verb.
+  if(createIntent.test(words))words=exclusions(words).subject;
   return !/取消|不要|别|不想|stop|cancel|don.t|返航|落地|降落|悬停|回来|回家|起飞|接管|继续|\b(?:return|home|land|resume|hold|manual|take off|go to|visit)\b/i.test(words) &&
     (inspiration(words) || /飞进|飞到|生成|构建|想象|创造|来一[个片座]|带我去|我想[去在]|进入|世界|场景|去.{1,14}飞一圈|imagine|create|generate|world|take me to/i.test(words) ||
      (words.length<=48 && !/去|拍|起飞|转|前往|切换|绕|探索|继续|看看|改|衣|自由飞行|任务|visit|orbit|take off|photo|explore/i.test(words)));
@@ -153,7 +167,7 @@ export function canvasIntent(words:string) {
 // Keep "take me to the balloon" and action sequences as flight commands.
 export function describeScene(words:string) {
   if(!canvasIntent(words) || /拍照|环绕|看看|观察|绕一圈|探索|查看|抵达|\b(?:photograph|inspect|orbit|explore)\b/i.test(words)) return false;
-  return /^(?:请|帮我|请帮我|我想)?(?:生成|构建|构造|创造|想象|创建|设计)|^(?:please )?(?:imagine|create|generate|design)\b/i.test(words) ||
+  return createIntent.test(words) ||
     /^(?:带我去|我想去|飞进|进入).{2,50}(?:世界|梦境|场景|河谷|天空|城市|山谷|森林|村庄|小镇|岛屿|云海)[，,:： ]*(?:那里|里面|那儿)?有.{2,}/u.test(words) ||
     /^take me to .{1,52}\b(?:world|valley|city|forest|island|village|dream)\b.*\bwith\b/i.test(words);
 }
@@ -211,7 +225,7 @@ export type Concept={spec:Recipe;weather:string;hour:number;local:boolean;subjec
 type LocalSession={prompt:(text:string,options:{signal:AbortSignal})=>Promise<string>;destroy:()=>void};
 type Settings={expectedInputs:{type:"text";languages:string[]}[];expectedOutputs:{type:"text";languages:string[]}[]};
 type OnDevice={
-  availability:(options:Settings)=>Promise<string>;
+  availability:(options?:Settings)=>Promise<string>;
   create:(options:Settings & {signal:AbortSignal})=>Promise<LocalSession>;
 };
 // Device designs contain bounded local geometry only. The model cannot
@@ -223,47 +237,84 @@ export function outline(words:string,seed=crypto.getRandomValues(new Uint32Array
   if(origin && dest){
     const launch=composition(origin,seed);
     const arrival=composition(dest,seed^0x4761);
-    const plan=design({...launch.design,districts:true,spatial:true,basins:true,parcels:true,infill:true,
-      next:{...arrival.design,districts:true,spatial:true,basins:true,parcels:true,infill:true}});
+    const plan=design({...launch.design,landform:undefined,districts:true,spatial:true,basins:true,parcels:true,infill:true,promenade:true,learned:true,detail:true,
+      next:{...arrival.design,landform:undefined,districts:true,spatial:true,basins:true,parcels:true,infill:true,promenade:true,learned:true,detail:true}});
     if(plan?.next){
-      const sky=climate(origin);
+      const sky=climate(exclusions(origin).subject,plan.earth);
       return {spec:{seed,density:2,design:plan},subjects:[...launch.subjects,...arrival.subjects],
-        weather:sky.weather??"clear",hour:sky.hour??16,local:false};
+        weather:sky.weather??"clear",hour:sky.hour??(plan.aurora?20:16),local:false};
     }
   }
   const ideas:PlaceKind[]= ["village","fields","forest","fairy","city","room","class"];
   const kind=inspiration(words)?ideas[seed%ideas.length]:"forest";
   const base=imagine(words,seed)??{kind,style:kind==="fairy"?"pastel":"natural",seed,density:2};
-  const sky=climate(words);
-  // Only an explicit request for an ordinary enclosed room needs the
-  // enclosed legacy field. A word like "school" must not bound a whole world.
-  const indoor=(base.kind==="room" || base.kind==="class") &&
-    /^(?:我想去|飞进|去|生成|来一个|在|a |an |the |take me to )?(?:普通的?|空的?|一间|宽敞的?|empty |quiet )?(?:教室|房间|客厅|卧室|classroom|room|living room|bedroom)(?:里|飞行|飞一圈)?[。.!！]?$/i.test(words.trim());
-  const scene=indoor?undefined:composition(words,seed,inspiration(words));
-  const spec:Recipe=scene?{...base,design:design({...scene.design,districts:true,spatial:true,basins:true,parcels:true,infill:true})??scene.design}:base;
-  return {spec,subjects:scene?.subjects,weather:sky.weather??"clear",hour:sky.hour??(base.style==="neon"?20:16),local:false};
+  const sky=climate(exclusions(words).subject);
+  // A lighting or time qualifier must not turn a room into an outdoor prop.
+  // Keep outdoor compositions, e.g. a school *beside* a lake, unbounded.
+  const enclosed=/教室|课堂|房间|客厅|卧室|屋内|屋里|室内|书房|\b(?:classroom|room|bedroom|indoors?)\b/i;
+  const outside=/室外|户外|教室外|房间外|外面|山脉|草原|海上|城市|森林|浮岛|漂浮|湖边|村庄|\b(?:outside|outdoors?|city|forest|village|mountains?|floating)\b/i;
+  if(enclosed.test(words) && !outside.test(words)){
+    const classroom=/教室|课堂|classroom/i.test(words);
+    // Occupancy and furnishing are independent. An empty classroom usually
+    // still has its chairs. A room without furniture can still have people.
+    const empty=/空的?房间|空荡荡|无家具|没有(?:任何)?(?:家具|桌椅|课桌)|unfurnished|empty room|(?:no|without) (?:any )?(?:furniture|desks|chairs)/i.test(words);
+    const vacant=/空教室|空的教室|空的?房间|空无一人|没有人|没人|无人(?!机)|无人的|unoccupied|vacant|empty (?:room|classroom)|(?:no|without) (?:any )?(?:people|students)/i.test(words);
+    const bed=!classroom && /卧室|床|bedroom|\bbed\b/i.test(words);
+    const props:Prop[]=empty?["empty"]:classroom?["desks"]:bed?["bed"]:[];
+    if(vacant)props.push("vacant");
+    return {spec:{kind:classroom?"class":"room",seed,density:base.density,style:base.style,
+      ...(props.length?{layers:props}:{})},weather:sky.weather??"clear",hour:sky.hour??16,local:false};
+  }
+  const scene=composition(words,seed,inspiration(words));
+  const spec:Recipe={...base,design:design({...scene.design,districts:true,spatial:true,basins:true,parcels:true,infill:true,promenade:true,learned:true,detail:true})
+    ??scene.design};
+  return {spec,subjects:scene?.subjects,weather:sky.weather??"clear",hour:climate(words,spec.design?.earth).hour??(spec.design?.aurora || base.style==="neon"?20:16),local:false};
 }
 export async function suggest(words:string,signal:AbortSignal,local?:Inference):Promise<Concept> {
-  const fallback=outline(words),base=fallback.spec,seed=base.seed,sky=climate(words);
-  if(base.design?.next) return fallback;
-  const answer=await device(words,brief,signal,local);
+  const fallback=outline(words),base=fallback.spec,seed=base.seed,absent=exclusions(words);
+  const sky=climate(absent.subject,base.design?.earth);
+  if(!base.design || base.design.next || base.design.wilderness || base.design.herd || base.design.trees) return fallback;
+  // Local models do better reasoning about connected parts than writing
+  // a whole map in metres. Preserve the existing biome and district priors.
+  const open=base.design && (base.design.motifs[0].contour==="sculpture" && !base.design.motifs[0].solid ||
+    /^(花冠|Bloom)$/.test(base.design.motifs[0].name) && /像|形状|如同|shaped|like/i.test(words));
+  const parts=/[\u3400-\u9fff]/.test(words)?(living(words)?partsZh:objectZh):partsEn;
+  const prompt=local && open?parts:brief;
+  const answer=await device(words,prompt,signal,local);
   if(!answer) return fallback;
+  if(base.design && answer.pieces){
+    const draft=assembleSubject(answer,words,base.design,fallback.subjects);
+    if(!draft)return fallback;
+    return {...fallback,spec:{...base,design:draft.design},subjects:draft.subjects,local:true};
+  }
   // Only a fresh draft may opt into denser vegetation. Do not infer it
   // while parsing an old address or when a model omits canopy cover.
   const woods=typeof answer.cover==="number" && answer.cover>.25 && answer.cover<=1;
-  const plan=design({...answer,districts:true,spatial:true,basins:true,parcels:true,infill:true,...(woods?{habitat:true}:{})});
-  if(plan && !plan.next && !plan.motifs.some(m=>m.asset)) {
+  const plan=design({...answer,earth:base.design.earth,region:base.design.region,
+    ...(absent.trees?{cover:0}:{}),...(absent.river?{water:base.design.water}:{}),
+    topology:base.design.topology,ecotone:base.design.ecotone,landform:base.design.landform,
+    dry:base.design.dry,wilderness:false,snowpack:base.design.snowpack,districts:true,spatial:true,
+    basins:true,parcels:true,infill:true,promenade:true,learned:true,detail:true,...(woods?{habitat:true}:{})});
+  if(plan && !plan.next && !plan.motifs.some(m=>m.asset ||
+    (absent.trees && (m.family==="grove" || m.neighbours==="grove")) ||
+    (absent.houses && (m.family==="city" || m.family==="village" || m.neighbours==="city" || m.neighbours==="village")))) {
     // Descriptions belong to the editable draft only. Never accept cached
     // object references from a language model.
     const subjects=(answer.motifs as {subject?:unknown}[]).map((m,i)=>
       (typeof m.subject==="string" && m.subject.trim().slice(0,240)) || plan.motifs[i].name);
+    for(const [i,m] of plan.motifs.entries())if(m.contour || m.parts.some(p=>p[0]==="pod"))m.hint=describeShape(subjects[i]);
     const weather=typeof answer.weather==="string" &&
       ["clear","rain","snow","storm","fog","cloud","overcast"].includes(answer.weather)?answer.weather:fallback.weather;
     const hour=typeof answer.hour==="number" && answer.hour>=0 && answer.hour<24?answer.hour:fallback.hour;
     const density=typeof answer.density==="number" && [1,2,3].includes(answer.density)?answer.density:base.density;
-    return {spec:{seed,density,design:plan},subjects,weather:sky.weather??weather,hour:sky.hour??hour,local:true};
+    // Canonical field order is part of the portable address. Recheck its
+    // size after adding predicted shape codes, even for local model replies.
+    const enriched=design(plan);
+    if(!enriched)return fallback;
+    return {spec:{seed,density,design:enriched},subjects,weather:sky.weather??(absent.changed?fallback.weather:weather),hour:sky.hour??hour,local:true};
   }
   // Interpret older on-device presets only if the entire legacy schema fits.
+  if(absent.changed)return fallback;
   const {kind,style,density,weather,hour}=answer;
   if("motifs" in answer || typeof kind!=="string" || !Object.hasOwn(names,kind) ||
     typeof style!=="string" || !Object.hasOwn(looks,style) || typeof density!=="number" ||
@@ -278,9 +329,9 @@ export async function device(words:string,instructions:string,signal:AbortSignal
   if(signal.aborted) return;
   const prompt=instructions+" User description "+JSON.stringify(words.slice(0,600));
   const run=async()=>{
-    if(local) return local(prompt,instructions===brief);
+    if(local) return local(prompt,[brief,objectZh,partsZh,partsEn].includes(instructions));
     const model=(globalThis as typeof globalThis & {LanguageModel?:OnDevice}).LanguageModel;
-    if(!model) return;
+    if(!model || await model.availability()!=="available" || signal.aborted) return;
     const options:Settings={expectedInputs:[{type:"text",languages:[/[\u3400-\u9fff]/.test(words)?"zh":"en"]}],
       expectedOutputs:[{type:"text",languages:["en"]}]};
     if(await model.availability(options)!=="available" || signal.aborted) return;

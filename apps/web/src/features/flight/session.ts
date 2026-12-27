@@ -1,6 +1,7 @@
 import {Genie} from "./world/genie";
-import {keepWorld} from "./world/neural";
+import {keepWorld,sculptorStatus} from "./world/neural";
 import {revise} from "./world/art";
+import {phase,twilight} from "./world/geography";
 import { camera, lens, type Lens } from "./view/camera";
 import { controller, inputs, readControls, saveControls, stickValue, type Controls } from "./control/controls";
 import { sound } from "./view/audio";
@@ -14,7 +15,7 @@ import { maps, mapLabels, mapName, loadWorld } from "./world/load";
 import { preference } from "./control/academy";
 import { remember, type SurveyMemory } from "./control/scout";
 import { fieldCommands, quantities, bookmarkIndex, request, type Itinerary } from "./control/missions";
-import { clamp, flat, angle, visible, towards, measured, type Stop, type Point } from "./world/space";
+import { isVisual,clamp, flat, angle, visible, towards, measured, type Stop, type Point } from "./world/space";
 
 export const fresh = () => ({
   config: { ...defaults },
@@ -50,7 +51,6 @@ export const fresh = () => ({
   missions: [] as number[],
   best: {} as Record<string, number>,
   service: [] as string[],
-  guide: false,
   autoshot: false,
   scoreMusic: true,
   voice: false,
@@ -62,6 +62,19 @@ export function profile(zh: boolean) {
   try {
     const raw = JSON.parse(localStorage.getItem(id) ?? "null");
     if (raw?.config && typeof raw.map==="string" && mapName(raw.map)) Object.assign(p, raw);
+    else if (!raw && p.map==="kumpula-campus") {
+      // A local scene needs neither a catalog download nor a running inference server.
+      // Never replace a pilot's saved map or an explicitly enabled campus.
+      const first=outline(zh?"红砖钟楼、步行桥和樱花河谷小镇":
+        "Red brick clock tower, footbridge and cherry blossom village by a river valley",305);
+      const map=address(first.spec);
+      if(recipe(map)){
+        p.map=map;
+        p.worlds.push(map);
+        p.labels[map]=zh?"春溪镇":"Springbrook";
+        p.climates[map]={hour:16.5,weather:"clear",cycle:false,art:undefined,regions:[]};
+      }
+    }
   } catch {
     /* Continue in memory when persistence is unavailable. */
   }
@@ -142,6 +155,12 @@ export class Session {
   shoot = false;
   pin?: Point;
   mouse = [0, 0];
+  joystick?: { axes: number[]; release: () => void };
+  get timing() {
+    const {wall,seconds}=this.frame;
+    const rate=!this.replay && wall>0 ? (seconds/wall).toFixed(2)+"× " : "";
+    return rate+(this.fps>0 ? Math.round(this.fps)+" FPS" : "");
+  }
   capture = 0;
   keys = new Set<string>();
   held = new Set<string>();
@@ -194,9 +213,10 @@ export class Session {
     public notice: (m: string) => void,
     public refresh: () => void,
     resume?: RecordData,
+    initial=restore(data.world.home,resume?.state),
   ) {
     const world = data.world;
-    this.frame = { s: restore(world.home,resume?.state), wall: 0, seconds: 0, gaps: 0 };
+    this.frame = { s: initial, wall: 0, seconds: 0, gaps: 0 };
     if (resume?.track) this.track = this.expand(resume.track);
     if (resume?.session) this.sortie = resume.session;
     this.nextSave = this.s.t+15;
@@ -210,6 +230,7 @@ export class Session {
     prefs.observed[world.map] ??= [];
     prefs.stars[world.map] ??= [];
     this.view.draw(this.frame.s, prefs.config, {...prefs.lens,hide:false});
+    if(!this.frame.s.armed)this.view.warmup();
     this.persist();
     canvas.addEventListener("webglcontextlost", this.contextLost);
     canvas.addEventListener("webglcontextrestored", this.contextRestored);
@@ -235,6 +256,7 @@ export class Session {
       this.held.add("locked");
       this.keys.clear();
       this.mouse = [0,0];
+      this.joystick?.release();
       this.capture = 0;
       this.shoot = false;
       this.poses = [];
@@ -368,6 +390,7 @@ export class Session {
     this.persist();
   }
   clear() {
+    this.joystick?.release();
     this.returnRequest=undefined;
     this.padIndex = -1;
     this.held.clear();
@@ -375,7 +398,28 @@ export class Session {
     this.mouse = [0, 0];
     this.worker.postMessage({ kind: "input", axes: [0, 0, 0, 0] });
   }
-  send(cmd: Command, accepted?:()=>void) {
+  private queryTicket=0;
+  send(cmd:Command,accepted?:()=>void){
+    if(cmd.kind!=="capture")this.queryTicket++;
+    const query=cmd.kind==="scout"?cmd.target:cmd.kind==="detour"?cmd.stop.identify:
+      cmd.kind==="go" || cmd.kind==="insert"?cmd.stops.find(stop=>isVisual(stop.identify))?.identify:undefined;
+    if(!isVisual(query))return this.dispatch(cmd,accepted);
+    if(this.aborted || this.replay || this.offline || this.lost)return;
+    const ticket=this.queryTicket,epoch=this.epoch,sequence=this.s.sequence;
+    // Loading a large model must never trigger a delayed takeoff. A cold
+    // start is explicit in Resources. Only probe an already running helper.
+    void sculptorStatus().then(status=>{
+      if(this.aborted || this.epoch!==epoch || this.queryTicket!==ticket ||
+         this.s.sequence!==sequence || this.s.paused || document.hidden)return;
+      if(status?.vision!==true || (!status.translator && /[\u3400-\u9fff]/.test(query))){
+        this.notice(this.say("请在模型管理中启动带视觉编码器的本机 GPU 生成器，中文目标还需翻译模型",
+          "Start the local GPU generator with CLIP in Models. Chinese queries also need the translator."));
+        return;
+      }
+      this.dispatch(cmd,accepted);
+    });
+  }
+  private dispatch(cmd: Command, accepted?:()=>void) {
     // An automatic shutter acknowledgement must not cancel a pending return.
     if (cmd.kind!=="capture") this.returnRequest=undefined;
     if (this.replay) return;
@@ -479,12 +523,12 @@ export class Session {
     // Return follows an already explored route. Stop sampling unseen terrain
     // past home, and leave the local generator free for the next flight.
     if(this.replay || this.aborted || !s.armed || s.returning || s.phase==="landing" ||
-       s.paused || s.crash || this.offline || this.lost){
+       s.paused || s.crash || this.offline || this.lost || isVisual(s.target) || isVisual(s.stops[0]?.identify)){
       bank.cancel();
       return;
     }
     const now=performance.now();
-    if(now<this.coolDown)return;
+    if(now<this.coolDown || s.capture || (this.fps && this.fps<Math.min(45,(this.prefs.lens.fps||60)*.8)))return;
     if(now<this.nextExpansion){bank.steer(s);return;}
     this.nextExpansion=Infinity;
     void bank.advance(s).then(added=>{
@@ -557,7 +601,7 @@ export class Session {
       if(/^(?:取消天气计划|clear weather schedule)$/i.test(words)){
         delete p.cues[p.map];this.persist();this.notice(this.say("已取消天气计划","Weather schedule cleared"));return true;
       }
-      const event=cue(quantities(words));
+      const event=cue(quantities(words),scene?.earth);
       if(event){
         const queue=p.cues[p.map]??=[];
         if(queue.length>=12){this.notice(this.say("最多安排 12 次变化","Up to 12 changes per world"));return;}
@@ -585,7 +629,7 @@ export class Session {
       return true;
     }
     if (challenge<0 && words.length<=256 && !Object.values(fieldCommands).some(pattern=>pattern.test(words)) && !/不要|别|取消|never|don.t|(?:不|没)要/i.test(words)) {
-      const climateUpdate=climate(words);
+      const climateUpdate=climate(words,scene?.earth);
       const samePerson=this.person!==undefined && /^(?:再|把他|把她|给他|给她|那个人|改成|换成|now |change it)/i.test(words);
       const newColor=shirt(samePerson?"衣服"+words:words);
       const named=this.w.places.some(q=>[q.en,q.name].some(n=>n && words.toLowerCase().includes(n.toLowerCase())));
@@ -727,7 +771,10 @@ export class Session {
         this.subject=stops.find(q=>q.look)?.look ?? this.subject;
         this.pin=undefined;
       }
-      if (job.sunset) this.config({hour:17.5,cycle:false});
+      if(job.sunset){
+        const earth=this.w.field.atlas?.design.earth;
+        this.config({hour:twilight(earth,17.5,earth && phase(earth,p.config.art?.season,this.s.armed?this.s.flight:0)),cycle:false});
+      }
       if (job.photo) this.shoot=true;
       if (job.video && !this.rec) {
         this.camera({view:2,shot:0,director:!!job.director});
@@ -738,7 +785,7 @@ export class Session {
     };
     if (!cmd) apply();
     else if (cmd.kind==="go") this.send({...cmd,limit:job.speed ?? cmd.limit},apply);
-    else if (cmd.kind==="scout") this.send({...cmd,seek:/建筑|楼|facade|building/i.test(words)},apply);
+    else if (cmd.kind==="scout") this.send({...cmd,seek:!!cmd.target || /建筑|楼|facade|building/i.test(words)},apply);
     else this.send(cmd,apply);
     return true;
   }
@@ -1114,7 +1161,6 @@ export class Session {
         if(course && s.race?.time && JSON.stringify(course.gates)===JSON.stringify(s.race.gates)){
           course.best=Math.min(course.best??Infinity,s.race.time);
         }
-        p.guide=false;
         p.success++;
         unique(p.badges, 1);
         if (s.autonomous) {
@@ -1152,8 +1198,11 @@ export class Session {
     if (!s.paused && !this.replay && this.rec?.state === "paused") this.rec.resume();
   }
   stick() {
-    if (this.replay || this.s.crash || this.offline || this.awaiting || this.latencyMs>350) return;
-    if (document.hidden || !document.hasFocus() || this.garage) return;
+    if (this.replay || this.s.crash || this.offline || this.awaiting || this.latencyMs>350 ||
+        document.hidden || !document.hasFocus() || this.garage || this.s.paused) {
+      this.joystick?.release();
+      return;
+    }
     if (document.activeElement?.matches("input:not([type=range]),textarea,select,[contenteditable]")) {
       if (!this.held.has("locked")) this.clear();
       this.held.add("locked");
@@ -1188,7 +1237,14 @@ export class Session {
       }
     }
     if (this.s.paused) return;
-    this.worker.postMessage({kind:"input",axes:inputs(this.controls,this.keys,g,this.mouse)});
+    const axes=inputs(this.controls,this.keys,g,this.mouse);
+    if (this.joystick) {
+      // Keep keyboard climb and yaw available. Lift clear of the pad before translating.
+      const moving=this.s.armed && this.s.phase!=="launch" && this.s.mode!=="auto";
+      axes[0]=moving ? this.joystick.axes[0] : 0;
+      axes[1]=moving ? this.joystick.axes[1] : 0;
+    }
+    this.worker.postMessage({kind:"input",axes});
   }
   take(s: State, automatic: boolean, frame?:Promise<HTMLCanvasElement>) {
     const p = this.prefs,
@@ -1241,6 +1297,7 @@ export class Session {
         if(this.view.immersive())return;
       }
       if (this.lost) return;
+      if(!last && this.view.warming(this.s.armed || headset || !!this.replay))return;
       if (document.hidden || (last && now-last>1000)) this.lastFrame=now;
       else if (!this.offline && (this.awaiting || (!this.s.paused && !this.s.crash && !this.replay))
           && now-this.lastFrame>(this.awaiting?10000:3500)) {
@@ -1258,13 +1315,18 @@ export class Session {
       last = now;
       const period = l.fps ? 1000 / l.fps : 0;
       next = now > next + period ? now + period : next + period;
-      if (!stamp) stamp = now;
-      frames++;
-      if (now - stamp >= 1000) {
+      // Compiling the scene on the first draw is startup work. Start
+      // counting intervals at the next visible presentation. Subsequent
+      // stalls, even a multi-second one during flight, stay in the sample.
+      if(document.hidden || !delta){
+        stamp=frames=this.fps=0;
+      }else if(!stamp)stamp=now;
+      else frames++;
+      if (stamp && now - stamp >= 1000) {
         this.fps = (frames * 1000) / (now - stamp);
         const busy=document.hidden || (!document.hasFocus() && frames<=2) || !!this.rec || !!this.s.capture;
         this.quality.measure(l,this.fps,busy);
-        this.quality.update(l,this.fps,busy);
+        this.quality.update(l,this.fps,busy,this.s.armed);
         if(this.local.expand===this.w.map && !busy){
           const rate=l.fps||60;
           if(this.fps<Math.min(42,rate*.75)){
@@ -1395,6 +1457,7 @@ export class Session {
     if (this.prefs.autosave && !this.full && this.s.armed && !this.replay)
       this.archive("save",this.s,true);
     this.aborted = true;
+    this.joystick?.release();
     this.allowExpansion(false);
     this.pending.clear();
     this.recover=undefined;

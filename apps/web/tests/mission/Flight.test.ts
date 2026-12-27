@@ -2,28 +2,37 @@ import { describe, expect, it, vi } from "vitest";
 import {createElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {network,codebook,dense} from "../../src/features/flight/models/infer";
-import {Bundled} from "../../src/features/flight/Resources";
+import {Bundled,Habitat} from "../../src/features/flight/Resources";
 import {FlightDetails} from "../../src/features/flight/Panels";
 import { Clock, defaults, Pilot, queueKey, equipment, interpolate, type World } from "../../src/features/flight/control/pilot";
-import { dist, flat, point, height, path, visible, raster, opening, laneHeading, occluded, framing, nearPlace, surface, runner, sidestep } from "../../src/features/flight/world/space";
+import {skeleton,quadruped} from "../../src/features/flight/view/herd";
+import { moving, pasture, dist, flat, point, height, path, visible, raster, opening, laneHeading, occluded, framing, nearPlace, surface, runner, sidestep } from "../../src/features/flight/world/space";
 import type { Lens } from "../../src/features/flight/view/camera";
-import { bind, bindPad, mapped, standard, stickValue, inputs, pilotAxes } from "../../src/features/flight/control/controls";
-import { changes, palette, sample, photoLabel, record, occupied } from "../../src/features/flight/library";
+import { bind, bindPad, mapped, standard, stickValue, inputs, pilotAxes, deflection } from "../../src/features/flight/control/controls";
+import { photoSubject, changes, palette, sample, photoLabel, record, occupied } from "../../src/features/flight/library";
 import { compose, keyframe, Quality, reel, score, cuts } from "../../src/features/flight/view/replay";
 import { challengeReason, draft, planLocally, drawRoute, itinerary, phrasing, readTrip, request, shareTrip, type Itinerary } from "../../src/features/flight/control/missions";
 import { survey, preference, train, course, demonstrations } from "../../src/features/flight/control/academy";
 
 import {address, canvasIntent, describeScene, localSubject, outline, climate, imagine, recipe, shirt, suggest} from "../../src/features/flight/world/mind";
-import {appearance, identify, fabricColor, recognize, proximity, retina} from "../../src/features/flight/view/vision";
+import {appearance, visualMatch, identify, imageDepth, fabricColor, recognize, proximity, retina} from "../../src/features/flight/view/vision";
 import {build} from "../../src/features/flight/world/dream";
 import {mapLabels} from "../../src/features/flight/world/load";
-import {parcel, passage, design, elevation, limit, resident, sector, span, tile, windowGrid, type Atlas} from "../../src/features/flight/world/atlas";
-import {PerspectiveCamera, Vector3} from "three";
+import {parcel, passage, design, elevation, habitatAt, limit, localCover, resident, sector, span, tile, windowGrid, type Atlas} from "../../src/features/flight/world/atlas";
+import {PerspectiveCamera, Vector3,type SkinnedMesh} from "three";
 import {horizon} from "../../src/features/flight/view/horizon";
-import {canopy, fork, gable, ridge, solar} from "../../src/features/flight/world/landscape";
+import {distribution, ecology, landUse, neighbourhood as landFeatures, rootSite, sampleGrid, snowFlux, valley, width} from "../../src/features/flight/world/terrain";
+import {geography,exposure,sunlight,habitat,twilight,type Earth} from "../../src/features/flight/world/geography";
+import {assembleSubject,support} from "../../src/features/flight/world/parts";
+import {canopy, foliage, fork, gable, ridge, solar} from "../../src/features/flight/world/landscape";
+import {paint} from "../../src/features/flight/view/ground";
+import {decode,prefill,sculpt} from "../../src/features/flight/world/solid";
+import {contour, radius, shell, sweep, textile, weave} from "../../src/features/flight/world/appearance";
+import {describeShape} from "../../src/features/flight/world/atlas";
 import {Genie, direction, describeWorld, swatch} from "../../src/features/flight/world/genie";
 import {remodel, revise, sketch} from "../../src/features/flight/world/art";
 import {Blob as NodeBlob} from "node:buffer";
+import {prepare} from "../../src/features/flight/world/mesh";
 import {packWorld, unpackWorld, ahead, broadside, completeScene, decodeSurface, fit, footprint, regionAsset, reviseSubject, surfaceData, surfaces, variation, withSurface} from "../../src/features/flight/world/neural";
 import {Approach, Frontier, impactRisk, localize, odometry, navigate, register, Revisits, remember, similarity} from "../../src/features/flight/control/scout";
 import {schedule,cue} from "../../src/features/flight/world/mind";
@@ -48,11 +57,108 @@ const fly = (p: Pilot) => {
   expect(job.cmd?.kind).toBe("go");
   p.command(job.cmd!);
 };
+describe("living scenery",()=>{
+  it("keeps measured crowns in their navigation hull across all three viewing distances",()=>{
+    const prompt="欧洲赤松、云杉、白桦、山毛榉、橡树、枫树的森林";
+    const spec=outline(prompt,54).spec;
+    const a=recipe(address(spec)) as Atlas;
+    expect(a.design.trees).toEqual(["pine","spruce","birch","beech","oak","maple"]);
+    const trees=tile(a,0,0).blocks.filter(b=>b.tree && b.sapling);
+    expect(new Set(trees.map(t=>t.tree)).size).toBeGreaterThan(2);
+    for(const tree of a.design.trees!)for(let lod=0;lod<3;lod++){
+      const geom=foliage(tree,331,lod>0,lod===2),v=geom.attributes.position;
+      let radius=0;
+      for(let i=0;i<v.count;i++)radius=Math.max(radius,Math.hypot(v.getX(i),v.getZ(i)));
+      geom.computeBoundingBox();
+      expect(radius).toBeLessThan(.481);
+      expect(geom.boundingBox!.min.y).toBe(-.5);
+      expect(geom.boundingBox!.max.y).toBe(.5);
+      geom.dispose();
+    }
+    expect(outline("不要树木的山谷",32).spec.design?.trees).toBeUndefined();
+    expect(design({...a.design,trees:["unknown"]})).toBeUndefined();
+  });
+  it("distinguishes figures from living herds and replays the same path without entering water",()=>{
+    const a=outline("云杉林和白桦林，草原上有一匹马在小跑，一头奶牛低头吃草",54).spec as Atlas;
+    expect(a.design.herd).toEqual([{species:"horse",action:"trot"},{species:"cow",action:"graze"}]);
+    expect(outline("木马雕像和石马",2).spec.design?.herd).toBeUndefined();
+    expect(outline("没有奶牛的草原",2).spec.design?.herd).toBeUndefined();
+    expect(design({...a.design,herd:[{species:"horse",action:"teleport"}]})).toBeUndefined();
+    const [horse,cow]=pasture(a);
+    expect(pasture(recipe(address(a)) as Atlas)).toEqual([horse,cow]);
+    const patch=tile(a,0,0).terrain!;
+    for(let t=0;t<23;t+=.17){
+      const p=moving(horse,t),q=moving(cow,t);
+      expect(flat(p,q)).toBeGreaterThan(horse.radius+cow.radius);
+      expect(Math.abs(sampleGrid(patch.channel,p.x+48,p.y+48))).toBeGreaterThan(4);
+      expect(Math.abs(p.z-sampleGrid(patch.height,p.x+48,p.y+48))).toBeLessThan(.08);
+    }
+    expect(flat(moving(horse,1),moving(horse,2))).toBeGreaterThan(2);
+    expect(moving(cow,1)).toEqual(moving(cow,2));
+    expect(skeleton(cow,1).joint("nostril")[1]).toBeLessThan(.12);
+    expect(skeleton(cow,9).joint("nostril")[1]).toBeGreaterThan(.45);
+    expect(skeleton(cow,13).joint("nostril")[1]).toBeLessThan(.12);
+    const steps=horse.path!.map((p,i,list)=>flat(p,list[(i+1)%list.length]));
+    expect(Math.max(...steps)/Math.min(...steps)).toBeLessThan(1.03);
+    expect(a.design.roam).toBe(true);
+    const old=pasture({...a,design:{...a.design,roam:undefined}})[0];
+    expect(old.path).not.toEqual(horse.path);
+    expect(moving(old,0)).toEqual(old.from);
+    const pose=skeleton(horse,0);
+    expect(pose.joint("Fhoof",1)[0]).toBeGreaterThan(pose.joint("Fhoof",-1)[0]);
+    expect(pose.joint("Hhoof",1)[0]).toBeLessThan(pose.joint("Hhoof",-1)[0]);
+    for(const body of [horse,cow]){
+      const model=quadruped(body,a,0);
+      const mesh=model.group.children[0] as SkinnedMesh;
+      expect(mesh.isSkinnedMesh).toBe(true);
+      const sample=(t:number)=>{
+        const p=moving(body,t),b=moving(body,t-.12),q=moving(body,t+.12);
+        model.group.position.set(p.x,p.z,-p.y);
+        model.group.rotation.y=Math.atan2(q.x-b.x,b.y-q.y);
+        model.animate(t);model.group.updateMatrixWorld(true);
+        const points=[];
+        for(let i=0;i<mesh.geometry.attributes.position.count;i+=29){
+          const v=mesh.getVertexPosition(i,new Vector3());
+          expect(Number.isFinite(v.length())).toBe(true);
+          v.applyMatrix4(mesh.matrixWorld);
+          expect(v.y-sampleGrid(patch.height,v.x+48,48-v.z)).toBeGreaterThan(-.011);
+          expect(v.y-p.z).toBeLessThan(body.size);
+          points.push(v.toArray());
+        }
+        return points;
+      };
+      const current=sample(1.9);
+      expect(sample(2.3)).not.toEqual(current);
+      expect(sample(1.9)).toEqual(current);
+      mesh.geometry.dispose();
+    }
+  });
+  it("separates simultaneous animal actions and respects excluded lists",()=>{
+    const scene=(s:string)=>outline(s,54).spec.design?.herd;
+    expect(scene("3匹马在奔跑与一头奶牛在吃草的草原")).toEqual([
+      ...Array(3).fill({species:"horse",action:"trot"}),{species:"cow",action:"graze"}
+    ]);
+    expect(scene("a meadow with three grazing cows while a horse trots")).toEqual([
+      ...Array(3).fill({species:"cow",action:"graze"}),{species:"horse",action:"trot"}
+    ]);
+    expect(scene("a meadow without cows or horses")).toBeUndefined();
+    expect(scene("草原上没有奶牛和马群，但是一匹马在休息")).toEqual([{species:"horse",action:"stand"}]);
+    expect(scene("草原上的小马路")).toBeUndefined();
+  });
+});
+
 describe("flight activities",()=>{
+  it("centers the flight stick and preserves direction outside its circular travel",()=>{
+    expect(deflection(2,1,32)).toEqual([0,0]);
+    expect(deflection(NaN,1,32)).toEqual([0,0]);
+    expect(deflection(0,-55,100)[1]).toBeCloseTo(.5);
+    expect(deflection(-300,400,32)).toEqual([-.6,-.8]);
+    expect(deflection(0,250,32)).toEqual([0,-1]);
+  });
   it("checks all five local families, including the auxiliary weights",()=>{
     const html=renderToStaticMarkup(createElement(Bundled,{zh:false}));
     expect(html).toContain("Ready · 5/5");
-    for(const name of ["3D world · 7/7","Instructions · 1/1","Vision · 9/9","Landmark recognition",
+    for(const name of ["3D world · 21/21","Occluded land cover","Land probabilities","Land connectivity","Land cover context","Regional land cover","Relative snow depth","Tree cover and persistent ice","Building footprint","Surface detail","Solid geometry","Text to contour","Contour decoder","Surface decoder","District context","Instructions · 1/1","Vision · 9/9","Landmark recognition",
         "Localization · 3/3","Flight control · 5/5","Neighbour infill","Block geometry",
         "Instruction pacing","Alignment confidence","Proximity · weather","Turning approaches"])
       expect(html).toContain(name);
@@ -66,6 +172,54 @@ describe("flight activities",()=>{
     expect(identify(appearance(pixels.fill(128)))).toBeUndefined();
     expect(identify(Array(540).fill(NaN))).toBeUndefined();
     expect(identify([])).toBeUndefined();
+  });
+  it("searches for a user noun without giving the pilot a catalogue answer",()=>{
+    const {world:w,view}=horizon("base",outline("黄昏海岸，白色灯塔和木质风车",1).spec);
+    try{
+      const p=new Pilot(w,defaults);
+      for(const line of ["不用GPS，寻找玻璃蝠鲼，然后返航","without GPS, find a glass manta ray, then return"]){
+        const job=request(w,p.s,p.c,line);
+        expect(job.cmd).toMatchObject({kind:"scout",blind:true,seek:true,
+          target:line.startsWith("不用")?"visual:玻璃蝠鲼":"visual:glass manta ray"});
+      }
+      for(const line of ["不用GPS，不要寻找章鱼","不用GPS，寻找章鱼和乌贼","不用GPS，寻找../mesh"])
+        expect(request(w,p.s,p.c,line).cmd).toBeUndefined();
+      expect(request(w,p.s,p.c,"寻找纸风筝，然后返航").cmd)
+        .toMatchObject({kind:"scout",target:"visual:纸风筝",blind:true});
+      expect(request(w,p.s,p.c,"去风车识别纸风筝，然后回来").cmd)
+        .toMatchObject({kind:"go",stops:[{identify:"visual:纸风筝"}]});
+      const match={similarity:.25,margin:.04,agreement:2};
+      for(const problem of [{agreement:1},{margin:-.1},{similarity:.19},{margin:NaN},{similarity:Infinity}])
+        expect(visualMatch("visual:章鱼",{...match,...problem})).toBeUndefined();
+      expect(visualMatch("visual:章鱼",match)).toMatchObject({source:"clip",name:"visual:章鱼"});
+    }finally{view.stream.dispose();}
+  });
+  it("bounds visual retries and separates rejected views from requested confirmations",()=>{
+    const {world:w,view}=horizon("base",outline("黄昏海岸，白色灯塔和木质风车",1).spec);
+    try{
+      for(const present of [true,false]){
+        const p=new Pilot(w,defaults);
+        const {cmd}=request(w,p.s,p.c,"去风车识别纸风筝，换个角度再拍一张，然后回来");
+        expect(cmd).toMatchObject({kind:"go",stops:[{identify:"visual:纸风筝"},{review:true,identify:"visual:纸风筝"}]});
+        p.command(cmd!);
+        const poses=[];
+        for(let i=0;i<120*160;i++){
+          p.step();
+          if(p.s.capture){
+            const image=recognize(new Uint8Array(96*54*4),96,54,[]);
+            poses.push({...p.s.p});
+            if(present && poses.length>1)image.landmark=visualMatch("visual:纸风筝",{similarity:.28,margin:.05,agreement:3});
+            p.command({kind:"capture",id:p.s.capture,ok:true,quality:91,subject:image});
+          }
+          if(!p.s.armed)break;
+        }
+        expect(poses.length).toBeGreaterThan(1);
+        expect(poses.length).toBeLessThanOrEqual(4);
+        expect(flat(poses[0],poses[1])).toBeGreaterThan(2);
+        if(present)expect(flat(poses[1],poses[2])).toBeGreaterThan(2);
+        expect(p.s).toMatchObject({phase:"landed",result:present?"complete":"incomplete",photos:present?2:0,reviews:present?1:0});
+      }
+    }finally{view.stream.dispose();}
   });
   it("requires a fresh identification when a confirmed subject disappears on review",()=>{
     const {world:w,view}=horizon("base",outline("黄昏海岸，白色灯塔和木质风车",1).spec);
@@ -228,6 +382,126 @@ describe("flight activities",()=>{
     expect([...points].reverse().map(visit).reverse()).toEqual(outbound);
     expect(outbound.some((lot,i)=>lot.height!==parcel(818,points[i],points[i]+27,true).height)).toBe(true);
     for(const item of outbound) expect(Object.values(item).every(Number.isFinite)).toBe(true);
+  });
+  it("retains a bounded learned shape across a save, mesh change and revisit",()=>{
+    const a=outline("金色陶碗和蓝色花瓶",405).spec;
+    expect(a.design?.learned).toBe(true);
+    expect(recipe(address(a))?.design).toEqual(a.design);
+    expect(a.design?.motifs.some(m=>m.name==="花冠")).toBe(false);
+    expect(climate("晨光")).toMatchObject({hour:6.5});
+    const vase=a.design!.motifs.find(m=>m.contour==="vessel")!;
+    expect(vase.hint).toHaveLength(24);
+    expect(describeShape("细长 尖顶")).toEqual(describeShape("slender pointed"));
+    expect(describeShape("平原")).toBeUndefined();
+    const other=describeShape("wide bowl");
+    const p=contour("sculpture",21,other);
+    expect(contour("sculpture",21,describeShape("tall pointed"))).not.toEqual(p);
+    expect(contour("sculpture",21,other)).toEqual(p);
+    expect(radius(p,Math.PI,.64)).toBeCloseTo(radius(p,-Math.PI,.64),10);
+    const broken={...vase,hint:Array(24).fill(-128)};
+    expect(design({...a.design,motifs:[broken]})!.motifs[0].hint).toBeUndefined();
+    const legacy={...a.design!,learned:undefined};
+    expect(design(legacy)?.learned).toBeUndefined();
+    for(const style of ["vessel","bowl","tree","pine","shrub","sculpture"] as const){
+      const profile=contour(style,740);
+      for(const compact of [false,true]){
+        const g=shell(profile,style==="vessel"||style==="bowl",compact);
+        const positions=g.getAttribute("position"),idx=g.getIndex()!;
+        const edges=new Map<string,number>();
+        for(let i=0;i<idx.count;i++){
+          const from=idx.getX(i),to=idx.getX(i-i%3+(i+1)%3);
+          const edge=[Math.min(from,to),Math.max(from,to)].join(":");
+          edges.set(edge,1+(edges.get(edge)??0));
+        }
+        expect([...edges.values()].every(count=>count===2)).toBe(true);
+        const points=Array.from({length:positions.count},(_,k)=>[
+          Math.abs(positions.getY(k)),Math.hypot(positions.getX(k),positions.getZ(k))]);
+        expect(points.every(([y,r])=>y<=.5 && r<=.5)).toBe(true);
+        expect(g.getAttribute("normal").array.every(Number.isFinite)).toBe(true);
+        g.dispose();
+      }
+    }
+  });
+  it("round-trips a local description only after canonicalizing its learned coefficients",async()=>{
+    const draft=await suggest("梦境",new AbortController().signal,async()=>JSON.stringify({
+      title:"Dream",motifs:[{name:"Vase",contour:"vessel",subject:"tall ceramic vase",parts:[["box",0,0,0,4,4,5,"#fdae33"]]}]
+    }));
+    expect(draft.local).toBe(true);
+    expect(draft.spec.design?.motifs[0].hint).toHaveLength(24);
+    expect(recipe(address(draft.spec))).toEqual(draft.spec);
+  });
+  it("preserves the cup handle without puncturing bowl walls or leaking past the collider",()=>{
+    for(const kind of ["mug","bowl"] as const) {
+      const g=sculpt(kind,2),index=g.getIndex()!.array;
+      const {position,normal}=g.attributes;
+      expect(position.array.every(x=>Number.isFinite(x) && Math.abs(x)<=.50001)).toBe(true);
+      expect(normal.array.every(Number.isFinite)).toBe(true);
+      const edges=new Set<number>();
+      for(let i=0;i<index.length;i++){
+        const a=index[i],b=index[i%3===2?i-2:i+1];
+        edges.add(a*position.count+b);
+      }
+      expect(edges.size).toBe(index.length);
+      expect([...edges].every(key=>edges.has((key%position.count)*position.count+
+        Math.floor(key/position.count)))).toBe(true);
+      expect(position.count-edges.size/2+index.length/3).toBe(kind==="bowl"?2:0);
+      const preview=sculpt(kind,2,undefined,true);
+      expect(preview.userData.coarse).toBe(true);
+      const reduced=preview.getIndex()!.count;
+      expect(reduced).toBeLessThan(index.length*.6);
+      // Same Euler characteristic: in particular, the handle still has its hole.
+      expect(preview.attributes.position.count-reduced/6).toBe(kind==="bowl"?2:0);
+      expect(preview.attributes.position.array.every(x=>Number.isFinite(x)&&Math.abs(x)<=.50001)).toBe(true);
+      preview.dispose();
+      const copy=sculpt(kind,2);
+      expect(copy.attributes.position.array.every((x,i)=>x===position.array[i])).toBe(true);
+      expect(copy.attributes.position.array).not.toBe(position.array);
+      const conditioned=sculpt(kind,2,contour("sculpture",2,describeShape("wide rounded base")));
+      expect(conditioned.getIndex()!.count).toBe(index.length);
+      const changed=conditioned.attributes.position.array;
+      expect(changed.some((x,i)=>Math.abs(x-position.array[i])>.001)).toBe(true);
+      expect(changed.every(x=>Number.isFinite(x) && Math.abs(x)<=.50001)).toBe(true);
+      conditioned.dispose();g.dispose();copy.dispose();
+    }
+  });
+  it("retains glaze and predicted building details after a world roundtrip",()=>{
+    const a=outline("青瓷马克杯、木马和红砖建筑",128).spec;
+    const b=recipe(address(a))!.design!;
+    expect(b.detail).toBe(true);
+    expect(b.motifs.find(m=>m.solid==="mug")?.parts[0][9]).toBe("glaze");
+    expect(b.motifs.find(m=>m.solid==="horse")?.parts[0][9]).toBe("wood");
+    expect(b).toEqual(a.design);
+    const points=Array.from({length:48},(_,i)=>32*i-545);
+    const visit=(x:number)=>parcel(818,x,x+21,true,true,true,true);
+    const a1=points.map(visit);
+    expect([...points].reverse().map(visit).reverse()).toEqual(a1);
+    expect(points.some((x,i)=>a1[i].offset!==undefined &&
+      parcel(818,x,x+21,true,true,true).height!==a1[i].height)).toBe(true);
+  });
+  it.each([textile,weave])("synthesizes repeatable, nonuniform albedo and roughness with %s",(synthesize)=>{
+    const make=(seed:number)=>{
+      const t=synthesize("sparse_grass","brown_mud_leaves_01",seed);
+      const bytes=t.image.data as Uint8Array;
+      expect(t.generateMipmaps).toBe(true);
+      t.dispose();
+      return bytes;
+    };
+    const a=make(728),makeOnce=make(728);
+    expect(a.every((v,i)=>v===makeOnce[i])).toBe(true);
+    const b=make(812);
+    expect(a.some((v,i)=>v!==b[i])).toBe(true);
+    for(const channel of [0,1,2])expect(new Set(a.filter((_,i)=>i%4===channel)).size).toBeGreaterThan(32);
+    // Dry turf has a narrow high roughness distribution, unlike albedo.
+    const roughness=a.filter((_,i)=>i%4===3);
+    expect(Math.max(...roughness)-Math.min(...roughness)).toBeGreaterThan(6);
+    expect(Math.min(...roughness)).toBeGreaterThan(170);
+  });
+  it("keeps the wider predictor off legacy parcels and independent of flight order",()=>{
+    const points=Array.from({length:64},(_,i)=>32*i-545);
+    const visit=(x:number)=>parcel(818,x,x+21,true,true,true);
+    const outbound=points.map(visit);
+    expect([...points].reverse().map(visit).reverse()).toEqual(outbound);
+    expect(points.some((x,i)=>parcel(818,x,x+21,true,true).height!==outbound[i].height)).toBe(true);
   });
   it("uses ordered language for multi-stop pacing only when no speed was specified",()=>{
     const w=world(),p=new Pilot(w,defaults);
@@ -402,6 +676,150 @@ describe("flight activities",()=>{
 });
 
 describe("portable worlds",()=>{
+  it("rejects a tipping moment when the same overhang changes from wood to metal",()=>{
+    const weight=(finish:"wood"|"metal")=>support([
+      ["box",0,0,0,2,1,1,"#112233",0,"wood"],
+      ["box",1.4,0,1,1,1,1,"#112233",0,finish]]);
+    expect(weight("wood").x).toBeCloseTo(1.4/3);
+    expect(weight("wood").stable).toBe(true);
+    expect(weight("metal").stable).toBe(false);
+    expect(support([]).stable).toBe(false);
+  });
+  it("grounds an unbalanced rigid assembly without changing intentionally floating subjects",()=>{
+    const pieces=[
+      {part:"base",shape:"box",on:"base",size:[.5,.7,6],material:"wood"},
+      {part:"load",shape:"box",on:"base",side:"right",size:[6,2,2],material:"metal"}];
+    const base=outline("an unbalanced crane",12).spec.design!;
+    const create=(words:string)=>assembleSubject({pieces,title:"Crane"},words,base)!.design.motifs[0];
+    const air=create("a floating crane");
+    expect(air.lift).toBeGreaterThan(0);
+    expect(support(air.parts).stable).toBe(false);
+    const ground=create("a crane");
+    expect(ground.parts).toHaveLength(3);
+    expect(support(ground.parts).stable).toBe(true);
+    const balanced=assembleSubject({title:"Crane",pieces:[pieces[0],{...pieces[1],side:"both"}]},"a crane",base)!;
+    expect(balanced.design.motifs[0].parts).toHaveLength(3);
+    expect(support(balanced.design.motifs[0].parts).stable).toBe(true);
+    expect(assembleSubject({title:"Crane",pieces:[pieces[0],pieces[0]]},"a crane",base)).toBeUndefined();
+  });
+  it("selects a leading novel object for sculpting and keeps later landmarks",async()=>{
+    const scene=outline("生成一个晨光下的河谷世界，a red vintage biplane,银杏树",305);
+    expect(scene.subjects?.[0]).toBe("a red vintage biplane");
+    expect(outline("银杏树，a red vintage biplane",305).spec.design!.motifs[0].family).toBe("grove");
+    const words="a red vintage biplane, a lighthouse";
+    const built=await suggest(words,new AbortController().signal,async()=>JSON.stringify({
+      title:"Biplane",subject:"red vintage biplane",pieces:[
+        {part:"body",shape:"pod",size:[1,2,.7],on:"base",side:"top",color:"#cf3434",material:"metal"},
+        {part:"wing",shape:"box",size:[3,.7,.2],on:"body",side:"top",color:"#dd2233",material:"metal"},
+      ],
+    }));
+    expect(built.spec.design!.motifs.map(m=>m.name)).toEqual(["Biplane","Beacon"]);
+    expect(built.subjects).toEqual(["red vintage biplane","a lighthouse"]);
+    expect(outline("生成漂浮的蓝色玻璃海马，它有金色螺旋尾巴",305).subjects).toHaveLength(1);
+  });
+  it("joins a local model's parts without storing its prompt or accepting invalid links",async()=>{
+    const text="生成漂浮的蓝色玻璃海马，它有金色螺旋尾巴";
+    const pieces=[
+      {part:"身体",shape:"pod",size:[.3,.3,.3],on:"base",side:"top",color:"#00ff00",material:"glass"},
+      {part:"头部",shape:"orb",size:[.19,.19,.25],on:"身体",side:"top",color:"#00ff00",material:"glass"},
+      {part:"眼睛",shape:"orb",size:[.05,.05,.05],on:"头部",side:"both",color:"#ed6b32",material:"light"},
+      {part:"尾巴",shape:"coil",size:[.5,.14,.72],on:"身体",side:"both",color:"#123456",material:"brass"}];
+    const draft=(parts:typeof pieces)=>suggest(text,new AbortController().signal,async(prompt,world)=>{
+      expect(prompt).toContain("pieces");expect(world).toBe(true);
+      return JSON.stringify({title:"海马",subject:"a rounded glass figure",pieces:parts});
+    });
+    const {spec,local}=await draft(pieces);
+    expect(local).toBe(true);
+    const body=spec.design!.motifs[0];
+    expect(body.parts.filter(p=>p[0]==="curl")).toHaveLength(1);
+    expect(body.parts[0][7]).toBe("#5d9ee4");
+    expect(body.parts[2][1]).toBeCloseTo(-body.parts[3][1]);
+    expect(body.parts[4].slice(7,10)).toEqual(["#efbd63",0,"metal"]);
+    expect(body.lift).toBeGreaterThan(0);
+    expect(address(spec)).not.toContain("glass figure");
+    expect(recipe(address(spec))?.design).toEqual(spec.design);
+    expect((await draft([pieces[0],pieces[2]])).local).toBe(false);
+    expect((await draft([pieces[0],{...pieces[1],shape:"url"}])).local).toBe(false);
+    expect((await draft([pieces[0],{...pieces[1],size:[2000,1,3]}])).local).toBe(false);
+  });
+  it("binds counts, materials and attachments to a single saved landmark",()=>{
+    for(const [phrase,form,count] of [
+      ["生成一个有六条机械触手的陌生生物","arm",6],
+      ["a brass octopus","arm",8],["a four-legged automaton","arch",4],
+      ["有十二条腿的机械蜘蛛","arch",12],["发光的螺旋贝壳","coil",3],
+      ["鲸鱼形状的图书馆","roof",1],["萨克斯管","flare",1]
+    ] as const){
+      const a=outline(phrase,308).spec;
+      const parts=a.design.motifs[0].parts;
+      expect(parts.filter(p=>p[0]===form),phrase).toHaveLength(count);
+      const copy=recipe(address(a)) as Atlas;
+      expect(copy.design.motifs).toEqual(a.design.motifs);
+      expect(tile(copy,0,0).blocks).toEqual(tile(a,0,0).blocks);
+    }
+  });
+  it("turns the teapot spout and keeps its handle in the same collision envelope",()=>{
+    const [left,right]=["左","右"].map(side=>{
+      const spec=outline("生成青瓷茶壶，壶嘴朝"+side+"，壶把在另一侧",308).spec;
+      expect(spec.design.motifs).toHaveLength(1);
+      return tile(spec,0,0).blocks.find(b=>b.solid==="teapot")!;
+    });
+    expect(Math.abs(left.yaw-right.yaw)).toBeCloseTo(Math.PI);
+    expect(left.w).toBeCloseTo(right.w);
+  });
+  it("caps swept parts, keeps them inside the clearance box and preserves their silhouette",()=>{
+    for(const form of ["arch","coil","curl","arm","pod","flare"] as const){
+      for(const distant of [true,false]){
+        const g=sweep(form,distant,form==="pod"?contour("sculpture",391):undefined);
+        const edges=new Map<number,number>(),index=g.index!.array,n=g.attributes.position.count;
+        for(let k=0;k<index.length;k++){
+          const a=index[k],b=index[k%3===2?k-2:k+1];
+          const key=Math.min(a,b)*n+Math.max(a,b);
+          edges.set(key,(edges.get(key)??0)+1);
+        }
+        expect([...edges.values()].every(count=>count===2)).toBe(true);
+        expect(g.attributes.position.array.every(x=>Math.abs(x)<=.5)).toBe(true);
+        expect(g.attributes.normal.array.every(Number.isFinite)).toBe(true);
+        g.computeBoundingBox();
+        expect(g.boundingBox!.getSize(new Vector3()).toArray().every(x=>x>.99)).toBe(true);
+        g.dispose();
+      }
+    }
+  });
+  it("preserves both learned meshes across worker buffer transfers",()=>{
+    const source=decode("mug",981);
+    const arrays=[source.preview,source.fine].flatMap(m=>[m.position,m.normal,m.index]);
+    const copy=structuredClone(source,{transfer:arrays.map(a=>a.buffer)});
+    expect(source.fine.position.length).toBe(0);
+    prefill(copy);
+    const preview=sculpt("mug",981,undefined,true);
+    expect(Array.from(sculpt("mug",981).attributes.position.array)).toEqual(Array.from(copy.fine.position));
+    expect(preview.userData.coarse).toBe(true);
+    expect(Array.from(preview.attributes.position.array)).toEqual(Array.from(copy.preview.position));
+    expect(Array.from(sculpt("mug",981).index!.array)).toEqual(Array.from(copy.fine.index));
+  });
+  it("maintains pixel-identical near roads, banks and shading on diagonal crossings",()=>{
+    const spec={x:0,y:0,ray:{x:.55,y:.36,z:.71},south:.05,north:.9};
+    const atlas=outline("水晶城堡和白色风车，河谷中的小木屋与步行桥",308).spec;
+    const a=paint(atlas,spec);
+    const b=paint(atlas,{...spec,x:1,y:1});
+    let diff=0,coverage=0;
+    for(let i=span*2;i<span*4;i++)for(let j=span*2;j<span*4;j++){
+      const k=(i*span*5+j)*4;
+      for(let c=0;c<4;c++)if(a[k+c]!==b[k+c-4*span*(span*5+1)])diff++;
+      if(a[k] || a[k+2] || a[k+3])coverage++;
+    }
+    expect(coverage).toBeGreaterThan(100);
+    expect(diff).toBe(0);
+  });
+  it("can veto a contradictory framed tag but never invents one from a map label",()=>{
+    const subject=recognize(new Uint8Array(96*54*4),96,54,[]);
+    const bridge={...subject,landmark:{name:"Footbridge",score:.964}};
+    const frame={name:"步行桥",hits:4};
+    expect(photoSubject(bridge,{...frame,name:"章鱼"}).landmark).toBeUndefined();
+    expect(photoSubject(bridge,frame)).toEqual(bridge);
+    expect(photoSubject(subject,frame).landmark).toBeUndefined();
+    expect(photoSubject(bridge)).toEqual(bridge);
+  });
   it("derives a scene from local frames and aligns repeat shots before comparing features",()=>{
     const w=96,h=54;
     const a=new Uint8ClampedArray(w*h*4),b=a.slice();
@@ -545,6 +963,12 @@ describe("open worlds",()=>{
     const plan=outline("夕阳下的海边小镇，有一座白色红顶灯塔、蓝色风车和松林",85);
     const scene=plan.spec.design!;
     expect(scene.motifs.map(m=>m.name)).toEqual(["灯塔","风车","灯笼客栈","落光树"]);
+    for(const m of scene.motifs.slice(0,2)){
+      const [shaft]=m.parts.filter(part=>part[0]==="taper");
+      expect(shaft[3]).toBe(0);
+      expect(shaft[6]).toBeGreaterThanOrEqual(17.56);
+      expect(shaft[10]).toBeUndefined();
+    }
     expect(scene.motifs[0].parts[0][7]).toBe("#fff9ec");
     expect(scene.motifs[0].parts[3][7]).toBe("#ec5953");
     expect(scene.motifs[1].parts[0][7]).toBe("#5d9ee4");
@@ -553,6 +977,18 @@ describe("open worlds",()=>{
     expect(scene.cover).toBeGreaterThan(.8);
     expect(plan.hour).toBe(17.8);
     expect(outline("a red lighthouse").spec.design?.motifs.map(m=>m.name)).toEqual(["Beacon"]);
+  });
+  it("keeps the first landmark ahead of later props and applies masonry to the district",()=>{
+    const coast=outline("生成一座午后的海边城市，有白色灯塔、红砖建筑、街边树木和宽底陶碗",245);
+    const motifs=coast.spec.design!.motifs;
+    expect(motifs.map(m=>m.name)).toEqual(["灯塔","陶碗","云端街区","落光树"]);
+    expect(coast.subjects?.slice(0,3)).toEqual(["白色灯塔","宽底陶碗","红砖建筑"]);
+    expect(motifs[2].parts[0][9]).toBe("brick");
+    expect(outline("red brick buildings",245).spec.design?.motifs[0].family).toBe("city");
+    expect(outline("蓝色花瓶和白色灯塔",245).spec.design?.motifs[0].contour).toBe("vessel");
+    expect(outline("木屋",245).spec.design?.motifs[0].parts[0][9]).toBe("wood");
+    expect(outline("red brick houses",245).spec.design?.motifs).toHaveLength(1);
+    expect(recipe(address(coast.spec))?.design).toEqual(coast.spec.design);
   });
   it("hands unrelated unfamiliar objects to the local generator without embedding prompts in links",()=>{
     const plan=outline("琥珀色的机械蜻蜓、玻璃沙漏和一台铜制留声机",413);
@@ -750,6 +1186,360 @@ describe("open worlds",()=>{
     expect(added).toBeGreaterThan(1.35*old);
   });
 
+  it("carries the identical land, ice and forest boundaries through a save and a sector seam",()=>{
+    const a=outline("晚霞下的雪山",164).spec as Atlas;
+    const b=recipe(address(a)) as Atlas;
+    expect(b.design.wilderness).toBe(true);
+    const west=tile(a,-1,-1).terrain!,east=tile(b,0,-1).terrain!,north=tile(a,-1,0).terrain!;
+    for(const channel of ["height","channel","canopy","snow","ice","normal"] as const){
+      const stride=channel==="normal"?3:1;
+      for(let n=0;n<width;n++)for(let k=0;k<stride;k++){
+        expect(west[channel][((n+1)*width-1)*stride+k]).toBe(east[channel][n*width*stride+k]);
+        expect(west[channel][((width-1)*width+n)*stride+k]).toBe(north[channel][n*stride+k]);
+      }
+    }
+    expect(tile(a,0,0).terrain!.height).toEqual(tile(b,0,0).terrain!.height);
+    expect(elevation(a,0,0,1)).toBe(0);
+    expect(tile({...a,design:{...a.design,landform:undefined}},0,0).terrain).toBeUndefined();
+    expect(outline("雪山中的紫色潜水艇",164).spec.design?.wilderness).toBeUndefined();
+    const flatter=remodel(a.design,"降低山势，移除河流")!;
+    expect(flatter.landform).toBeLessThan(a.design.landform!);
+    expect(tile({...a,design:flatter},0,0).terrain!.channel.every(x=>x>3)).toBe(true);
+    const village=remodel(a.design,"添加房屋")!;
+    expect(village.wilderness).toBeUndefined();
+    expect(village.motifs.map(m=>m.family)).toEqual(["village"]);
+  });
+  it("obstructs below-ground rays and keeps rooted groves off the channel in independent biomes",()=>{
+    for(const prompt of ["夏日的绿色丘陵","红岩峡谷","原始森林里的山谷","雪山"]){
+      const a=outline(prompt,711).spec as Atlas;
+      let trees=0;
+      for(let j=-1;j<=1;j++){
+        const t=tile(a,1,j),h=t.terrain!;
+        expect(Math.max(...h.height)).toBeGreaterThan(10);
+        expect(t.blocks.length).toBeLessThanOrEqual(512);
+        for(let k=0;k<95;k+=7){
+          const u=k+.23,v=95-k+.17;
+          const level=sampleGrid(h.height,u,v);
+          expect(elevation(a,t.x-48+u,t.y-48+v,0,.1)+1e-5).toBeGreaterThanOrEqual(level);
+        }
+        for(const b of t.blocks)if(b.finish==="wood"){
+          trees++;
+          const x=b.x-t.x+48,y=b.y-t.y+48;
+          expect(Math.abs(sampleGrid(h.channel,x,y))).toBeGreaterThanOrEqual(2.5);
+          expect(b.z).toBeLessThanOrEqual(sampleGrid(h.height,x,y)+1e-5);
+        }
+      }
+      expect(trees>0).toBe(prompt!=="红岩峡谷");
+    }
+  });
+  it("uses neighbouring cover at several distances, without requiring the missing site",()=>{
+    for(let i=0;i<7;i++){
+      // Remove the inner 3 by 3. The network still sees the two outer rings.
+      const signal=Array(21).fill(0);
+      signal[3*i+1]=signal[3*i+2]=1;
+      for(const model of [ecology.land,ecology.regional]){
+        const scores=model.predict(signal);
+        expect(scores.indexOf(Math.max(...scores))).toBe(i);
+      }
+      const connected=ecology.topology.predict([...signal,...Array(28).fill(0)]);
+      expect(connected.indexOf(Math.max(...connected))).toBe(i);
+    }
+  });
+  it("distinguishes a continuing line of trees from disconnected corners at identical density",()=>{
+    const grid=new Uint8Array(48*48).fill(1),p=24*48+24;
+    grid.fill(0,24*48,25*48);
+    const line=landFeatures(grid,24,24,true);
+    grid[p]=6;
+    expect(landFeatures(grid,24,24,true)).toEqual(line);
+    grid[p-1]=grid[p+1]=1;
+    grid[p-49]=grid[p+47]=0;
+    const corners=landFeatures(grid,24,24,true);
+    expect(line.slice(0,21)).toEqual(corners.slice(0,21));
+    expect(line[28]).toBe(.25);
+    expect(corners[28]).toBe(0);
+    const through=ecology.topology.predict(line),apart=ecology.topology.predict(corners);
+    expect(through[0]).toBeGreaterThan(through[1]);
+    expect(apart[0]).toBeLessThan(apart[1]);
+  });
+  it("matches quantized land probabilities for full and masked neighbourhoods",()=>{
+    const grid=Uint8Array.from({length:48*48},(_,k)=>{
+      const i=Math.floor(k/48),j=k%48;
+      return (i*11+j*3+Math.floor(i*j/7))%7;
+    });
+    const probs=distribution(grid,24,24);
+    expect(probs.reduce((a,b)=>a+b)).toBeCloseTo(1,10);
+    expect(probs[5]).toBeCloseTo(.75369531,5);
+    grid[24*48+24]=255;
+    expect(distribution(grid,24,24)).toEqual(probs);
+    const missing=grid.slice();
+    for(let i=23;i<=25;i++)missing.fill(255,i*48+21,i*48+33);
+    const before=missing.slice();
+    expect(distribution(missing,24,24)[6]).toBeCloseTo(.351816,5);
+    expect(missing).toEqual(before);
+    expect(distribution(missing.fill(255),24,24)).toEqual(Array(7).fill(1/7));
+    grid.fill(255,24*48+24,24*48+35);
+    expect(distribution(grid,24,24)[5]).toBeCloseTo(.75736177,5);
+  });
+  it("reports the actual launch veto even in a wet forest",()=>{
+    const a=outline("赤道的热带雨林",555).spec as Atlas;
+    const sample=habitatAt(a,0,0)!;
+    expect(sample.site).toMatchObject({veto:"launch",chance:0});
+    const html=renderToStaticMarkup(createElement(Habitat,{zh:true,sample}));
+    expect(html).toContain("起降通道需要留空");
+    expect(html).toContain("邻近地表推测");
+    expect(habitatAt({...a,design:{...a.design,ecotone:undefined}},0,0)).toBeUndefined();
+  });
+  it("blends both land distributions across a crossing, including the sector edge",()=>{
+    const a=outline("森林穿过云海进入城市",786).spec as Atlas;
+    expect(a.design.ecotone && a.design.next?.ecotone).toBe(true);
+    const saved=recipe(address(a)) as Atlas;
+    for(const y of [span,span*1.5,span*2]){
+      const north=localCover(a,14,y+.001)!,south=localCover(saved,14,y-.001)!;
+      expect(Object.values(north).reduce((s,v)=>s+v)).toBeCloseTo(1,7);
+      for(const k of Object.keys(north) as (keyof typeof north)[]){
+        expect(Math.abs(north[k]-south[k])).toBeLessThan(.0003);
+      }
+    }
+  });
+  it("rejects unsupported roots behind a flat approach and transports snow downhill",()=>{
+    const area=tile(outline("赤道的森林",314).spec as Atlas,0,0).terrain!;
+    const heights=new Float32Array(width*width),channel=heights.slice().fill(10);
+    const ground={...area,height:heights,channel,fields:heights.slice()};
+    expect(rootSite(ground,48,48).veto).toBeUndefined();
+    heights[24*width+23]=3;
+    expect(rootSite(ground,48,48).veto).toBe("slope");
+    heights.fill(0);
+    channel.fill(-1);
+    expect(rootSite(ground,48,48).veto).toBe("water");
+    expect(snowFlux(0,1,2)).toBeCloseTo(0);
+    expect(snowFlux(6,1,2)).toBeGreaterThan(0);
+    expect(snowFlux(6,1,2)+snowFlux(-6,2,1)).toBe(0);
+    expect(4*snowFlux(20,1,2)).toBeLessThanOrEqual(1);
+  });
+  it("keeps old layouts separate from connectivity predictions across visits and saves",()=>{
+    const a=outline("赤道的森林",212).spec as Atlas;
+    expect(a.design.topology).toBe(true);
+    expect(a.design.ecotone).toBe(true);
+    const legacy={...a,design:{...a.design,ecotone:undefined}};
+    expect(recipe(address(legacy))?.design?.ecotone).toBeUndefined();
+    expect(tile(recipe(address(legacy)) as Atlas,0,1).cells).toEqual(tile(legacy,0,1).cells);
+    const old={...a,design:{...a.design,topology:undefined}};
+    expect(recipe(address(old))?.design?.topology).toBeUndefined();
+    const weights=a.design.region!,lat=a.design.earth![0];
+    const before=landUse(a.seed,weights,-120,96,lat);
+    const connected=landUse(a.seed,weights,-120,96,lat,true);
+    expect(connected).not.toEqual(before);
+    expect(landUse(a.seed,weights,-120,96,lat)).toEqual(before);
+    const saved=recipe(address(a)) as Atlas;
+    expect(saved.design.topology).toBe(true);
+    expect(tile(saved,-1,1).blocks).toEqual(tile(a,-1,1).blocks);
+  });
+
+  it("keeps connected sea offshore, trees on land and cultivated rows outside the channel",()=>{
+    const coast=outline("清晨的海岸",442).spec as Atlas;
+    const farms=outline("沿着河流穿过农田",112).spec as Atlas;
+    expect(coast.design.coast).toBe("shore");
+    expect(farms.design.crops).toBe(true);
+    const saved=recipe(address(farms)) as Atlas;
+    let trees=0,crops=0;
+    for(const j of [-5,-2,0,1,4,11]){
+      const sea=tile(coast,-2,j);
+      expect(sea.blocks).toHaveLength(0);
+      expect(Math.max(...sea.terrain!.height)).toBe(0);
+      const shore=tile(coast,0,j);
+      for(const b of shore.blocks) {
+        expect(sampleGrid(shore.terrain!.channel,b.x-shore.x+48,b.y-shore.y+48)).toBeGreaterThanOrEqual(6);
+        trees++;
+      }
+      const field=tile(farms,0,j);
+      const h=field.terrain!;
+      crops+=h.fields.filter(v=>v>.65).length;
+      expect(tile(saved,0,j).blocks).toEqual(field.blocks);
+      expect(tile(saved,0,j).terrain!.fields).toEqual(h.fields);
+      for(const b of field.blocks){
+        expect(sampleGrid(h.fields,b.x-field.x+48,b.y-field.y+48)).toBeLessThanOrEqual(.46);
+      }
+      for(let k=0;k<h.channel.length;k++){
+        if(Math.abs(h.channel[k])<3)expect(h.fields[k]).toBe(0);
+      }
+    }
+    expect(trees).toBeGreaterThan(0);
+    expect(crops).toBeGreaterThan(0);
+  });
+  it("retains the intended habitat under qualifiers without suppressing real subjects",()=>{
+    for(const p of ["一片茂密的森林","我想飞到云雾缭绕的连绵群山深处","a winding river through a deep glacial valley"]){
+      const a=outline(p,12).spec as Atlas;
+      expect(a.design.wilderness).toBe(true);
+      expect(tile(a,0,0).terrain).toBeDefined();
+      expect(tile(a,0,8).terrain).toBeDefined();
+    }
+    const house=outline("秋天的山谷里有小木屋",12).spec as Atlas;
+    expect(tile(house,0,0).sites.length).toBeGreaterThan(0);
+    expect(tile(house,0,2).terrain).toBeDefined();
+    const desert=outline("火星峡谷",12).spec as Atlas;
+    expect(tile(desert,-2,4).blocks).toHaveLength(0);
+    const school=outline("灯光温暖的教室",13).spec;
+    expect(school.design).toBeUndefined();
+    expect(build(school).world.indoor).toBe(true);
+    const room=outline("晴朗的卧室",12).spec;
+    expect(recipe(address(room))).toEqual(room);
+    expect(build(room).world.places.some(p=>p.name==="床")).toBe(true);
+    expect(outline("森林里的漂浮教室",13).spec.design).toBeDefined();
+  });
+  it("keeps human-scale classrooms usable and separates occupancy from furnishings",()=>{
+    const interior=(words:string)=>{
+      const spec=outline(words,387).spec;
+      expect(recipe(address(spec))).toEqual(spec);
+      const w=build(spec).world;
+      expect(w.indoor).toBe(true);
+      return w;
+    };
+    const school=interior("一间没有人的教室");
+    expect(school.actors).toHaveLength(0);
+    expect(height(school.field,3.6,-8.4,.1)).toBeCloseTo(.76,1);
+    for(let y=-12;y<=15;y++)expect(height(school.field,0,y,1.2)).toBe(0);
+    const bare=interior("教室里没有桌椅");
+    expect(height(bare.field,3.6,-8.4,.1)).toBe(0);
+    expect(bare.actors).toHaveLength(1);
+    expect(interior("a vacant bedroom").places.some(p=>p.en==="Bed")).toBe(true);
+    expect(interior("empty room").actors).toHaveLength(0);
+    expect(recipe("dream.class.natural.125.2.empty.desks")).toBeUndefined();
+    expect(recipe("dream.fields.natural.125.2.vacant")).toBeUndefined();
+  });
+  it("applies negative lists before interpreting the remaining scenery",()=>{
+    expect(describeScene("生成一片湿润的山谷，不要出现建筑")).toBe(true);
+    expect(describeScene("不要生成一片湿润的山谷")).toBe(false);
+    expect(describeScene("生成一片山谷，不要起飞")).toBe(false);
+    for(const prompt of ["山谷里不要建筑，不要树木，不要有河流","雪山，不要出现树木和河流",
+      "a valley with no trees or rivers","a meadow without houses, trees or streams"]){
+      const a=outline(prompt,22).spec as Atlas;
+      expect(a.design).toMatchObject({water:0,cover:0,wilderness:true});
+      expect(a.design.motifs.some(m=>m.family==="village" || m.family==="city")).toBe(false);
+      for(const j of [-2,0,4]){
+        const area=tile(a,0,j);
+        expect(area.blocks.some(b=>b.sapling)).toBe(false);
+        expect(area.terrain!.channel.every(v=>v>3)).toBe(true);
+      }
+    }
+    const clear=outline("雪山，不要下雪",22);
+    expect(clear.weather).toBe("clear");
+    expect(clear.spec.design).toMatchObject({wilderness:true,snowpack:.98});
+    const wet=outline("雨林，不要建筑",12).spec as Atlas;
+    expect(wet.design.wilderness).toBe(true);
+    expect(tile(wet,0,1).blocks.some(b=>b.sapling)).toBe(true);
+    const house=outline("没有树木的村庄",12).spec as Atlas;
+    expect(house.design.motifs.some(m=>m.family==="village")).toBe(true);
+  });
+  it("does not infer missing trees or snow from a request to exclude them",()=>{
+    for(const words of ["没有树的山谷","a treeless mountain valley without snow","a quiet valley without trees"]){
+      const world=outline(words,261).spec as Atlas;
+      expect(world.design.wilderness).toBe(true);
+      expect(world.design.snowpack).toBeUndefined();
+      expect(world.design.cover).toBe(0);
+      const saved=recipe(address(world)) as Atlas;
+      for(const j of [0,5,-8]){
+        const area=tile(saved,0,j);
+        expect(area.blocks).toHaveLength(0);
+        expect(area.terrain!.canopy.some(Boolean)).toBe(false);
+      }
+    }
+  });
+
+  it("keeps the meandering river descending across sectors, including the launch area",()=>{
+    for(const seed of [164,711,1919]){
+      const a=outline("雪山",seed).spec as Atlas;
+      let previous=Infinity;
+      for(let y=-250;y<=250;y++){
+        const x=valley(seed,y)-5*Math.sin(y*.042)-14;
+        const ground=(u:number)=>{
+          const t=tile(a,Math.round(u/96),Math.round(y/96));
+          return sampleGrid(t.terrain!.height,u-t.x+48,y-t.y+48);
+        };
+        const level=ground(x);
+        expect(level).toBeLessThan(previous);
+        expect(Math.min(ground(x-6),ground(x+6))).toBeGreaterThan(level);
+        previous=level;
+      }
+    }
+  });
+  it("shares one solar direction across hemispheres, lighting and airborne visibility",()=>{
+    const northern=outline("北纬60度的冬季山谷",611);
+    const southern=outline("南纬60度的冬季山谷",611);
+    for(const [spec,latitude] of [[northern.spec,60],[southern.spec,-60]] as const){
+      expect(spec.design?.earth).toEqual([latitude,3,.56]);
+      const a=recipe(address(spec)) as Atlas;
+      const e=a.design.earth!;
+      const sun=solar(12,new Vector3(),e);
+      expect(sun.z*latitude).toBeGreaterThan(0);
+      expect(sun.y).toBeCloseTo(Math.sin(6.56*Math.PI/180),4);
+      const pilot=new Pilot(build(spec).world,{...defaults,hour:12,cycle:false});
+      pilot.sense();
+      expect(pilot.s.light).toBeCloseTo(sunlight(e,12).light);
+      expect(twilight(e,18)).toBeLessThan(16);
+      expect(sunlight(e,twilight(e,18)).up).toBeCloseTo(0);
+      expect(design({...a.design,earth:[94,3,.5]})).toBeUndefined();
+      expect(design({...a.design,earth:[latitude,2,-1]})).toBeUndefined();
+    }
+    expect(sunlight(geography("76°N summer hills").earth,0).up).toBeGreaterThan(0);
+    expect(sunlight(geography("南极的冬天").earth,12).up).toBeLessThan(0);
+    expect(sunlight([0,0,.5],12).up).toBeCloseTo(1);
+    expect(outline("一片漂浮的童话岛屿",42).spec.design?.earth).toBeUndefined();
+  });
+  it("reverses sunny slopes, differentiates wet banks and discourages exposed snow",()=>{
+    for(const latitude of [46,-46]){
+      const earth:Earth=[latitude,0,.55],energy=exposure(earth);
+      const sun=energy(0,-Math.sign(latitude)*.6,.8);
+      const shade=energy(0,Math.sign(latitude)*.6,.8);
+      expect(sun).toBeGreaterThan(shade);
+      const slope=(light:number,wind:number,water:number)=>habitat(earth,light,.3,wind,0,water);
+      expect(slope(shade,0,80).retention).toBeGreaterThan(slope(sun,0,80).retention);
+      expect(slope(.5,-1,80).retention).toBeGreaterThan(slope(.5,1,80).retention);
+      expect(slope(.5,0,6).wet).toBeGreaterThan(slope(.5,0,80).wet);
+    }
+    const trees=(lat:number,wet:number)=>habitat([lat,0,wet],.6,.2,0,0,50).trees;
+    expect(trees(76,.94)).toBeLessThan(trees(15,.94));
+    expect(trees(30,.09)).toBeLessThan(trees(30,.94));
+  });
+  it("keeps humid forests out of polar terrain, desert interiors and the return corridor",()=>{
+    const draft=(text:string)=>outline(text,305).spec as Atlas;
+    for(const words of ["赤道的热带雨林","a tropical rainforest","森林"]){
+      const a=draft(words);
+      if(words!=="森林")expect(a.design.broadleaf).toBe(true);
+      const trees=tile(a,0,0).blocks.filter(b=>b.sapling);
+      expect(trees.length).toBeGreaterThan(0);
+      expect(trees.every(({x,y,w})=>Math.hypot(x,y)>=9+w/2 &&
+        Math.hypot(Math.max(0,Math.abs(x)-3),Math.max(0,Math.abs(y)-24))>=w/2)).toBe(true);
+    }
+    expect(tile(draft("北极的冬天"),0,0).blocks.some(b=>b.sapling)).toBe(false);
+    for(const words of ["干旱的山谷","没有河流的山谷","a valley without a river"])
+      expect(draft(words).design.water).toBe(0);
+    const {canopy,channel}=tile(draft("沙漠中的一条河流"),0,0).terrain!;
+    expect(channel.some(c=>Math.abs(c)<2)).toBe(true);
+    expect(canopy.some((v,i)=>v>.1 && Math.abs(channel[i])<14)).toBe(true);
+    expect(canopy.every((v,i)=>Math.abs(channel[i])<=22 || !v)).toBe(true);
+  });
+  it("fills gaps at several heights in humid stands without intersecting crowns",()=>{
+    const area=(text:string)=>{
+      const a=outline(text,119).spec as Atlas;
+      const blocks=tile(a,0,1).blocks;
+      const crowns=blocks.filter(b=>b.sapling);
+      expect(blocks.length).toBeLessThanOrEqual(512);
+      expect(crowns.every((b,i)=>crowns.slice(i+1).every(c=>
+        Math.hypot(b.x-c.x,b.y-c.y)>(b.w+c.w)*.5))).toBe(true);
+      return {area:crowns.reduce((s,b)=>s+Math.PI*b.w*b.w/4,0),heights:crowns.map(b=>b.h)};
+    };
+    const wet=area("赤道的湿润森林"),dry=area("赤道的干旱森林");
+    expect(wet.area).toBeGreaterThan(dry.area*2);
+    expect(Math.max(...wet.heights)).toBeGreaterThan(Math.max(...dry.heights));
+    expect(Math.min(...wet.heights)).toBeLessThan(Math.max(...wet.heights)*.4);
+  });
+  it("predicts greater relative depth in hollows and less forest above the tree line",()=>{
+    const drift=(c:number)=>ecology.deposition.predict([.07,0,.07,c,c])[0];
+    expect(drift(.35)).toBeGreaterThan(drift(-.35));
+    const cover=(z:number)=>ecology.forest.predict([.1,.2,.23,.01,.03,z,.07]);
+    expect(cover(-.2)[0]).toBeGreaterThan(cover(1.2)[0]);
+    expect(cover(-.2)[1]).toBeLessThan(cover(1.2)[1]);
+  });
   it("regenerates distinct buildings and groves from an address without changing old assemblies",()=>{
     for(const name of ["village","city","forest"]){
       const a={design:sketch(name,195),seed:195,density:3};
@@ -1059,12 +1849,19 @@ describe("open worlds",()=>{
     expect(calls.length).toBe(1);
     bank.dispose();
   });
-  it("checks every buffer boundary before creating a neural mesh",()=>{
+  it("checks every buffer boundary before creating a neural mesh",async()=>{
     const bytes=packet();
     const shape=decodeSurface(bytes);
     expect(shape.geometry.getAttribute("position").count).toBe(4);
     expect(shape.geometry.getAttribute("featureA").itemSize).toBe(4);
     expect(shape.geometry.getAttribute("featureB").count).toBe(4);
+    const prepared=await prepare(bytes,true);
+    expect(prepared.surface.vertices.buffer).toBe(bytes);
+    expect(prepared.surface.indices.buffer).toBe(bytes);
+    const expected=shape.geometry.getAttribute("normal");
+    expect(prepared.normal).toHaveLength(expected.array.length);
+    prepared.normal?.forEach((x,i)=>expect(x).toBeCloseTo(expected.array[i],5));
+    await expect(prepare(bytes.slice(0,-1),true)).rejects.toThrow();
     expect(shape.geometry.getIndex()?.count).toBe(12);
     shape.geometry.dispose();shape.material.dispose();
     const invalid=(b:ArrayBuffer)=>{try{surfaceData(b);return false;}catch{return true;}};
@@ -1161,16 +1958,23 @@ describe("open worlds",()=>{
   it("isolates colour, material and neural prompts across a list of subjects",()=>{
     const draft=outline("带我去极光下的河谷，有一只蓝色水晶茶壶、巨大的粉色蘑菇和金色热气球",83);
     const [pot,balloon,cap]=draft.spec.design!.motifs;
-    expect(pot.parts[1]).toMatchObject({7:"#5d9ee4",9:"glass"});
+    expect(pot.solid).toBe("teapot");
+    expect(pot.parts[0]).toMatchObject({7:"#5d9ee4",9:"glass"});
     expect(balloon.parts[1]).toMatchObject({7:"#efbd63",9:"matte"});
     expect(cap.parts[0]).toMatchObject({7:"#f693ae",9:"matte"});
     expect(draft.subjects?.[1]).toBe("金色热气球");
     expect(draft.spec.design!.aurora).toBe(true);
+    expect(draft.hour).toBe(20);
+    const sky=outline("生成一个极光下的河谷梦境，有钟楼、漂浮的青瓷茶壶、樱花林和热气球",83);
+    const [tower,cup]=sky.spec.design!.motifs;
+    expect(tower).toMatchObject({name:"钟楼",lift:0,float:0});
+    expect(cup).toMatchObject({solid:"teapot",lift:10});
+    expect(outline("午后极光下的钟楼和悬浮的青瓷茶壶",83).hour).toBe(16.5);
     const {world:w,view}=build(draft.spec);
     if(!("stream" in view)) throw Error("Missing scene stream");
     const p=new Pilot(w,defaults);
     view.stream.update(p.s,p.c);
-    expect(view.obstacles.some(b=>b.geometry.type==="TorusGeometry")).toBe(true);
+    expect(view.obstacles.some(b=>b.geometry.userData.learned===true)).toBe(true);
     view.stream.dispose();
   });
   it("builds recognizable compound silhouettes offline and keeps them portable",()=>{
@@ -1215,6 +2019,18 @@ describe("open worlds",()=>{
     expect(design(input([["hoop",...part.slice(1),23,1]]))).toBeUndefined();
     expect(design(input([[...part,3,0,0,-4]]))).toBeUndefined();
   });
+  it("removes identical walls after a generated rotation without losing a perpendicular wall or trim",()=>{
+    const plan=design({...score,promenade:true,motifs:[{name:"Arch",parts:[
+      ["box",0,0,0,8,1,5,"#998877",0,"brick",4,0,0,0,90],
+      ["box",0,0,0,1,8,5,"#987654",-90,"metal"],
+      ["box",0,0,4.8,9,1.2,.35,"#ffffff"],
+    ]}]})!;
+    const a=tile({seed:7,density:1,design:plan},0,0);
+    const walls=a.blocks.filter(b=>b.site);
+    expect(walls).toHaveLength(3);
+    expect(walls.filter(b=>b.finish==="brick")).toHaveLength(2);
+    expect(walls.some(b=>b.color==="#ffffff")).toBe(true);
+  });
   it("keeps model-provided names from overriding direct flight controls",()=>{
     const a=atlas();
     a.design.motifs[0].name="Home";
@@ -1256,6 +2072,30 @@ describe("open worlds",()=>{
       expect(local.cells[(y-local.y)*local.w+x-local.x]).toBe(elevation(b,x,y,0));
     }
   });
+  it("refines the same neural landmark on approach and restores it after eviction",()=>{
+    const spec=outline("生成一个金色夕阳下的河谷小镇，有巨大的青绿色陶瓷马克杯、白色红顶风车、木屋和银杏树",308).spec;
+    const {world:w,view}=horizon("base",spec);
+    try{
+      const pilot=new Pilot(w,defaults),s=pilot.s;
+      const surface=()=>view.obstacles.find(o=>o.geometry.userData.learned)!.geometry;
+      const visit=(y:number,vy=0)=>{
+        s.p.y=y;s.v.y=vy;
+        for(let n=0;n<18;n++)view.stream.update(s,pilot.c,false,2);
+      };
+      visit(0);
+      const home=surface().attributes.position.array.slice();
+      const bounds=tile(spec,0,0).cells.slice();
+      visit(193);
+      expect(surface().userData.coarse).toBe(true);
+      visit(179,-10);
+      expect(surface().userData.coarse).toBe(false);
+      visit(600);
+      expect(view.stream.count()).toBe(25);
+      visit(0);
+      expect(surface().attributes.position.array.every((v,i)=>v===home[i])).toBe(true);
+      expect(tile(spec,0,0).cells).toEqual(bounds);
+    }finally{view.stream.dispose();}
+  },20000);
   it("reduces distant triangle counts under load without touching collision or swapping on hover",()=>{
     const a={design:sketch("coastal village in pine forest",314),seed:314,density:2};
     const {world:w,view}=build(a);
@@ -2226,6 +3066,12 @@ describe("Local worlds, perception and discovery",()=>{
     expect(outline("我不知道去哪，想找个安静的地方散心",0).spec.kind).toBe("forest");
     expect(outline("不知道去哪里，给我一个惊喜",0).spec.kind).not.toBe(outline("不知道去哪里，给我一个惊喜",1).spec.kind);
     expect(climate("童话世界，飘点雪")).toEqual({weather:"snow"});
+    const alpine=outline("生成一个晚霞下的雪山世界，a purple submarine",8886553);
+    expect(alpine).toMatchObject({hour:17.8,weather:"clear"});
+    expect(recipe(address(alpine.spec))?.design?.snowpack).toBeGreaterThan(.9);
+    expect(outline("snow-capped mountains at sunset",12).weather).toBe("clear");
+    expect(outline("snow-free mountains",12).spec.design?.snowpack).toBeUndefined();
+    expect(climate("snow falling over snow-capped peaks")).toEqual({weather:"snow"});
     expect(climate("training")).toEqual({});
     expect(climate("下点雨")).toEqual({weather:"rain"});
     expect(fabricColor([187,48,44])).toBe("#dc3634");
@@ -2474,6 +3320,99 @@ describe("Local worlds, perception and discovery",()=>{
     expect(navigate(wall,0,5,{near:[NaN,.2,.9]})).toEqual(prior);
   });
 
+  it("keeps generated assemblies inside their plots and off both pedestrian tracks",()=>{
+    for(const words of [
+      "生成一座水晶森林，里面有青铜色机械蝴蝶和悬浮的琉璃水母",
+      "红砖钟楼、步行桥和樱花河谷小镇",
+      "漂浮群岛、倒悬城市和瀑布，穿过云海进入森林村庄",
+    ]){
+      const spec=outline(words,305).spec;
+      const atlas={seed:spec.seed,design:spec.design!,density:3};
+      expect(recipe(address(spec))?.design?.promenade).toBe(true);
+      let clearance=Infinity,margin=Infinity;
+      for(let i=-1;i<=1;i++)for(let j=-1;j<=2;j++){
+        const t=tile(atlas,i,j);
+        for(const b of t.blocks){
+          // Project the rotated box, including the roof, not just its anchor.
+          const c=Math.abs(Math.cos(b.yaw)),s=Math.abs(Math.sin(b.yaw));
+          const dx=(c*b.w+s*b.d)/2,dy=(s*b.w+c*b.d)/2;
+          margin=Math.min(margin,span/2-Math.abs(b.x-t.x)-dx,span/2-Math.abs(b.y-t.y)-dy);
+          if(b.y+dy>-2 && b.y-dy<18.8)clearance=Math.min(clearance,Math.abs(b.x)-dx);
+        }
+      }
+      expect(margin).toBeGreaterThan(0);
+      expect(clearance).toBeGreaterThan(2.45);
+      for(let y=0;y<=18;y+=.25)expect(elevation(atlas,0,y,2.2)).toBe(0);
+      const clone={...atlas,design:recipe(address(spec))!.design!,density:3};
+      tile(clone,1,1);
+      expect(tile(clone,0,0).blocks).toEqual(tile(atlas,0,0).blocks);
+    }
+  });
+
+  it("does not treat a sensor limit, outage or stale beam as a photographed wall",()=>{
+    const scan={range:Array(25).fill(36),rangeLimit:36,sight:160,dropoutUntil:0,t:5,scan:4.98};
+    expect(imageDepth(scan)).toEqual([]);
+    scan.range[12]=20;
+    expect(imageDepth(scan)).toBe(scan.range);
+    for(const other of [{scan:4},{scan:6},{rangeLimit:20},{sight:20},{dropoutUntil:6}]){
+      expect(imageDepth({...scan,...other})).toEqual([]);
+    }
+  });
+
+  it("only completes a blind search after two matching views from separate measured positions",()=>{
+    const {world:w,view}=horizon("base",outline("红砖钟楼、步行桥和樱花河谷小镇",305).spec);
+    const frame=recognize(new Uint8Array(96*54*4),96,54,[]);
+    try{
+      const words="不用GPS，寻找钟楼，换个角度确认后返航";
+      for(const success of [true,false]){
+        const p=new Pilot({...w,places:[]},defaults);
+        const job=request(p.w,p.s,p.c,words);
+        expect(job.cmd).toMatchObject({kind:"scout",blind:true,target:"Clock tower"});
+        expect(request(p.w,p.s,p.c,"不用GPS，寻找钟楼和风车").cmd).toBeUndefined();
+        expect(request(p.w,p.s,p.c,"不用GPS，不要寻找钟楼").cmd).toBeUndefined();
+        expect(p.command(job.cmd!)).toBe(true);
+        const frames=[];
+        for(let i=0;i<120*165 && p.s.armed;i++){
+          p.step();
+          const s=p.s;
+          if(!s.capture)continue;
+          frames.push({...s.p});
+          const id=s.capture;
+          const ok=success || frames.length===1;
+          p.command({kind:"capture",id,ok:true,quality:90,subject:ok?
+            {...frame,landmark:{name:"Clock tower",score:.96}}:frame});
+          // A late duplicate must not count as the second photograph.
+          p.command({kind:"capture",id,ok:true,quality:90,subject:{...frame,landmark:{name:"Clock tower",score:.99}}});
+          if(frames.length===1)expect(s.found).toBe(false);
+        }
+        expect(frames.length).toBeGreaterThanOrEqual(2);
+        expect(flat(frames[0],frames[1])).toBeGreaterThan(1.7);
+        expect(p.s.phase).toBe("landed");
+        expect(p.s.crash).toBe(false);
+        expect(p.s.sightings).toBe(success?2:1);
+        expect(p.s.reviews).toBe(success?1:0);
+        expect(p.s.result==="complete").toBe(success);
+        expect(p.s.languageAdjustments).toBeGreaterThan(0);
+      }
+    }finally{view.stream!.dispose();}
+  },15000);
+
+  it("finishes mapping the return approach before abandoning an oblique range contact",()=>{
+    const {world:w,view}=horizon("base",outline("生成一个金色夕阳下的河谷小镇，有巨大的青绿色陶瓷马克杯、白色红顶风车、木屋和银杏树",308).spec);
+    try{
+      const p=new Pilot({...w,places:[]},defaults);
+      p.command({kind:"scout",blind:true,seek:true,target:"Windmill"});
+      for(let i=0;i<120*35 && p.s.armed && !p.s.capture;i++)p.step();
+      const goal=p.s.stops[0];
+      expect(p.s.capture).toBeGreaterThan(0);
+      expect(p.s.scans.length).toBeGreaterThanOrEqual(3);
+      expect(goal.look!.x).toBeLessThan(-20);
+      expect(goal.look!.y).toBeGreaterThan(12);
+      expect(p.s.found).toBe(false);
+      expect(p.s.photos).toBe(0);
+    }finally{view.stream!.dispose();}
+  });
+
   it("does not borrow a satellite position during a GPS-free survey",()=>{
     const w=world(),p=new Pilot(w,defaults);
     const job=request(w,p.s,p.c,"不用GPS，探索未知环境并返航");
@@ -2488,6 +3427,54 @@ describe("Local worlds, perception and discovery",()=>{
     const stops=p.s.stops;
     expect(p.command({kind:"go",stops:[point(5,0,5)],home:true})).toBeUndefined();
     expect(p.s.stops).toBe(stops);
+  });
+
+  it("only slows the visual approach for a matching and range-supported live classification",()=>{
+    const {world:w,view}=horizon("base",outline("红砖钟楼、步行桥和樱花河谷小镇",305).spec);
+    try{
+      const frame=recognize(new Uint8Array(96*54*4),96,54,[]);
+      for(const scenario of ["matching","other","wrong depth","late"]){
+        const p=new Pilot(w,defaults);
+        p.command({kind:"scout",blind:true,target:"Clock tower"});
+        const s=p.s;
+        for(let i=0;i<120*15 && !s.capture;i++){
+          if(i%24===0 && s.stops[0]?.look && s.range[12]<25){
+            p.command({kind:"vision",source:{...s.fix!.p},sequence:s.sequence,yaw:s.yaw,
+              t:scenario==="late"?s.t-.8:s.t,
+              reading:{...frame,range:scenario==="wrong depth"?5:s.range[12],
+                landmark:{name:scenario==="other"?"Windmill":"Clock tower",score:.96}}});
+          }
+          p.step();
+        }
+        expect(s.capture).toBeGreaterThan(0);
+        expect(s.visualControl>0).toBe(scenario==="matching");
+        expect(s.found).toBe(false);
+        expect(s.sightings).toBe(0);
+      }
+    }finally{view.stream!.dispose();}
+  });
+
+  it("keeps a consistent turn when a return breadcrumb is directly behind the camera",()=>{
+    const {world:w,view}=horizon("base",outline("森林",305).spec);
+    try{
+      for(const yaw of [-.001,0,.001]){
+        const p=new Pilot(w,defaults);
+        p.command({kind:"scout",blind:true});
+        const s=p.s;
+        s.p.y=s.fix!.p.y=12;
+        s.p.z=s.fix!.p.z=9;
+        s.yaw=yaw;
+        s.trail=[point(0,0,9)];
+        p.home();
+        for(let i=0;i<120*14 && s.armed;i++){
+          p.step();
+          if(i===100)expect(s.p.y).toBeCloseTo(12,1);
+          if(i===360)expect(s.p.y).toBeLessThan(10);
+        }
+        expect(s.phase).toBe("landed");
+        expect(flat(s.p,w.home)).toBeLessThan(.2);
+      }
+    }finally{view.stream!.dispose();}
   });
 
   it("restarts a blind survey after a pilot flies outside the mapped strip",()=>{
@@ -2574,6 +3561,19 @@ describe("Local worlds, perception and discovery",()=>{
     expect(lidar(c)).toBe(true);
     expect(equipment(c).mass).toBeGreaterThan(equipment(defaults).mass);
     expect(equipment(c).power).toBeGreaterThan(equipment(defaults).power);
+  });
+  it("uses the initial benchmark only once for the first automatic quality change",()=>{
+    const l={quality:2,adaptive:true,fps:60} as Lens,q=new Quality();
+    for(const fps of [35,34,36]){q.measure(l,fps,false);q.update(l,fps,false);}
+    expect(q.current(l)).toBe(1);
+    for(let i=0;i<21;i++)q.update(l,60,false,true);
+    expect(q.current(l)).toBe(1);
+    for(const fps of [31,32,31])q.update(l,fps,false,true);
+    expect(q.current(l)).toBe(0);
+    for(let i=0;i<21;i++)q.update(l,60,false,true);
+    expect(q.current(l)).toBe(1);
+    q.update(l,60,false,false);
+    expect(q.current(l)).toBe(2);
   });
   it("profiles normal display frames and ignores hidden windows",()=>{
     const l={quality:2,adaptive:true,fps:60} as Lens;

@@ -25809,3 +25809,14 @@ body {
     overflow: visible;
   }
 }
+
+/* React Router snapshots once per navigation. Live flight frames never request one. */
+@keyframes dd-enter-page { from { opacity:0; transform:translateY(6px) scale(.994); } }
+@keyframes dd-leave-page { to { opacity:0; transform:scale(.991); } }
+@media (prefers-reduced-motion:no-preference) {
+  ::view-transition-old(root) { animation:dd-leave-page 155ms ease-in both; }
+  ::view-transition-new(root) { animation:dd-enter-page 255ms cubic-bezier(.18,.87,.29,1) both; }
+}
+@media (prefers-reduced-motion:reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {animation:none;}
+}

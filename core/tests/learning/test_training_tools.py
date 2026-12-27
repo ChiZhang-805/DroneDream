@@ -685,6 +685,121 @@ def test_aerial_routes_need_terminal_stop_and_one_split_per_scene(tmp_path, monk
         list(dataset.routes(tmp_path))
 
 
+def test_land_context_cannot_see_hidden_cells_or_the_future(monkeypatch):
+    for dependency in ("torch", "cv2", "rasterio", "pyproj"):
+        pytest.importorskip(dependency)
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.scaling import CONFIRM, REGIONS, UNSEEN, frontier, geometry, rings
+
+    assert len(set(REGIONS+UNSEEN+CONFIRM)) == len(REGIONS+UNSEEN+CONFIRM)
+    grid = np.random.default_rng(9).integers(0, 7, (21, 21), dtype=np.uint8)
+    xy = np.array([10])
+    def inputs(a):
+        return np.column_stack((rings(a, xy, xy), geometry(a, xy, xy)))
+    expected = inputs(grid)
+    for transformed in [np.rot90(grid), np.flipud(grid), np.fliplr(grid)]:
+        np.testing.assert_array_equal(inputs(transformed), expected)
+    grid[10, 10] = (grid[10, 10]+1) % 7
+    np.testing.assert_array_equal(inputs(grid), expected)
+    masked = frontier(grid, xy, xy, expected[:, :21])
+    grid[10, 11:] = 255
+    np.testing.assert_allclose(inputs(grid), masked[:, :-1], atol=1e-6)
+
+
+def test_ecology_probes_hide_future_and_share_pattern_weights(monkeypatch):
+    for dependency in ("cv2", "rasterio", "pyproj"):
+        pytest.importorskip(dependency)
+    torch = pytest.importorskip("torch")
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.ecology import DEV, HELD, REGIONS, context, features, rings
+
+    assert not set(HELD).intersection(REGIONS+DEV)
+    grid = np.random.default_rng(55).integers(0, 7, (21, 21), dtype=np.uint8)
+    xy = np.full(4, 10)
+
+    def rows(a, mask=False):
+        return context(a, xy, xy, rings(a, xy, xy), mask)
+
+    values = rows(grid)
+    assert features(torch.from_numpy(values)).shape == (4, 7, 24)
+    for turned in (np.rot90(grid), np.fliplr(grid), np.flipud(grid)):
+        np.testing.assert_array_equal(rows(turned), values)
+    masked = rows(grid, True)
+    grid[10, 10:] = 255
+    np.testing.assert_allclose(rows(grid)[0, :-1], masked[0, :-1], atol=1e-6)
+
+
+def test_ecology_confidence_and_export(monkeypatch, tmp_path):
+    for dependency in ("cv2", "rasterio", "pyproj"):
+        pytest.importorskip(dependency)
+    torch = pytest.importorskip("torch")
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.ecology import attach, score, temperature
+
+    scores = torch.tensor([[4., 0., -20., -20., -20., -20., -20.]]*10)
+    labels = torch.tensor([0]*8+[1]*2)
+    raw = score(scores, labels)
+    t = temperature(scores, labels)
+    tuned = score(scores/t, labels)
+    assert tuned["accuracy"] == raw["accuracy"]
+    assert tuned["ece"] < raw["ece"] and tuned["brier"] < raw["brier"]
+    output = tmp_path / "land.json"
+    output.write_text('{"topology":true}')
+    model = dict(layers=[[[0]*25], [[0, 0]]], temperatures=[t]*4)
+    attach(model, output)
+    assert json.loads(output.read_text()) == dict(topology=True, ecotone=model)
+    with pytest.raises(ValueError, match="temperature"):
+        attach(dict(model, temperatures=[float("nan")]*4), output)
+
+
+def test_gap_expert_uses_observations_only(monkeypatch):
+    for dependency in ("cv2", "rasterio", "pyproj"):
+        pytest.importorskip(dependency)
+    torch = pytest.importorskip("torch")
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.gaps import evidence, forecast
+
+    grid = np.random.default_rng(42).integers(0, 7, (8, 21, 32), dtype=np.uint8)
+    probe = grid[:, :, :21].copy()
+    probe[:, 9:12, 4:14] = 255
+    expected = evidence(probe)
+    for a in (np.flip(probe, 1), np.rot90(probe, axes=(1, 2))):
+        np.testing.assert_allclose(evidence(a), expected, atol=1e-6)
+    model = dict(layers=[[[500]*25], [[1500, 0]]], temperature=1)
+    original = forecast(model, grid, 2)
+    grid[:, 8:13, 10:22] = 6
+    assert torch.equal(original, forecast(model, grid, 2))
+
+
+def test_homogeneous_land_has_no_boundary_score(monkeypatch):
+    for dependency in ("cv2", "rasterio", "pyproj"):
+        pytest.importorskip(dependency)
+    torch = pytest.importorskip("torch")
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.scaling import metrics
+
+    rows = torch.zeros((2, 22))
+    rows[:, :3] = 1
+    report = metrics([[[0]*22], [[0, 0]]*7], rows)
+    assert report["accuracy"] == 1
+    assert report["edge"] is report["edge_loss"] is report["pair"] is None
+
+
+def test_support_generalisation_uses_paired_geometries(monkeypatch):
+    for dependency in ("torch", "cv2", "rasterio", "pyproj"):
+        pytest.importorskip(dependency)
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.scaling import physics_data
+
+    def batch(mode, scale):
+        return physics_data(250, 47, mode, scale, "cpu").numpy()
+    raw, large = batch("raw", "test"), batch("raw", "enlarged")
+    np.testing.assert_array_equal(raw[:, -1], large[:, -1])
+    assert np.all(large[:, 4] >= 4*raw[:, 4])
+    assert set(raw[:, -1]) == {0., 1.}
+    np.testing.assert_allclose(batch("ratios", "test"), batch("ratios", "enlarged"), atol=1e-6)
+
+
 def test_world_continuation_keeps_measured_cells_and_is_repeatable(monkeypatch):
     torch = pytest.importorskip("torch")
     monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
@@ -748,6 +863,64 @@ def test_infill_uses_only_adjacent_plots_within_a_block(monkeypatch):
     assert y[:, 0].tolist() == [.5, .5]
     codes[0, 1, 1] = 64
     assert (neighbours(codes)[0] == x).all()
+
+
+def test_generated_context_never_peeks_at_the_parcel_or_next_district(monkeypatch):
+    torch = pytest.importorskip("torch")
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.world import surround
+
+    codes = torch.zeros((2, 16, 16, 12), dtype=torch.int32)
+    codes[0, :3, :3] = torch.arange(1, 10).reshape(3, 3, 1)*32
+    codes[1, 1, 1] = -1
+    x, y = surround(codes)
+    assert x[0, ::12].tolist() == [4, 6, 8, 2, 7, 9, 1, 3]
+    assert y[0, 0].item() == 5 and (y > 0).all()
+    codes[0, 1, 1] = -64
+    torch.testing.assert_close(surround(codes)[0][0], x[0])
+
+
+def test_volume_cells_match_and_surface_detail_wraps(monkeypatch):
+    torch = pytest.importorskip("torch")
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.detail import cells, guide, iou, weave
+
+    field = np.linspace(-2., 2., 32**3).reshape(32, 32, 32)
+    packed = cells(field)
+    assert packed.shape == (64, 1000)
+    grid = packed.reshape(4, 4, 4, 10, 10, 10)
+    np.testing.assert_array_equal(grid[0, :, :, -2:], grid[1, :, :, :2])
+    np.testing.assert_array_equal(grid[:, :, 1, :, :, -2:], grid[:, :, 2, :, :, :2])
+    assert iou(torch.tensor(packed), torch.tensor(packed)) == 1
+    with pytest.raises(ValueError, match="Invalid object field"):
+        cells(field[:31])
+    tile = np.arange(32 * 32 * 5, dtype="f4").reshape(32, 32, 5) / 5120
+    patches = weave(tile)
+    blocks = patches.reshape(2, 2, 18, 18, 5)
+    np.testing.assert_array_equal(blocks[0, 0, :, :2], blocks[0, 1, :, -2:])
+    np.testing.assert_array_equal(blocks[0, 0, :2], blocks[1, 0, -2:])
+    small, residual = guide(torch.ones(3, 1620))
+    assert small.shape == (3, 9, 9, 5)
+    assert (small == 127).all() and (residual == 0).all()
+
+
+def test_learned_surfaces_have_periodic_borders(monkeypatch):
+    pytest.importorskip("torch")
+    pytest.importorskip("scipy")
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.world import patches, profile
+
+    field = np.arange(16*16*5).reshape(16, 16, 5)
+    tiles = patches(field).reshape(2, 2, 10, 10, 5)
+    np.testing.assert_array_equal(tiles[0, 0, :, :2], tiles[0, 1, :, -2:])
+    np.testing.assert_array_equal(tiles[0, 0, :2], tiles[1, 0, -2:])
+    a = np.linspace(0, 2*np.pi, 96, endpoint=False) + .001
+    pts = np.vstack([np.stack([np.cos(a), np.sin(a), np.full_like(a, z)], 1)
+                     for z in range(16)])
+    ring = profile(pts)
+    assert ring.shape == (16, 24)
+    np.testing.assert_allclose(ring, np.ones_like(ring), atol=1e-4)
+    np.testing.assert_allclose(profile(pts*7 + 4), ring, atol=1e-4)
 
 
 def test_city_blocks_preserve_north_and_unknown_context(tmp_path):
@@ -1159,3 +1332,51 @@ def test_cloud_training_storage_and_runtime_dependencies():
     metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     dependencies = metadata["project"]["optional-dependencies"]["local-vision-training"]
     assert "onnxruntime>=1.29,<2" in dependencies
+
+
+def test_crown_alignment_rejects_empty_returns_and_preserves_species_shape(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from training.nature import crown
+
+    rng = np.random.default_rng(22)
+    h = rng.uniform(0, 14, 9000)
+    angle = rng.uniform(0, 2*np.pi, len(h))
+    width = np.where(h < 4, .07, 2.5*(1-h/16))
+    tree = np.column_stack([width*np.cos(angle), width*np.sin(angle)*.58, h])
+    shape = crown(tree)
+    assert shape is not None and shape.shape == (74,)
+    assert .2 < shape[1] < .41
+    assert np.mean(shape[2:26]) > np.mean(shape[-24:])
+    np.testing.assert_allclose(crown(tree*1.35 + [410, 15, 840]), shape, atol=.0001)
+    assert crown(np.zeros((1800, 3))) is None
+
+
+def test_rig_skin_is_closed_connected_and_weights_sum_to_one():
+    import base64
+
+    models = Path(__file__).parents[3]/"apps/web/src/features/flight/models"
+    data = json.loads((models/"skin.json").read_text())
+    assert set(data) == {"horse", "cow"}
+    for mesh in data.values():
+        def decode(key, dtype, mesh=mesh):
+            return np.frombuffer(base64.b64decode(mesh[key], validate=True), dtype=dtype)
+
+        size = len(decode("position", "<i2")) // 3
+        faces = decode("faces", "<u2").reshape(-1, 3)
+        assert faces.max() < size and len(np.unique(faces)) == size
+        edges = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+        unique, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+        assert (counts == 2).all() and size-len(unique)+len(faces) == 2
+        neighbours = [set() for _ in range(size)]
+        for i, j in unique:
+            neighbours[i].add(j)
+            neighbours[j].add(i)
+        work, reached = [0], {0}
+        while work:
+            for neighbour in neighbours[work.pop()] - reached:
+                reached.add(neighbour)
+                work.append(neighbour)
+        assert len(reached) == size
+        assert decode("joints", "u1").max() < len(mesh["rest"]) == 25
+        weights = decode("weights", "u1").reshape(size, 4)
+        assert (weights.sum(axis=1) == 255).all()

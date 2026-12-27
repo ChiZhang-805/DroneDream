@@ -1,20 +1,27 @@
 import * as T from "three";
+import {anatomy,conifer,type Tree} from "./nature";
 import {randomAt} from "./atlas";
+import {radius as outlineRadius,shell} from "./appearance";
 import {codebook,dense,network,scale} from "../models/infer";
 import terrain from "../models/terrain.json";
 import basins from "../models/basins.json";
 import peaks from "../models/peaks.json";
+import {sunlight,type Earth} from "./geography";
 
 // The sun disc, direct light, distant shadows and the specular path across
 // water must move together. Use a continuous orbit through noon and midnight.
-export function solar(day:number,out:T.Vector3) {
+export function solar(day:number,out:T.Vector3,earth?:Earth,season?:number,landform=false) {
+  if(earth){
+    const ray=sunlight(earth,day,season);
+    return out.set(ray.east,ray.up,-ray.north);
+  }
   const a=(day-6)*Math.PI/12;
-  return out.set(.38*Math.cos(a),Math.sin(a),-.89*Math.cos(a)**2-.11).normalize();
+  return out.set((landform?2.8:1)*.38*Math.cos(a),(landform?2.7:1)*Math.sin(a),-.89*Math.cos(a)**2-.11).normalize();
 }
 
 // The trunk splits above head height. Each limb tapers into a crown
 // inside the upper cylinder also used for clearance checks.
-export function fork(distant:boolean){
+export function fork(distant:boolean,tree?:Tree){
   const xyz:number[]=[],idx:number[]=[];
   const sides=distant?5:9;
   const limb=(x:number,z:number,y:number,r:number,dx:number,dz:number,end:number,tip:number)=>{
@@ -33,7 +40,7 @@ export function fork(distant:boolean){
   };
   limb(0,0,-.5,.08,.034,.015,.5,.027);
   for(let i=0;i<6;i++){
-    const a=i*2.4,y=-.44+.076*i;
+    const a=i*2.4,y=tree?(tree==="birch"?.13:-.042)+.048*i:-.44+.076*i;
     const x=.21*Math.cos(a),z=.21*Math.sin(a);
     limb(.01,0,y,.048,x,z,y+.26,.027);
     limb(x,z,y+.26,.027,1.93*x,1.93*z,.35+i*.028,.009);
@@ -45,9 +52,40 @@ export function fork(distant:boolean){
   return g;
 }
 
+// Whorls of overlapping boughs join a single tapered trunk. The same coarse
+// envelope is used for distant crowns, without disconnected foliage clusters.
+export function spruce(far:boolean,compact:boolean) {
+  const points:number[]=[],faces:number[]=[],random=randomAt(5577,1,0);
+  const vertex=(a:number,r:number,h:number)=>{
+    points.push(Math.cos(a)*r,Math.min(.5,h),Math.sin(a)*r);
+    return points.length/3-1;
+  };
+  const count=compact?5:far?7:10,limbs=compact?7:far?9:12;
+  for(let tier=0;tier<count;tier++){
+    const t=tier/count,base=-.23+.73*t;
+    const wide=.46*(1-t*.9);
+    const top=vertex(0,0,base+.23*(1-t*.54)),root=vertex(0,0,base-.19*(1-t));
+    const edges:number[]=[];
+    for(let k=0;k<limbs*2;k++){
+      const a=tier*1.417+Math.PI*(k+.24*random())/limbs;
+      const tip=k%2===0,r=wide*(tip?.81+.18*random():.42+.28*random());
+      const h=base-(tip?.155+.1*random():.042+.09*random())*(1-.72*t);
+      edges.push(vertex(a,r,h));
+    }
+    for(let k=0;k<edges.length;k++){
+      const b=edges[k],c=edges[(k+1)%edges.length];
+      faces.push(top,c,b,root,b,c);
+    }
+  }
+  const shape=new T.BufferGeometry();
+  shape.setAttribute("position",new T.Float32BufferAttribute(points,3));
+  shape.setIndex(faces);shape.computeVertexNormals();
+  return shape;
+}
+
 // Each clump uses the same local frame at either LOD. Small branch tips and
 // individual leaves disappear with distance, the silhouette stays in place.
-export function canopy(pine:boolean,distant:boolean,compact=false){
+export function canopy(pine:boolean,distant:boolean,compact=false,profile?:number[]){
   const xyz:number[]=[],idx:number[]=[];
   const random=randomAt(768,pine?1:0,0);
   const vertex=(x:number,y:number,z:number)=>{
@@ -55,6 +93,7 @@ export function canopy(pine:boolean,distant:boolean,compact=false){
     xyz.push(x/k,Math.min(.5,Math.max(-.5,y)),z/k);
     return xyz.length/3-1;
   };
+  if(compact && profile)return shell(profile,false,true);
   if(compact){
     // A continuous irregular envelope instead of dozens of overlapping
     // leaf clusters. Retain the trunk axis and the tree's original extent.
@@ -97,10 +136,11 @@ export function canopy(pine:boolean,distant:boolean,compact=false){
   const tips=randomAt(931,pine?1:0,0);
   for(let n=0;n<count;n++){
     const t=n*2.39996+random()*.52,level=n/count;
-    const radius=(pine?.34*(1-level):.3*Math.sin((.11+level*.83)*Math.PI))*(.72+random()*.34);
+    const extent=profile?outlineRadius(profile,t,.11+level*.83):0;
+    const radius=(profile?.63*extent:pine?.34*(1-level):.3*Math.sin((.11+level*.83)*Math.PI))*(.72+random()*.34);
     const x=Math.cos(t)*radius,z=Math.sin(t)*radius;
     const y=-.32+level*.67+random()*.036;
-    const r=pine?.185-.112*level:.138+random()*.086;
+    const r=profile?.049+.34*extent:pine?.185-.112*level:.138+random()*.086;
     const h=pine?.158:.121+random()*.069;
     tuft(x,y,z,r,h,t);
     if(distant) continue;
@@ -123,7 +163,15 @@ export function canopy(pine:boolean,distant:boolean,compact=false){
       }
     }
   }
-  tuft(0,-.025,0,pine?.15:.205,.456,.84);
+  if(profile){
+    // The closed crown follows the scan. Sprays only fill the outer fringe.
+    const core=shell(profile,false,distant);
+    const positions=core.getAttribute("position"),offset=xyz.length/3;
+    for(let k=0;k<positions.count;k++)vertex(positions.getX(k)*.75,positions.getY(k),positions.getZ(k)*.75);
+    const indices=core.getIndex()!;
+    for(let k=0;k<indices.count;k++)idx.push(offset+indices.getX(k));
+    core.dispose();
+  }else tuft(0,-.025,0,pine?.15:.205,.456,.84);
   const mesh=new T.BufferGeometry();
   mesh.setAttribute("position",new T.Float32BufferAttribute(xyz,3));
   mesh.setIndex(idx);mesh.computeVertexNormals();
@@ -133,9 +181,9 @@ export function canopy(pine:boolean,distant:boolean,compact=false){
 // Beyond the collision window the terrain is scenery only. Sample a stationary
 // world-space height field on a polar grid. Keep the foot of every slope below
 // the ground plane and match its haze to the distant floor.
-export function highlands(seed:number,relief:number,sky:Record<string,T.IUniform>){
+export function highlands(seed:number,relief:number,sky:Record<string,T.IUniform>,range=0,snow=0,dry=false){
   const pos:number[]=[],layers:number[]=[],faces:number[]=[];
-  const slices=512,rows=22;
+  const slices=range?832:512,rows=range?36:22;
   for(let layer=0;layer<3;layer++){
     for(let j=0;j<=rows;j++){
       const start=pos.length/3;
@@ -156,10 +204,10 @@ export function highlands(seed:number,relief:number,sky:Record<string,T.IUniform
   geometry.setAttribute("terrace",new T.Float32BufferAttribute(layers,1));
   geometry.setIndex(faces);
   const mat=new T.ShaderMaterial({
-    side:T.DoubleSide,uniforms:{...sky,relief:{value:relief},shift:{value:(seed%16381)*.071}},
+    side:T.DoubleSide,uniforms:{...sky,rangeHeight:{value:range},frost:{value:snow},dry:{value:Number(dry)},relief:{value:relief},shift:{value:(seed%16381)*.071}},
     vertexShader:`
       attribute float terrace;
-      uniform float shift,relief;
+      uniform float shift,relief,rangeHeight;
       varying vec3 spot,slopeNormal;
       varying float layer,ravine;
       float hash(vec2 q){
@@ -183,18 +231,24 @@ export function highlands(seed:number,relief:number,sky:Record<string,T.IUniform
         float trough=abs(hills(branch)-.47);
         valley=(1.-smoothstep(.0,.22,trough))*(1.-.53*divide);
         float spur=abs(2.*hills(spin*branch*1.86)-1.);
-        return .18+.48*hills(q*.78)+.33*divide+.105*spur+.045*hills(branch*3.)-.12*valley;
+        float h=.18+.48*hills(q*.78)+.33*divide+.105*spur+.045*hills(branch*3.)-.12*valley;
+        if(rangeHeight>0.){
+          float teeth=abs(2.*hills(branch*4.52)-1.);
+          float crest=1.-abs(2.*hills(spin*flow*.77)-1.);
+          h=mix(h,h*(.53+.52*crest)+.074*teeth+.04*hills(flow*32.),rangeHeight);
+        }
+        return h;
       }
       void main(){
         layer=terrace;
         float v=position.y,width=126.+layer*47.;
-        float radius=255.+layer*(155.+layer*61.)+width*v;
+        float radius=255.+step(.01,rangeHeight)*90.+layer*(155.+layer*61.)+width*v;
         vec2 point=cameraPosition.xz+radius*position.xz;
         float scale=103.+66.*layer;
         vec2 q=point/scale+shift;
         float height=reliefAt(q,ravine);
         float shape=max(0.,sin(3.14159265*v));
-        float peak=(.117+.069*layer)*radius*mix(.38,1.,relief);
+        float peak=(.117+.069*layer+.10*rangeHeight)*radius*mix(.38,1.,relief);
         spot=vec3(point.x,shape*peak*height-1.,point.y);
         // Interpolate terrain gradients across triangles. Screen-space face
         // normals made the entire ridge shimmer as the observer moved.
@@ -207,33 +261,55 @@ export function highlands(seed:number,relief:number,sky:Record<string,T.IUniform
         gl_Position=projectionMatrix*viewMatrix*vec4(spot,1.);
       }`,
     fragmentShader:`
-      uniform float day,cloud,relief;
+      uniform float day,cloud,relief,frost,dry,rangeHeight;
       uniform vec3 sun,low;
       varying vec3 spot,slopeNormal;
       varying float layer,ravine;
       void main(){
         vec3 n=normalize(slopeNormal);
+        if(rangeHeight>0.){
+          vec3 facet=normalize(cross(dFdx(spot),dFdy(spot)));
+          n=normalize(mix(n,facet*sign(facet.y),.43));
+        }
         float incidence=max(0.,dot(n,sun));
         float slope=1.-n.y;
         float sunward=pow(max(0.,dot(normalize(spot-cameraPosition),sun)),9.);
         float canopy=.5+.5*sin(spot.x*.48+sin(spot.z*1.31))*sin(spot.z*.75+sin(spot.x*.29));
         float bedding=spot.y*.92+.083*spot.x+sin(spot.z*.063);
-        float strata=sin(bedding)*(1.-smoothstep(.7,3.,fwidth(bedding)));
+        float strata=sin(bedding+rangeHeight*(2.4*ravine+3.2*canopy))*
+          (1.-smoothstep(.44,1.85,fwidth(bedding)));
         vec3 base=mix(vec3(.024,.124,.079),vec3(.09,.182,.32),layer*.5);
         float bare=smoothstep(.17,.54,slope+.08*canopy+.11*ravine);
         vec3 stone=mix(base,mix(vec3(.27,.225,.18),vec3(.104,.166,.253),layer*.37)*(.96+.10*strata),bare);
+        stone=mix(stone,vec3(.48,.18,.058)*(.91+.14*strata),dry);
+        float ice=smoothstep(.59,.91,frost+.0015*spot.y-.81*slope+.14*canopy-.12*ravine);
+        stone=mix(stone,vec3(.71,.79,.91),ice*frost);
         vec3 side=stone*(.55+.24*canopy+incidence*vec3(1.36,1.13,.78))*(1.-.36*ravine);
         side+=vec3(.36,.21,.093)*sunward;
         // Match fog at the foot of the hills. A dark distant wall behind
         // fully fogged trees makes the trees look like white silhouettes.
         float breeze=.5+.5*sin(spot.x*.019+spot.z*.023+ravine);
-        float air=smoothstep(1.,22.+layer*24.+6.*breeze,spot.y);
+        float air=smoothstep(1.,22.+layer*24.+6.*breeze+rangeHeight*48.,spot.y);
         // Preserve cool shadow detail through the warm aerial perspective.
         float skylight=clamp(.25+.75*n.y,0.,1.);
         side+=vec3(.023,.052,.086)*skylight*(1.-incidence)*(.72+.28*canopy);
         float depth=.69-.14*layer;
         vec3 haze=mix(low,low*vec3(.58,.78,1.04),.59*air*(1.-cloud));
         vec3 color=mix(haze,day*side,air*depth*(1.-cloud*.94)*smoothstep(.055,.43,relief));
+        if(rangeHeight>0.){
+          float lit=smoothstep(.03,.65,incidence);
+          float dusk=1.-smoothstep(.07,.5,sun.y);
+          float chutes=sin(spot.z*.28+spot.y*.071+sin(spot.x*.061)*3.5);
+          float scree=smoothstep(.21,.68,slope+.126*chutes+.19*ravine+.065*strata);
+          vec3 glacier=mix(vec3(.65,.82,.99),vec3(.135,.16,.22),scree);
+          vec3 stoneLit=mix(stone,glacier,frost);
+          vec3 skyFill=mix(vec3(.18,.28,.52),vec3(.46,.54,.73),n.y);
+          vec3 beam=mix(vec3(1.2,1.1,.9),vec3(2.1,.83,.28),dusk);
+          vec3 face=stoneLit*(skyFill+beam*lit)*(.93+.052*strata-.26*ravine);
+          vec3 vapor=mix(vec3(.39,.55,.78),low,.46+.25*sunward);
+          color=mix(vapor*(.24+.76*day),face*(.14+.86*day),
+            air*(.71-.095*layer)*(1.-cloud*.92));
+        }
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,
@@ -396,19 +472,42 @@ export function gable(){
 
 // One compact patch follows the observer. Snapping the grid in world space
 // keeps each blade fixed on a return trip. Discard water and occupied cells.
-export function meadow(uniforms:Record<string,T.IUniform>){
+export function meadow(uniforms:Record<string,T.IUniform>,relief=false){
+  // Refresh the three visible terrain tiles on each axis only at crossings.
+  const size=145,height=new Float32Array(size*size*2);
+  const field=new T.DataTexture(height,size,size,T.RGFormat,T.FloatType);
+  const cornerField=new T.Vector2();
+  function anchor(tiles:Map<number,T.Mesh>,x:number,y:number,shore:boolean){
+    cornerField.set(x*96-144,y*96-144);height.fill(0);
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const geometry=tiles.get((x+i)*65536+y+j)?.geometry;
+      if(!geometry)continue;
+      const {position,normal,basin,crops}=geometry.attributes;
+      for(let v=0;v<49;v++)for(let u=0;u<49;u++){
+        const k=v*49+u,idx=((j+1)*48+v)*size+(i+1)*48+u;
+        const water=basin.getY(k),bank=shore?water:Math.abs(water);
+        height[2*idx]=position.getY(k);
+        height[2*idx+1]=bank>4.35 && crops.getX(k)<.33?
+          Math.min(1,Math.max(0,(normal.getY(k)-.81)*6)):0;
+      }
+    }
+    field.needsUpdate=true;
+  }
   const grid=new T.InstancedBufferGeometry();
   grid.setAttribute("position",new T.Float32BufferAttribute([
     -.027,0,0,.027,0,0,.056,.32,0, 0,0,-.028,0,0,.028,-.055,.24,0,
     -.054,0,-.012,-.027,0,.015,-.19,.18,-.046, .034,0,.015,.064,0,-.015,.21,.21,.08,
-    .019,.22,0,.066,.22,0,.074,.38,0
+    .031,.24,0,.052,.24,0,.059,.335,0
   ],3));
   grid.instanceCount=144*144;
-  const origin=new T.Vector2();
+  const origin=new T.Vector2(),rotor=new T.Vector3();
   const mat=new T.ShaderMaterial({
-    uniforms:{...uniforms,origin:{value:origin}},side:T.DoubleSide,
+    uniforms:{...uniforms,origin:{value:origin},rotor:{value:rotor},
+      heights:{value:field},cornerField:{value:cornerField}},side:T.DoubleSide,
     vertexShader:`
-      uniform vec2 origin,corner;
+      uniform vec2 origin,corner,cornerField;
+      uniform sampler2D heights;
+      uniform vec3 rotor;
       uniform float extent,cover,river,phase,seconds,snow;
       uniform sampler2D imprint;
       varying vec3 tint;
@@ -426,22 +525,44 @@ export function meadow(uniforms:Record<string,T.IUniform>){
         float patchiness=.6+.25*sin(spot.x*.51+spot.y*.32)+.15*cos(spot.y*1.42);
         float gain=(1.-smoothstep(12.,22.,distance(cameraPosition.xz,spot)))*
           smoothstep(.04,.37,cover)*(1.-snow)*smoothstep(.2,.71,patchiness+k*.3);
+        // Permanent clearance for the skids and both pedestrian tracks.
+        // At other landing sites, flatten only the grass in the downwash.
+        float path=length(spot-vec2(0.,clamp(spot.y,-19.,0.)));
+        float soil=0.;
+        ${relief?`
+        vec2 grid=(vec2(spot.x,-spot.y)-cornerField)*.5;
+        ivec2 base=ivec2(floor(grid));
+        vec2 f=fract(grid);
+        vec2 low=texelFetch(heights,base,0).rg,high=texelFetch(heights,base+ivec2(1),0).rg;
+        vec2 east=texelFetch(heights,base+ivec2(1,0),0).rg;
+        vec2 north=texelFetch(heights,base+ivec2(0,1),0).rg;
+        vec2 contact=f.x+f.y<=1.?low*(1.-f.x-f.y)+east*f.x+north*f.y:
+          high*(f.x+f.y-1.)+north*(1.-f.x)+east*(1.-f.y);
+        soil=contact.x-.012;
+        gain=smoothstep(1.,2.4,length(spot))*contact.y*(1.-snow)*
+          (1.-smoothstep(12.,21.,distance(cameraPosition.xz,spot)))*
+          smoothstep(.14,.72,patchiness+.3*k)*(.32+.39*k);
+        `:"gain*=smoothstep(2.5,3.6,path);"}
+        float wash=(1.-smoothstep(.45,2.6,rotor.y-soil))*(1.-smoothstep(.86,2.2,distance(spot,rotor.xz)));
+        gain*=1.-wash;
         if(mask.r>.12 || mask.a>.24) gain=0.;
-        if(river>.005){
-          float bank=max(channel-river*.93,.28*(mask.g-.32));
-          gain*=smoothstep(.025,.135,bank+.022*(k-.5));
+        if(river>.005 && ${relief?"false":"true"}){
+          // Green is a signed bank displacement, with 128 at neutral.
+          float bank=max(channel-river*.93,.28*(max(0.,(mask.g*255.-128.)/127.)-.6));
+          float crossing=clamp((128.-mask.g*255.)/128.,0.,1.);
+          gain*=(1.-smoothstep(.0,.32,crossing))*smoothstep(.052,.15,bank+.009*(k-.5));
           gain*=smoothstep(2.2,2.85,length(spot-vec2(0.,clamp(spot.y,-23.,0.))));
         }
         float wind=sin(spot.x*.8+spot.y*.41+seconds*1.8);
         bool plume=gl_VertexID>=12;
-        if(plume && k<.86) gain=0.;
-        vec3 point=vec3(spot.x,0.,spot.y)+position*gain*(.54+k*.92);
+        if(plume && k<.955) gain=0.;
+        vec3 point=vec3(spot.x,soil,spot.y)+position*gain*(.54+k*.92);
         float a=k*6.283185;
         vec2 delta=point.xz-spot;
         point.xz=spot+mat2(cos(a),-sin(a),sin(a),cos(a))*delta;
         point.x+=wind*position.y*gain*.25;
         tint=mix(vec3(.032,.12,.025),mix(vec3(.59,.79,.17),vec3(.98,.77,.29),step(.941,k)),position.y*2.9*(.6+.4*k));
-        if(plume) tint=mix(vec3(.89,.48,.12),vec3(1.,.94,.7),k);
+        if(plume) tint=mix(vec3(.51,.34,.06),vec3(.83,.68,.25),hash(cell.yx));
         gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
       }`,
     fragmentShader:`
@@ -455,5 +576,67 @@ export function meadow(uniforms:Record<string,T.IUniform>){
   });
   const mesh=new T.Mesh(grid,mat);
   mesh.frustumCulled=false;
-  return {mesh,origin,dispose(){grid.dispose();mat.dispose();}};
+  return {mesh,origin,rotor,anchor,dispose(){grid.dispose();mat.dispose();field.dispose();}};
+}
+
+// The same eight sectors and nine height samples drive all viewing distances.
+// Keep a closed core for the distant silhouette, then grow overlapping sprays
+// along the measured envelope. A wind vertex cannot enlarge the collision hull.
+export function foliage(tree:Tree,seed:number,far:boolean,compact:boolean) {
+  const shape=anatomy(tree,seed),needle=conifer(tree),rng=randomAt(seed,32,1);
+  const xyz:number[]=[],faces:number[]=[];
+  const vertex=(angle:number,r:number,z:number,offset=0)=>{
+    const x=r*Math.cos(angle)-offset*Math.sin(angle),y=r*Math.sin(angle)+offset*Math.cos(angle);
+    const scale=Math.max(1,Math.hypot(x,y)/.479);
+    xyz.push(x/scale,Math.max(-.5,Math.min(.5,z-.5)),y/scale);
+    return xyz.length/3-1;
+  };
+  const sides=compact?8:far?12:16;
+  const tip=vertex(0,0,1),base=vertex(0,0,0);
+  for(let j=0;j<9;j++){
+    const level=(j+.5)/9;
+    for(let k=0;k<sides;k++){
+      const t=2*Math.PI*k/sides;
+      const radius=shape.radius(t,level);
+      const taper=(j===0?.76:j===8?needle?.52:.72:1);
+      const a=vertex(t,radius*taper*(compact?1:.76+.09*Math.cos(t*5+j)),level);
+      const b=a-k+(k+1)%sides;
+      if(j===0)faces.push(base,a,b);
+      else faces.push(a-sides,a,b-sides,b-sides,a,b);
+      if(j===8)faces.push(tip,b,a);
+    }
+  }
+  if(!compact)for(let j=0;j<9;j++){
+    for(let k=0;k<(needle?10:7);k++){
+      const u=(j+.08+.87*rng())/9;
+      const t=j*2.4+2*Math.PI*(k+.61*rng())/(needle?10:7);
+      const r=shape.radius(t,u)*(.91+.2*rng())*(j===8 && needle?.63:1);
+      const down=tree==="spruce"?.112:tree==="birch"?.085:tree==="pine"?.041:.017;
+      const length=needle?.102:tree==="birch"?.141:.09+.05*rng();
+      const spread=.45+.28*rng(),reach=.91+.2*rng();
+      const start=vertex(t,r*(needle?.25:.66),u+length),low=vertex(t,r*(needle?.41:.62),u-length*.82);
+      const ring:number[]=[],n=far?6:9;
+      for(let l=0;l<n;l++){
+        const a=l*2*Math.PI/n;
+        const edge=.66+(reach-.66)*Math.cos(a);
+        const sag=down*(edge-.56)*2;
+        ring.push(vertex(t,edge*r,u-sag+.038*Math.sin(3*a+j+k),Math.sin(a)*r*spread));
+      }
+      for(let l=0;l<n;l++){
+        const v=ring[l],w=ring[(l+1)%n];
+        faces.push(start,w,v,low,v,w);
+      }
+      if(!far)for(let m=-2;m<=2;m++){
+        const angle=t+m*.093;
+        const h=u-.01+.051*Math.sin(j+2*m+k),w=needle?.018:.024;
+        const a=vertex(angle,.66*r,h),b=vertex(angle,r,h-down*.42,w);
+        const c=vertex(angle,1.15*r,h-down),d=vertex(angle,r,h-down*.42,-w);
+        faces.push(a,b,c,a,c,d);
+      }
+    }
+  }
+  const result=new T.BufferGeometry();
+  result.setAttribute("position",new T.Float32BufferAttribute(xyz,3));
+  result.setIndex(faces);result.computeVertexNormals();
+  return result;
 }

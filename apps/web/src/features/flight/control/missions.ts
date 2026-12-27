@@ -2,7 +2,8 @@ import {
   flat,
   nearPlace,
   placeName,
-  identifySite,
+  identifySite, isVisual, type VisualTarget,
+  landmarks as visualTargets,
   siteNames,
   framing,
   occluded,
@@ -43,7 +44,8 @@ export function phrasing(text:string){
     看看:"facing",观察:"facing",环绕:"around",绕:"around",穿过:"through",
     左转:"turn left",右转:"turn right",视点:"turn",角度:"turn",侧面:"side",
     返航:"go back",回来:"go back",返回:"go back",降落:"land",落地:"land",
-    树林:"trees",湖:"water",河:"water",桥:"bridge",楼:"building",路:"road",
+    寻找:"go to",搜寻:"go to",识别:"facing",确认:"facing",视角:"turn",
+    树林:"trees",湖:"water",河:"water",桥:"bridge",钟楼:"building",灯塔:"building",楼:"building",路:"road",
   };
   const normalized=text.toLowerCase().replace(new RegExp(Object.keys(lexicon).join("|"),"g"),
     word=>" "+lexicon[word]+" ");
@@ -90,6 +92,18 @@ export function quantities(raw: string) {
     return String(total + n) + (fraction ? "." + Array.from(fraction, digit).join("") : "");
   });
 }
+// Only the user's noun is a visual query. Never fill it from the map,
+// especially for a GPS-free search in a world that may not contain it.
+function visualQuery(clause:string):VisualTarget|undefined {
+  const match=clause.match(/(?:寻找|找找|找一找|搜寻|搜索|识别|辨认|认出|确认是不是|\b(?:find|seek|search for|identify|recognise|recognize|locate)\s+)([^,，。！!;；?\n]+)/i);
+  if(!match)return;
+  const noun=match[1].trim().replace(/^(?:一[只个座架艘辆尊栋]|(?:an?|the)\s+)/i,"")
+    .split(/然后|换个|换一|再拍|拍照|返航|回来|并|之后|无图|\b(?:and (?:return|take|check)|then)\b/)[0].replace(/[.。]$/,"").trim();
+  if(!noun || /还有|和|以及|或者|或是|不要|没有|取消|停止|车牌|^(?:它|这个|那个|目标|地标|意象\s*[a-z])$|\b(?:or|and|not|stop|cancel|landmark|it|this)\b/i.test(noun))return;
+  const key="visual:"+noun;
+  return isVisual(key)?key:undefined;
+}
+
 const negative = /不准|不要|(?<![特识])别|无需|不用|取消|停止|禁止|不再|不想|不能|不许|不必|暂不|先不|不(?:回|去|拍|降|升|返|飞|停|绕|转|识别)|\b(?:no|not|never|don't|stop|cancel|avoid|without)\b/i;
 const returning = /回家|回去|回来|返回|返航|回起点|\b(?:return|home)\b/;
 const repeatView = /换.{0,3}(视点|角度|位置)|重新观察|重观|another angle|recheck/;
@@ -341,6 +355,24 @@ export function request(
     return { cmd: { kind: "cancel" } };
   // “换个角度再去乙” completes the observation at 甲. Keep the modifier
   // with that stop, including when the speaker omits punctuation.
+  // Resolve visual searches before consulting the scene catalogue. A search
+  // for a missing tower must produce exactly the same launch order.
+  if(blind || /完全未知|未知环境|unknown environment/.test(raw)){
+    const query=raw.replace(/\blighthouse\b/g,"beacon").replace(/\bclock[ -]?tower\b/g,"clock tower");
+    const targets=visualTargets.filter(([zh,en])=>query.includes(zh) || query.includes(en.toLowerCase()));
+    if(targets.length && /和|以及|或是|或者|\b(?:and|or) (?!return|check|take|land|come back)/.test(query))return unclear();
+    if(!targets.length && /寻找|找找|找一找|搜寻|搜索|识别|辨认|\b(?:find|seek|search|identify|locate)\b/.test(query)){
+      const target=visualQuery(query);
+      if(!target || s.armed || negative.test(query) || /环绕|投放|绕圈|限速|orbit|drop|speed/.test(query) ||
+         !field.atlas || w.indoor)return unclear();
+      return {cmd:{kind:"scout",blind:true,seek:true,target,pacing:phrasing(query)}};
+    }
+    if(targets.length && /搜寻|寻找|找找|找一找|找出|找到|搜索|识别|探索|\b(?:find|seek|search|identify|locate|explore)\b/.test(query)){
+      if(s.armed || targets.length!==1 || negative.test(query) || /环绕|投放|绕圈|限速|\d|orbit|drop|speed/.test(query))return unclear();
+      if(!field.atlas || w.indoor)return fail("看图搜寻地标仅支持生成的室外世界","Visual search requires a generated outdoor world.");
+      return {cmd:{kind:"scout",blind:true,seek:true,target:targets[0][1],pacing:phrasing(query)}};
+    }
+  }
   const clauses = raw.split(/[,，。！!;；\n]|(?:然后|接着|最后|改为|但是|而是)|(?<=角度|视点|位置|重观|观察|重拍)再(?=去|前往|飞到|飞向|飞往)|\b(?:then|instead|but)\b/).map(x => x.trim()).filter(Boolean);
   const withheld = clauses.filter(x => negative.test(x));
   const noShots = new Set<number>();
@@ -386,8 +418,18 @@ export function request(
   const around = orbit.test(msg);
   const director = /宣传片|短片|自动运镜|cinematic|highlight reel/.test(msg);
   const exploring = director || /逛|漫游|探索|风景|游览|特色|roam|tour|explore/.test(msg);
+  if(!catalog.length && !s.armed && !w.indoor && field.atlas && !withheld.length &&
+     !around && !director && !exploring && !limit && !pin && !/投放|起飞|降落(?!$)|drop/.test(msg)){
+    const query=visualQuery(msg);
+    if(query){
+      const label=query.slice(7);
+      const target=visualTargets.find(([zh,en])=>label===zh || label===en.toLowerCase())?.[1] ?? query;
+      return {cmd:{kind:"scout",blind:true,seek:true,target,pacing:phrasing(msg)}};
+    }
+  }
   if(blind && (catalog.length || !exploring || director))
-    return fail("无 GPS 模式仅支持从起点探索并返航","GPS-free flight supports a survey and return from launch.");
+    return fail("无 GPS 可探索返航，也可指定一个目标进行视觉搜寻。",
+      "Without GPS, explore and return or name one subject to search for.");
   if (!catalog.length && exploring && !director && (blind || !w.places.length ||
       /自主探索|未知|陌生|这个地方|附近|找.*适合拍照|unknown|survey the area/.test(msg))) {
     if (s.armed || noPhoto || noHome || withheld.length || limit!==undefined)
@@ -474,7 +516,10 @@ export function request(
       if (stop.review && /侧面|侧拍|side view/.test(clause)) stop.side=true;
       if (skipPhoto || transit) stop.shot = false;
       if (/辨认|识别|认出|确认是不是|\b(?:identify|recognise|recognize)\b/i.test(clause)) {
-        const site=field.atlas && !w.indoor && identifySite(p.name);
+        const query=visualQuery(clause);
+        const label=query?.slice(7);
+        const requested=visualTargets.find(([zh,en])=>label===zh || label===en.toLowerCase())?.[1];
+        const site=field.atlas && !w.indoor && (requested ?? query ?? identifySite(p.name));
         if(!site || skipPhoto || transit)
           return fail("此目标暂不支持独立看图识别，可改为拍照查看","Cannot identify this target visually. Try a photo instead.");
         if(stop.shot)stop.identify=site;

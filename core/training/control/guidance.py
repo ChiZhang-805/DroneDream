@@ -92,7 +92,7 @@ def quantize(model):
     return weights
 
 
-def identify(sources: list[Path], output: Path, steps: int):
+def identify(sources: list[Path], output: Path, steps: int, wide=False):
     """Train a pixel-only classifier. World identifiers only determine the partition."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(207)
@@ -118,19 +118,27 @@ def identify(sources: list[Path], output: Path, steps: int):
         if len(y[mask].unique()) != 5:
             raise ValueError("Missing landmark class in a split")
     x = raw.clone()
-    x[..., 0] -= x[..., 0].mean((1, 2), keepdim=True)
+    # Match the browser's 108-cell luminance mean exactly, including on
+    # CPU runtimes that reduce interleaved channel strides incorrectly.
+    means = x.new_tensor([sum(row[::5]) / 108 for row in cells])
+    x[..., 0] -= means[:, None, None]
     x /= x.new_tensor([64, 48, 48, 24, 24])
     x.clamp_(-3, 3)
     train = torch.cat([x[fit], x[fit].flip(2)]).flatten(1)
     truth = y[fit].repeat(2)
-    net = nn.Sequential(nn.Linear(540, 48), nn.Tanh(), nn.Dropout(.2),
-                        nn.Linear(48, 5)).to(device)
+    hidden = 96 if wide else 48
+    net = nn.Sequential(nn.Linear(540, hidden), nn.Tanh(), nn.Dropout(.2),
+                        nn.Linear(hidden, 5)).to(device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=.002)
     best = float("inf")
     sample = x[valid].flatten(1)
     for step in range(steps):
         batch = torch.randint(len(train), (96,), device=device)
         values = train[batch] + torch.randn_like(train[batch]) * .035
+        if wide:
+            # Vary contrast and colour response consistently across the image.
+            gain = torch.empty(len(batch), 1, 5, device=device).uniform_(.84, 1.16)
+            values = (values.view(len(batch), -1, 5) * gain).clamp_(-3, 3).flatten(1)
         loss = nn.functional.cross_entropy(net(values), truth[batch])
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
@@ -159,7 +167,7 @@ def identify(sources: list[Path], output: Path, steps: int):
                   "by class", torch.bincount(target[correct], minlength=5).tolist())
             if correct.sum() < .95*found.sum() or correct.sum() < .55*(target > 0).sum():
                 raise ValueError("Unreliable landmark predictions")
-    output.write_text(json.dumps(layers, separators=(",", ":"))+"\n", encoding="utf8")
+    output.write_text(json.dumps(layers, separators=(",", ":"))+"\n", encoding="utf8", newline="\n")
 
 
 def optics(sources: list[Path], output: Path, steps: int, resume=False, patience=0, wide=False):
@@ -875,7 +883,7 @@ if __name__ == "__main__":
         if (args.steps < 25 or args.steps > 100000 or args.output.suffix != ".json"
                 or args.task != "guidance" or args.optics or args.resume or args.flights):
             parser.error("Use --sites with 25 to 100000 steps and a JSON output")
-        identify(args.sites, args.output, args.steps)
+        identify(args.sites, args.output, args.steps, args.wide)
         raise SystemExit
     if not 1 <= args.steps <= 1000000 or args.output.suffix != ".json":
         parser.error("Provide a .json output and 1 to 1000000 steps")

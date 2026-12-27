@@ -291,6 +291,73 @@ def smooth(grid):
     return fine + weight * (soft - fine)
 
 
+def struts(grid, labels, volumes):
+    """Restore missing thin supports only between two measured, stacked wings."""
+    import numpy as np
+    from scipy import ndimage
+
+    if len(volumes) < 2:
+        return
+    lower, upper = np.argsort(volumes)[-2:][::-1] + 1
+    if volumes[upper - 1] < volumes.sum() * .1:
+        return
+    wing = labels == upper
+    xy = np.argwhere(wing.any(axis=2))
+    if len(xy) < 4:
+        return
+    axis = np.linalg.eigh(np.cov(xy.T))[1][:, -1]
+    across = xy @ axis
+    span = np.ptp(across)
+    if (span < .54 * len(grid) or np.ptp(xy @ [-axis[1], axis[0]]) > span * .44
+            or np.ptp(np.nonzero(wing)[2]) > .16 * span):
+        return
+    # Pick contacts well inside both footprints, not on a wingtip. A failed
+    # match on either side leaves the field untouched for normal rejection.
+    body = labels == lower
+    depth = grid.shape[2]
+    top = depth - 1 - body[:, :, ::-1].argmax(axis=2)
+    bottom = wing.argmax(axis=2)
+    gap = bottom - top
+    contact = (body.any(axis=2) & wing.any(axis=2) & (gap > 0) & (gap < .21 * span))
+    radius = ndimage.distance_transform_edt(contact)
+    offset = (across - (across.max() + across.min()) * .5) / span
+    supports = []
+    for sign in (-1, 1):
+        options = xy[(sign * offset > .20) & (sign * offset < .40)]
+        if not len(options):
+            return
+        margins = radius[tuple(options.T)]
+        if margins.max() < 2:
+            return
+        x, y = options[margins.argmax()]
+        supports.append((x, y, top[x, y], bottom[x, y]))
+    # On a one-voxel sheet a change of height by one cell leaves diagonal
+    # contacts that open into cracks during triangulation. Interpolate the
+    # measured centre line locally, keeping a minimum thickness only inside
+    # the thin sheet. Do not smooth across the gap or flatten the fuselage.
+    for layer in (wing, body):
+        plane = layer.sum(axis=(0, 1)).argmax()
+        a, b = max(1, plane-3), min(depth-1, plane+4)
+        section = layer[:, :, a:b]
+        sheet = section.any(axis=2)
+        holes, _ = ndimage.label(ndimage.binary_fill_holes(sheet) & ~sheet)
+        small = np.bincount(holes.ravel()) < .008 * span**2
+        interior = sheet | ((holes > 0) & small[holes])
+        heights = np.arange(b-a)
+        mid = (section * heights).sum(axis=2) / section.sum(axis=2).clip(min=1)
+        weight = ndimage.gaussian_filter(sheet.astype(float), 1.5)
+        centre = ndimage.gaussian_filter(mid, 1.5) / weight.clip(min=1e-6)
+        use = interior & (weight > .12)
+        band = grid[:, :, a:b]
+        surface = 1.06 - abs(heights - centre[use, None])
+        band[use] = np.maximum(band[use], surface)
+    dx, dy = np.ogrid[-1:2, -1:2]
+    rod = (1.22 - np.hypot(dx, dy))[:, :, None]
+    for x, y, a, b in supports:
+        patch = grid[x-1:x+2, y-1:y+2, a:b+1]
+        np.maximum(patch, rod, out=patch)
+
+
 def connected(grid, labels, volumes):
     """Check the final resolution. Do not weld parts across real openings."""
     import numpy as np
@@ -313,7 +380,7 @@ def connected(grid, labels, volumes):
     grid[bits] = -np.maximum(grid[bits], 1e-5)
 
 
-def refine(field, shaft=False, denoise=None, whole=False):
+def refine(field, shaft=False, denoise=None, whole=False, braced=False):
     """Repair the continuous field before triangulation and colour sampling."""
     import numpy as np
     from scipy import ndimage
@@ -325,7 +392,8 @@ def refine(field, shaft=False, denoise=None, whole=False):
     if denoise is not None:
         import torch
 
-        for apply in (denoise, getattr(denoise, "solid", None)):
+        solid = getattr(denoise, "solid", None)
+        for apply in ((solid, denoise) if shaft else (denoise, solid)):
             if apply is None:
                 continue
             with suppress(torch.cuda.OutOfMemoryError):
@@ -345,6 +413,10 @@ def refine(field, shaft=False, denoise=None, whole=False):
     if not n:
         raise ValueError("Empty surface")
     volumes = np.bincount(labels.ravel())[1:]
+    if whole and braced and n > 1:
+        struts(grid, labels, volumes)
+        labels, n = ndimage.label(grid > 0)
+        volumes = np.bincount(labels.ravel())[1:]
     # Retain meaningful separate parts. Suppress only isolated voxel debris.
     small = np.r_[False, volumes < max(6, volumes.max() * .002)]
     debris = small[labels]
@@ -834,28 +906,45 @@ def sweep(torch, points, colours, kind, seed):
             colours.new_tensor(np.clip(pigment, .01, .98)))
 
 
+def fits_packet(vertices, faces):
+    # DDNR layout shared by WebGL, the desktop world store and world imports.
+    # The individual vertex and index limits alone can exceed the byte limit.
+    return (4 <= vertices <= 48000 and 4 <= faces <= 96000 and
+            216 + 56*vertices + 6*faces <= 3_200_000)
+
+
 def encode(torch, renderer, latent, seed, check, shaft=False, subject="", denoise=None):
     whole = not tower_profile(subject) and not re.search(
         r"\b(group|assembly|set of|several|multiple|pair|swarm|flock|cluster|fragments|"
         r"scattered|separate|exploded|shattered|archipelago|constellation)\b", subject, re.I,
     )
+    braced = bool(re.search(r"\bbi[ -]?plane\b", subject, re.I) and not re.search(
+        r"\b(broken|detached|without|unbraced|no|disassembled|floating wings|perforated|holes?)\b",
+        subject, re.I,
+    ))
     with torch.no_grad():
         def clean(_module, args):
             check()
-            return (refine(args[0], shaft, denoise, whole), *args[1:])
+            return (refine(args[0], shaft, denoise, whole, braced), *args[1:])
 
         hook = renderer.mesh_decoder.register_forward_pre_hook(clean)
         try:
-            for resolution in ((84, 72) if latent.device.type == "cpu" else (108, 84, 72)):
+            resolution = 84 if latent.device.type == "cpu" else 108
+            for _ in range(3):
                 mesh = renderer.decode_to_mesh(latent, latent.device, grid_size=resolution,
                                                query_batch_size=8192)
-                if len(mesh.verts) <= 48000 and len(mesh.faces) <= 96000:
+                v, f = len(mesh.verts), len(mesh.faces)
+                if fits_packet(v, f) or resolution <= 72:
                     break
+                # Surface area scales quadratically with linear resolution.
+                # Preserve detail when only just over the interchange limit.
+                scale = max(v/48000, f/96000, (216 + 56*v + 6*f)/3_200_000, 1)
+                resolution = max(72, int(resolution*.97/math.sqrt(scale)))
         finally:
             hook.remove()
         points = mesh.verts.float()
         faces = mesh.faces
-        if not 4 <= len(points) <= 48000 or not 4 <= len(faces) <= 96000:
+        if not fits_packet(len(points), len(faces)):
             raise ValueError("Unsupported surface complexity")
         if faces.min() < 0 or faces.max() >= len(points):
             raise ValueError("Invalid triangles")
@@ -880,6 +969,8 @@ def encode(torch, renderer, latent, seed, check, shaft=False, subject="", denois
         span = hi - lo
         if span.min() < .002 or span.max() > 3:
             raise ValueError("Degenerate surface")
+    if not fits_packet(len(points), len(faces)):
+        raise ValueError("Unsupported surface complexity")
     base, features, incoming, outgoing = appearance(
         torch, renderer.mlp, points, pigment(torch, colours, subject), seed, check
     )
@@ -916,6 +1007,9 @@ def translate(subject, convert):
     # source actually names that object; never rewrite a related English word
     # in a different prompt. The geometry still comes from the text prior.
     terms = (
+        ("双翼飞机", r"(?:double|two)[ -]wing(?:ed)? (?:aircraft|airplane|plane)", "biplane"),
+        ("热气球", r"hot balloons?", "hot air balloon"),
+        ("蝠鲼", r"(?:thugs?|gills?|bats?)", "manta ray"),
         ("沙漏", r"(?:leaks?|sand leakage|hour[ -]glass)", "hourglass"),
         ("留声机", r"(?:recorder|phonograph|record player)", "gramophone"),
         ("千纸鹤", r"(?:paper )?crane", "origami crane"),
@@ -932,9 +1026,77 @@ def translate(subject, convert):
     return value + suffix
 
 
+def frame(raw):
+    """A short UTF-8 noun and one upright 96 by 54 RGBA sensor frame."""
+    if not isinstance(raw, bytes):
+        raise ValueError("frame")
+    label, _, data = raw.partition(b"\n")
+    name = label.decode("utf-8").strip()
+    if len(data) != 96 * 54 * 4 or not re.fullmatch(r"[\w][\w '\u2019\-]{0,63}", name):
+        raise ValueError("frame")
+    return name, data
+
+
+def observer(torch, device, pipe, encoder, convert):
+    from functools import lru_cache
+
+    normalize = torch.nn.functional.normalize
+
+    @lru_cache(maxsize=16)
+    def vocabulary(name):
+        subject = name
+        if re.search(r"[\u3400-\u9fff]", name):
+            if convert is None:
+                raise ValueError("translation")
+            subject = translate(name, convert)
+        others = ("a grassy meadow", "the sky", "a forest", "a rocky mountain", "a lake",
+                  "a building", "a person", "a featureless block", "a tree", "a drone",
+                  "a clock tower", "a bridge", "a windmill", "a lighthouse", "a hot air balloon",
+                  "a jellyfish", "an octopus", "a whale", "a biplane", "a teapot", "a seahorse")
+        words = set(re.findall(r"\w+", subject.lower())) - {"a", "the", "of", "an"}
+        negatives = [n for n in others if not words.intersection(n.split())]
+        descriptions = [subject, *negatives]
+        prompts = [f"{prefix}{noun}" for noun in descriptions for prefix in
+                   ("a photo of ", "a 3D model of ", "a video game screenshot of ")]
+        tokens = pipe.tokenizer(prompts, truncation=True, padding=True,
+                                max_length=77, return_tensors="pt").to(device)
+        text = pipe.text_encoder(**tokens).text_embeds.float()
+        keys = normalize(normalize(text).reshape(len(descriptions), 3, -1).mean(1))
+        # A near-synonym of the translated noun must not compete with itself.
+        # Retain visually similar but semantically distinct distractors.
+        keep = (keys[1:] @ keys[0]) < .94
+        return torch.cat((keys[:1], keys[1:][keep]))
+
+    @torch.inference_mode()
+    def observe(name, data):
+        # Independent of the generator, map and pose. Compare the centre at
+        # three scales. Three crops are still ONE observation, never three fixes.
+        rgb = torch.frombuffer(bytearray(data), dtype=torch.uint8).view(54, 96, 4)[..., :3]
+        rgb = rgb.permute(2, 0, 1)[None].to(device).float() / 255
+        if rgb.std(dim=(-1, -2)).max() < .035:
+            return dict(similarity=0., margin=0., agreement=0)
+        crops = torch.cat([torch.nn.functional.interpolate(
+            rgb[:, :, 27-r:27+r, 48-r:48+r], size=224, mode="bicubic", align_corners=False)
+            for r in (27, 21, 16)]).clamp_(0, 1)
+        mean = crops.new_tensor([.48145466, .4578275, .40821073])
+        std = crops.new_tensor([.26862954, .26130258, .27577711])
+        images = encoder(((crops - mean[:, None, None]) / std[:, None, None]).half())
+        scores = normalize(images.image_embeds.float()) @ vocabulary(name).T
+        positive = scores[:, 0]
+        gap = positive - scores[:, 1:].amax(dim=1)
+        return dict(similarity=positive.median().item(), margin=gap.median().item(),
+                    agreement=int(((positive >= .21) & (gap >= .01)).sum()))
+
+    return observe
+
+
 def prompts_for(subject, count, retry=False):
     if retry:
-        return [f"a single complete {subject}, one connected sculpture"]*count
+        noun = re.sub(r"^(?:a|an|the)\s+", "", subject, flags=re.I)
+        prompts = [f"a single complete {noun}, one connected sculpture"]*count
+        if count > 1:
+            prompts[-1] = f"a detailed scale model of {noun}, fully assembled in one piece"
+        return prompts
     prompts = [subject]*count
     if len(subject) >= 110 or tower_profile(subject):
         return prompts
@@ -1141,28 +1303,45 @@ def load(root: Path, translator: Path | None, cpu: bool = False, vision: Path | 
                         # luckiest viewing direction in a moving camera.
                         return (.65*scores.mean()+.35*scores.median()).item()
 
-                ranked = candidates(renderer, batch, check, match, opening)
-            for latent in ranked:
-                check()
-                try:
-                    return encode(torch, renderer, latent, seed, check,
-                                  solid_shaft(subject), subject, denoise)
-                except ValueError:
-                    continue
-            # One bounded fallback for unusable candidates. Keep the same
-            # description and seed sequence; never call a hosted generator.
-            check()
-            retry = sample(1, len(ranked))
-            return encode(torch, renderer, retry, seed, check,
-                          solid_shaft(subject), subject, denoise)
+            offset = len(batch)
+            for attempt in range(2):
+                # One bounded retry. Retain the semantic target and seed
+                # sequence, never exceed the initial batch size.
+                if attempt:
+                    check()
+                    batch = None
+                    if offset > 1:
+                        with suppress(torch.cuda.OutOfMemoryError):
+                            batch = sample(2, offset)
+                        if batch is None:
+                            torch.cuda.empty_cache()
+                            check()
+                    if batch is None:
+                        batch = sample(1, offset)
+                with torch.no_grad():
+                    ranked = candidates(renderer, batch, check, match, opening)
+                for i, latent in enumerate(ranked):
+                    check()
+                    try:
+                        return encode(torch, renderer, latent, seed, check,
+                                      solid_shaft(subject), subject, denoise)
+                    except ValueError:
+                        if attempt and i == len(ranked) - 1:
+                            raise
         finally:
             for handle in handles:
                 handle.remove()
 
+    generate.observe = None
+    if image_encoder is not None:
+        generate.observe = observer(torch, device, pipe, image_encoder,
+                                    convert if translator else None)
+    generate.routed = getattr(denoise, "routed", False)
     return generate
 
 
 def main():
+    from websockets.exceptions import ConnectionClosed
     from websockets.sync.server import serve
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1191,13 +1370,22 @@ def main():
         args.surface = local
     if args.detail and not args.surface:
         parser.error("A detail specialist requires its base surface filter")
-    generate = remember(load(args.weights, args.translator, args.cpu, args.vision, args.surface,
-                             args.detail))
+    engine = load(args.weights, args.translator, args.cpu, args.vision, args.surface, args.detail)
+    generate = remember(engine)
+    optical = Lock()
     lock = Lock()
     stopped = Event()
     last_use = monotonic()
 
     def handle(socket):
+        # A frame may expire while the GPU is still processing it. Treat
+        # a closing peer as cancellation, without hiding inference errors.
+        try:
+            respond(socket)
+        except ConnectionClosed:
+            return
+
+    def respond(socket):
         nonlocal last_use
         host = socket.request.headers.get("Host")
         if socket.request.path == "/status" and host == "127.0.0.1:17487":
@@ -1207,7 +1395,27 @@ def main():
                 "translator": bool(args.translator),
                 "surface": bool(args.surface),
                 "detail": bool(args.detail),
+                "vision": engine.observe is not None,
+                "routed": engine.routed,
             }))
+            return
+        if socket.request.path == "/recognize" and host == "127.0.0.1:17487" and engine.observe:
+            try:
+                name, pixels = frame(socket.recv(timeout=3))
+            except (TimeoutError, ValueError):
+                socket.close(1008)
+                return
+            # Do not queue a live sensor behind a diffusion job or keep a backlog of stale images.
+            if not optical.acquire(blocking=False):
+                socket.send("busy")
+                return
+            try:
+                socket.send(json.dumps(engine.observe(name, pixels), allow_nan=False))
+            except (RuntimeError, ValueError):
+                socket.close(1011)
+            finally:
+                last_use = monotonic()
+                optical.release()
             return
         if socket.request.path != "/surface" or host != "127.0.0.1:17487":
             socket.close(1008)
@@ -1248,14 +1456,15 @@ def main():
         return None
 
     with serve(handle, "127.0.0.1", 17487, origins=ORIGINS, compression=None,
-               process_request=readiness, max_size=4096, open_timeout=4, close_timeout=2) as server:
+               process_request=readiness, max_size=21000, open_timeout=4,
+               close_timeout=2) as server:
         def release_idle():
             while not stopped.wait(min(5, args.idle)):
                 # Never interrupt inference. The last-use clock restarts only
                 # after delivery, cancellation or failure.
                 if lock.acquire(blocking=False):
                     try:
-                        if monotonic() - last_use >= args.idle:
+                        if not optical.locked() and monotonic() - last_use >= args.idle:
                             server.shutdown()
                             return
                     finally:

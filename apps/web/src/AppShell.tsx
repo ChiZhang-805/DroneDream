@@ -4603,7 +4603,7 @@ function AppShellContent() {
                   {itemContent}
                 </a>
               ) : (
-              <NavLink
+              <NavLink viewTransition
                 to={destination}
                 end={item.end}
                 title={runtimeLocked ? runtimeNavDescription : undefined}

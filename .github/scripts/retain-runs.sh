@@ -14,6 +14,11 @@ for run in "${runs[@]}"; do
     retained_workflows["$workflow_id"]=1
     continue
   fi
+  # The foundation is still reviewing this exact origin-verification link.
+  # Remove the hold when the production certificate has been issued.
+  if [[ "$run_id" == "52079120101" ]]; then
+    continue
+  fi
   if [[ "$status" == "completed" ]]; then
     gh api --method DELETE "/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
   fi

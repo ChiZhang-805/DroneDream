@@ -85,6 +85,32 @@ def test_tauri_commands_convert_repo_root_config_for_npm_prefix() -> None:
     assert workflow.count("-replace '^apps/desktop/', ''") == 2
 
 
+def test_prepare_nsis_changes_only_one_unbundled_marker(tmp_path: Path) -> None:
+    cli = ROOT / "apps/desktop/scripts/signatures.mjs"
+    application = tmp_path / "desktop.exe"
+    marker = b"__TAURI_BUNDLE_TYPE_VAR_"
+    initial = b"MZ\0" + marker + b"UNK\0tail"
+    packaged = initial.replace(marker + b"UNK", marker + b"NSS")
+    command = ["node", str(cli), "prepare", str(application)]
+    application.write_bytes(initial)
+    subprocess.run(command, check=True)
+    assert application.read_bytes() == packaged
+    for invalid in (b"MZ", packaged, initial + initial, b"invalid" + initial):
+        application.write_bytes(invalid)
+        assert subprocess.run(command, capture_output=True).returncode != 0
+        assert application.read_bytes() == invalid
+
+
+def test_release_signs_the_packaged_bytes_before_updater_and_publication() -> None:
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert workflow.index("signatures.mjs prepare") < workflow.index("Submit application signing")
+    handoff = workflow.split("  publish-software:", 1)[1]
+    assert handoff.index("-BeforeUpdaterSigning") < handoff.index("sign-updater.ps1")
+    publisher = (ROOT / "apps/desktop/scripts/publish-release.ps1").read_text(encoding="utf-8-sig")
+    assert publisher.index("verify-signing.ps1") < publisher.index('"release", "create"')
+    assert publisher.index("$asset[0].digest") < publisher.index('"--draft=false"')
+
+
 def test_pinned_single_msvc_release_uses_the_universal_identity() -> None:
     package = json.loads(DESKTOP_PACKAGE.read_text(encoding="utf-8"))
     command = package["scripts"]["build:msvc"]

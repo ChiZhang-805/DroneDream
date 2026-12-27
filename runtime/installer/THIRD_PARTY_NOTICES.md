@@ -6,9 +6,21 @@ is not an exhaustive license audit. The copyright and license terms supplied
 by each upstream project continue to apply. Nothing here grants trademark
 rights or implies endorsement by an upstream project.
 
+## Flight scenery
+
+The desktop scenery uses statistical crown profiles fitted to the development
+split of [FOR-species20K](https://doi.org/10.5281/zenodo.13255198) by Puliti
+et al. ([GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html)).
+Horse and cattle motion uses gait coefficients fitted to tracks from
+[refineDLC](https://doi.org/10.5281/zenodo.15232548) by Klecel, Rahael and
+Brooks ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+The fitting code in `core/training/nature.py` normalizes measurements and
+reduces them to crown modes and periodic joint curves. The application does
+not include the original scans, tracking recordings or video.
+
 ## Release inventory
 
-The current `0.1.6` runtime is built from the reviewed values in
+The current `0.1.7` runtime is built from the reviewed values in
 [`pins.env`](pins.env) and the exact Python input set in
 [`locks/python-requirements.lock`](locks/python-requirements.lock). Every built
 rootfs also records the effective package closures at:

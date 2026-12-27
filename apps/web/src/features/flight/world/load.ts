@@ -7,6 +7,7 @@ import { observerWorld, terrain } from "../../autonomy/observer";
 import { buildingDistance, open, point, raster, traffic, type Field, type Lane, type Place } from "./space";
 import { recipe, title } from "./mind";
 import { build } from "./dream";
+import { prepareRelief } from "./landscape";
 import type { World } from "../control/pilot";
 export const campusDigest = "9175ec9d03e6f648ab9064e9f25634b644cef06291137257f3ac0edbd0a0e0fd";
 export const maps = [
@@ -67,8 +68,7 @@ export async function loadWorld(map: string, signal: AbortSignal) {
   const spec=recipe(map);
   if (spec) {
     signal.throwIfAborted();
-    if(spec.design && (spec.design.relief>.04 || (spec.design.next?.relief??0)>.04)) {
-      const {prepareRelief}=await import("./landscape");
+    if(spec.design && !spec.design.wilderness && (spec.design.relief>.04 || (spec.design.next?.relief??0)>.04)) {
       await prepareRelief(signal,spec.design.basins?"basins":spec.design.spatial);
     }
     const result=build(spec);

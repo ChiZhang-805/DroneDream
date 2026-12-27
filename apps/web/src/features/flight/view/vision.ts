@@ -4,8 +4,14 @@ import outdoorWeights from "../models/outdoors.json";
 import climateWeights from "../models/climate.json";
 import sight from "../models/sight.json";
 import sites from "../models/sites.json";
-import {landmarks} from "../world/space";
+import {landmarks,isVisual,type Landmark,type VisualTarget} from "../world/space";
 import {swatches} from "../world/mind";
+
+// A clipped ray reports the sensor limit. It does not measure a surface.
+export function imageDepth(s:{range:number[];rangeLimit:number;sight:number;scan:number;t:number;dropoutUntil:number}){
+  return !s.dropoutUntil && s.t>=s.scan && s.t-s.scan<.14 && s.range.length===25 &&
+    s.range[12]>0 && s.range[12]<Math.min(s.rangeLimit,s.sight) ? s.range:[];
+}
 
 // Centre crop, nine rows of six pixels. Training photos are top-down,
 // while the live GL sensor reads bottom-up. No pose, range or map inputs.
@@ -107,7 +113,8 @@ export function proximity(cells:number[],generated=false) {
   });
 }
 
-export function identify(cells:number[]) {
+type Reading={name:Landmark;score:number;source?:"clip"};
+export function identify(cells:number[]):Reading|undefined {
   if(cells.length!==540 || !cells.every(Number.isFinite))return;
   let mean=0,edges=0;
   for(let i=0;i<cells.length;i+=5){mean+=cells[i];edges+=cells[i+3]+cells[i+4];}
@@ -169,7 +176,46 @@ export function recognize(pixels:ArrayLike<number>,width:number,height:number,de
   return {label,confidence,...(landmark?{landmark}:{}),...(brightness>30 && brightness<237 && edges/n>.005 && width===96 && height===54
     ?{near:proximity(retina(pixels,width,height),generated)}:{}),...(Number.isFinite(exposure)?{exposure}:{}),person:undefined as {index:number;color:string}|undefined,detail:edges/n,balance:edges?cx/(edges*width)-.5:0,range:d};
 }
+// The relative margin is a ranking signal, not a calibrated probability.
+export function visualMatch(name:VisualTarget,data:{similarity:number;margin:number;agreement:number}):Reading|undefined{
+  if(!isVisual(name) || !data)return;
+  const {similarity,margin,agreement}=data;
+  if(!Number.isFinite(similarity) || similarity<.21 || similarity>1 || !Number.isFinite(margin) ||
+    margin<.01 || margin>2 || (agreement!==2 && agreement!==3))return;
+  return {name,source:"clip",score:Math.min(1,.88+margin)};
+}
+
+export async function compareFrame(v:Vision,query:Landmark|undefined,pixels:Uint8Array|Uint8ClampedArray,bottomUp=false){
+  if(!isVisual(query))return v;
+  delete v.landmark;
+  if(pixels.length!==96*54*4)return v;
+  const rgba=new Uint8Array(pixels.length);
+  for(let i=0;i<54;i++)rgba.set(pixels.subarray(i*384,i*384+384),384*(bottomUp?53-i:i));
+  return new Promise<Vision>(resolve=>{
+    let ws:WebSocket;
+    try{ws=new WebSocket("ws://127.0.0.1:17487/recognize");}catch{resolve(v);return;}
+    const end=()=>{
+      clearTimeout(timer);
+      ws.onclose=ws.onerror=ws.onopen=ws.onmessage=null;
+      ws.close();
+      resolve(v);
+    };
+    const timer=setTimeout(end,bottomUp?320:3500);
+    ws.onclose=ws.onerror=end;
+    ws.onopen=()=>ws.send(new Blob([query.slice(7)+"\n",rgba]));
+    ws.onmessage=event=>{
+      try{
+        if(typeof event.data!=="string" || event.data.length>256)return;
+        const result=visualMatch(query,JSON.parse(event.data));
+        if(result)v.landmark=result;
+      }catch{ /* Busy, missing or invalid inference leaves this view unconfirmed. */ }
+      finally{end();}
+    };
+  });
+}
+
 export function visionName(v:Vision,zh:boolean) {
+  if(isVisual(v.landmark?.name))return v.landmark.name.slice(7)+" · CLIP";
   if(v.landmark)return (zh?landmarks.find(([,en])=>en===v.landmark?.name)?.[0]:v.landmark.name)
     +" · "+Math.round(v.landmark.score*100)+"%";
   return zh ? {sky:"天空",canopy:"植被",facade:"建筑立面",water:"水面",open:"开阔区域",unknown:"待确认"}[v.label] : v.label;

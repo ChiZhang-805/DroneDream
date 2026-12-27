@@ -1,4 +1,6 @@
-import {elevation, limit, roof, type Atlas} from "./atlas";
+import {elevation, limit, roof, tile, type Atlas} from "./atlas";
+import {sampleGrid} from "./terrain";
+import type {Herd} from "./nature";
 
 // Local metres, east / north / up. The renderer alone converts to Three axes.
 export type Point = { x: number; y: number; z: number };
@@ -122,7 +124,7 @@ export function opening(range:number[],goal:number,previous=0) {
   return best;
 }
 
-export type Actor = { variant?:"bus"|"parked"; lane?:number; from: Point; to: Point; kind: number; speed: number; radius: number; size: number };
+export type Actor = { animal?:Herd; path?:Point[]; variant?:"bus"|"parked"; lane?:number; from: Point; to: Point; kind: number; speed: number; radius: number; size: number };
 // Intersect the optical segment with the same moving cylinders used for depth.
 // Test the vertical interval too, including a nadir shot with no horizontal span.
 export function occluded(a:Point,b:Point,actors:Actor[],poses:Point[]) {
@@ -243,7 +245,87 @@ export function traffic(f: Field, home: Point, campus=false) {
   }
   return movers;
 }
+// Fit a varying trail inside the reserved clearing, then space samples by
+// distance. Equal angular steps on an ellipse would make the hooves slide.
+function trail(seed:number,index:number,sign:number,r:number) {
+  const turn=seed*.073+index*2.4,orientation=turn*.77;
+  const sn=Math.sin(orientation),cs=Math.cos(orientation);
+  const width=.76+.11*Math.sin(turn);
+  const curve:Point[]=[],distance=[0];
+  for(let k=0;k<=128;k++){
+    const u=sign*k*Math.PI/64+turn;
+    const scale=r*(.91+.055*Math.sin(u*3+turn)+.035*Math.cos(2*u-turn));
+    const east=scale*Math.cos(u),north=width*scale*Math.sin(u);
+    curve.push(point(cs*east-sn*north,sn*east+cs*north));
+    if(k)distance.push(distance[k-1]+flat(curve[k-1],curve[k]));
+  }
+  let j=1;
+  return Array.from({length:64},(_,k)=>{
+    const d=distance[128]*k/64;
+    while(distance[j]<d)j++;
+    return mix(curve[j-1],curve[j],(d-distance[j-1])/(distance[j]-distance[j-1]));
+  });
+}
+
+// An animal follows a closed path of measured ground contacts. Position,
+// occlusion, collision and playback all use the flight clock and this path.
+export function pasture(atlas:Atlas) {
+  const origin=tile(atlas,0,0),terrain=origin.terrain;
+  const actors:Actor[]=[],clearings:{x:number;y:number;r:number}[]=[];
+  const ground=(x:number,y:number)=>terrain?sampleGrid(terrain.height,x+48,y+48):0;
+  function available(x:number,y:number,r:number){
+    if(Math.hypot(x,y)<r+4 || clearings.some(c=>Math.hypot(c.x-x,c.y-y)<c.r+r+.1))return false;
+    for(let j=Math.floor(y-r);j<=Math.floor(y+r);j++)for(let i=Math.floor(x-r);i<=Math.floor(x+r);i++){
+      if((i+.5-x)**2+(j+.5-y)**2>(r+.72)**2)continue;
+      if(origin.bands.has((j+48)*96+i+48))return false;
+      if(terrain){
+        const bank=sampleGrid(terrain.channel,i+48.5,j+48.5);
+        if((atlas.design.coast?bank:Math.abs(bank))<4.7 ||
+           (atlas.design.snowpack && sampleGrid(terrain.snow,i+48.5,j+48.5)>.69))return false;
+      }
+    }
+    return true;
+  }
+  for(const [index,animal] of (atlas.design.herd??[]).entries()){
+    const horse=animal.species==="horse",radius=horse?2.08:1.92;
+    const speed=animal.action==="walk"?(horse?1.48:1.14):animal.action==="trot"?(horse?3.66:2.61):0;
+    let found=false;
+    for(const orbit of speed?[4.3,3.1,2.45]:[0]){
+      // Older recordings keep their original circular path and clock.
+      const routes=atlas.design.roam && orbit?
+        [trail(atlas.seed,index,-1,orbit),trail(atlas.seed,index,1,orbit)]:undefined;
+      for(let k=0;k<150;k++){
+        const sign=(k+index)%2?1:-1,scale=k<2?13.6:9+Math.floor(k/12)*1.75;
+        const angle=k<2?.53:k<84?((k%12)-5.5)*.21:k*2.4;
+        const x=sign*Math.sin(angle)*scale,y=Math.cos(angle)*scale;
+        if(!available(x,y,radius+orbit))continue;
+        const path:Point[]=[];
+        for(let m=0;m<(speed?64:1);m++){
+          const u=sign*(m*Math.PI/32-Math.PI*.5);
+          const offset=routes?.[sign<0?0:1][m];
+          const ex=x+(offset?.x??orbit*Math.cos(u)),ny=y+(offset?.y??orbit*Math.sin(u)),z=ground(ex,ny);
+          if(Math.hypot(ground(ex+.85,ny)-ground(ex-.85,ny),
+                        ground(ex,ny+.85)-ground(ex,ny-.85))>.46)break;
+          path.push(point(ex,ny,z));
+        }
+        if(path.length!==(speed?64:1))continue;
+        const from=path[0],to=speed?path[1]:point(from.x-sign,from.y-.35,from.z);
+        actors.push({kind:5,animal,from,to,speed,size:horse?2.92:1.99,radius,path});
+        clearings.push({x,y,r:radius+orbit});
+        found=true;break;
+      }
+      if(found)break;
+    }
+  }
+  return actors;
+}
+
 export function moving(a: Actor, t: number) {
+  if(a.animal && a.path && a.path.length>1){
+    const n=a.path.length,u=(t*a.speed/flat(a.from,a.to)%n+n)%n;
+    const i=Math.floor(u);
+    return mix(a.path[i],a.path[(i+1)%n],u-i);
+  }
   if (a.lane!==undefined) return runner(a.lane,t);
   const length = flat(a.from, a.to);
   if (length < .01) return {...a.from};
@@ -265,12 +347,17 @@ export type Viewpoint = {
 export const landmarks=[
   ["钟楼","Clock tower"],["步行桥","Footbridge"],["灯塔","Beacon"],["风车","Windmill"],
 ] as const;
-export type Landmark=typeof landmarks[number][1];
+export type VisualTarget=`visual:${string}`;
+export type Landmark=typeof landmarks[number][1] | VisualTarget;
+export function isVisual(name?:string): name is VisualTarget {
+  return !!name && /^visual:[\p{L}\p{N}][\p{L}\p{N} '_-]{0,63}$/u.test(name);
+}
 export const siteNames=(name?:string)=>landmarks.find(([zh,en])=>name===zh || name===en);
 export const identifySite=(name?:string)=>siteNames(name)?.[1];
 
 export type Stop = Point & {
   identify?:Landmark;
+  inspected?:Point[];
   observed?:Landmark;
   pace?:number;
   viewpoint?:Viewpoint;

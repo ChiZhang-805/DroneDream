@@ -370,6 +370,46 @@ export class Frontier {
     }
   }
   get count() { return this.free.size; }
+
+  // Group adjacent static returns into surfaces, from this measured fan only.
+  // The caller must still validate the approach, shoulders and return margin.
+  subjects(scan:Scan,prior:Point[],hint?:Point){
+    const beams=scan.beams??[];
+    if(beams.length!==73 || !this.sameLevel(scan.p))return [];
+    const hits=new Set(scan.hits.map(q=>this.cell(q)));
+    const targets:{look:Point;score:number}[]=[];
+    let start=0;
+    while(start<beams.length){
+      const q=beams[start];
+      if(!this.sameLevel(q) || !hits.has(this.cell(q))){start++; continue;}
+      let end=start;
+      while(end+1<beams.length && this.sameLevel(beams[end+1]) && hits.has(this.cell(beams[end+1])) &&
+        flat(beams[end+1],beams[end])<2)end++;
+      const mid=Math.round((start+end)/2), centre=beams[mid], d=flat(scan.p,centre);
+      const width=flat(q,beams[end]);
+      if(end-start>=2 && d>=6 && d<=34 && width>=1.3 &&
+          !prior.some(p=>flat(centre,p)<6)){
+        const look=offset(centre,towards(centre,scan.p),1.35);
+        const score=Math.min(6,width)-Math.abs(12-d)*.08-Math.abs(mid-36)*.09+
+          (hint && flat(centre,hint)<4?10:0);
+        targets.push({look,score});
+      }
+      start=end+1;
+    }
+    return targets.sort((a,b)=>b.score-a.score);
+  }
+  // A ray that grazes an unmeasured cell must not erase a whole subject.
+  // Probe nearby measured lines of approach, always certifying both legs.
+  approach(p:Point,look:Point,reach:number,permitted:(q:Point)=>boolean) {
+    const distance=flat(p,look),heading=towards(p,look);
+    const advance=clamp(distance-13,0,15);
+    for(let d=advance;d>=Math.max(0,distance-reach);d-=.5){
+      for(const delta of d<1?[0]:[0,.045,-.045,.09,-.09,.135,-.135,.18,-.18]){
+        const q=offset(p,heading+delta,d);
+        if(flat(q,look)<=reach && this.corridor(p,q) && permitted(q) && this.corridor(q,p))return q;
+      }
+    }
+  }
   corridor(a:Point,b:Point) {
     if(!this.sameLevel(a) || !this.sameLevel(b))return false;
     const dir=towards(a,b);

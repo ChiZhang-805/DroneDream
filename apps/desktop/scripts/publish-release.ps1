@@ -139,6 +139,7 @@ try {
         Copy-Item -LiteralPath $signaturePath -Destination "$stagedInstaller.sig" -WhatIf:$false
         Copy-Item -LiteralPath $checksumPath -Destination "$stagedInstaller.sha256" -WhatIf:$false
         Copy-Item -LiteralPath $receiptPath -Destination "$stagedInstaller.receipt.json" -WhatIf:$false
+        & (Join-Path $PSScriptRoot "verify-signing.ps1") -InstallerPath $stagedInstaller
         foreach ($assetPath in @(
             $stagedInstaller,
             "$stagedInstaller.sig",
@@ -193,6 +194,14 @@ try {
     if ([string]$release.targetCommitish -cne $sourceCommit) {
         throw "Combined release target differs from the five-edition source commit."
     }
+    foreach ($assetPath in $releaseAssets) {
+        $name = [IO.Path]::GetFileName($assetPath)
+        $asset = @($release.assets | Where-Object { $_.name -ceq $name })
+        $digest = (Get-FileHash -LiteralPath $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($asset.Count -ne 1 -or $asset[0].digest -cne "sha256:$digest") {
+            throw "Remote asset differs from the verified handoff: $name"
+        }
+    }
     if ([bool]$release.isDraft) {
         if ($PSCmdlet.ShouldProcess("$Repository release $releaseTag", "publish the verified signed draft")) {
             Invoke-GitHubCli -Arguments @(
@@ -216,7 +225,7 @@ try {
         $manifestName = [IO.Path]::GetFileName($manifestPath)
         $notes = "Authenticated updater metadata for $editionId build $buildNumber.`nbuild-number: $buildNumber`nsource-commit: $sourceCommit"
         $channelRelease = Get-ReleaseOrNull -Tag $channel
-        if ($PSCmdlet.ShouldProcess("$Repository release $channel", "publish $manifestName only")) {
+        if ($PublishOnly -and $PSCmdlet.ShouldProcess("$Repository release $channel", "publish $manifestName only")) {
             if ($null -eq $channelRelease) {
                 Invoke-GitHubCli -Arguments @(
                     "release", "create", $channel,
@@ -269,6 +278,37 @@ try {
     }
 
     if ($PruneObsoleteReleases) {
+        # A successful home page response can still point to stale downloads.
+        # Don't replace channel files a second time or prune on stale evidence.
+        $matched = $false
+        for ($attempt = 1; $attempt -le 12; $attempt++) {
+            try {
+                $catalog = Invoke-RestMethod "https://getdronedream.com/downloads/editions.json?build=$buildNumber&check=$attempt" -TimeoutSec 25
+                foreach ($editionId in $editionIds) {
+                    $entry = @($catalog.editions | Where-Object { $_.id -ceq $editionId })
+                    $expected = Get-Content -LiteralPath $channelManifests[$editionId] -Raw | ConvertFrom-Json
+                    $target = $expected.platforms.'windows-x86_64'
+                    $family = @($familyContract.editions | Where-Object { $_.editionId -ceq $editionId })[0]
+                    $url = "https://github.com/$Repository/releases/download/$($family.updaterChannelTag)/latest-$editionId.json"
+                    $actual = Invoke-RestMethod "${url}?build=$buildNumber&check=$attempt" -TimeoutSec 25
+                    $windows = $actual.platforms.'windows-x86_64'
+                    $receipt = Get-Content -LiteralPath (Join-Path $handoffRootFull "$editionId/build-receipt.json") -Raw | ConvertFrom-Json
+                    if ($entry.Count -ne 1 -or $entry[0].sourceCommit -cne $sourceCommit -or
+                        $entry[0].sha256 -cne $receipt.installer.sha256 -or
+                        $entry[0].downloadUrl -cne $target.url -or $entry[0].sizeBytes -ne $target.size -or
+                        $actual.notes -cne $expected.notes -or $windows.url -cne $target.url -or
+                        $windows.signature -cne $target.signature -or $windows.size -ne $target.size) {
+                        throw "Unconfirmed website or updater for $editionId."
+                    }
+                }
+                $matched = $true
+                break
+            } catch {
+                if ($attempt -eq 12) { throw }
+                Start-Sleep -Seconds 15
+            }
+        }
+        if (!$matched) { throw "Keep rollback assets until all channels match." }
         $releaseList = Invoke-GitHubCli -Arguments @(
             "release", "list", "--repo", $Repository,
             "--limit", "100", "--json", "tagName,publishedAt,isDraft"

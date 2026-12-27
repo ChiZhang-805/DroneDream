@@ -1,39 +1,71 @@
-import {codebook,network} from "../models/infer";
+import {context as landContext,envelope,landUse,rootSite,sampleGrid,surface,type Relief,type Surface} from "./terrain";
+import {anatomy,animals,conifer,vegetation,type Tree,type Herd} from "./nature";
+import {canopyPotential} from "./geography";
+import {codebook,network,packed} from "../models/infer";
+import parcels from "../models/parcels.json";
 import layout from "../models/layout.json";
 import districts from "../models/districts.json";
 import infill from "../models/infill.json";
+import context from "../models/context.json";
+import captions from "../models/captions.json";
 
 const parcelWidth=12;
 export const planning={
   saved:network(["存档布局","Saved layouts"],layout.original,8,1),
   layout:network(["区域布局","District layout"],layout.spatial,8,1),
+  footprint:packed(["建筑体量","Building footprint"],parcels.layers,108,192),
   blocks:network(["街区结构","Block geometry"],districts.layers,parcelWidth,3*64,()=>
     districts.grids?.length===64 && districts.grids.every(grid=>
       grid?.length===16*16 && codebook(grid,parcelWidth))),
-  fill:network(["相邻地块补全","Neighbour infill"],infill.layers,4*parcelWidth,parcelWidth)
+  fill:network(["相邻地块补全","Neighbour infill"],infill.layers,4*parcelWidth,parcelWidth),
+  context:network(["街区关联","District context"],context.layers,8*parcelWidth,parcelWidth),
+  caption:network(["描述到轮廓","Text to contour"],captions.layers,captions.terms.length,24)
 };
+
+// Consume the longest alias first so a compound is not counted twice.
+const aliases=captions.terms.flatMap(([, ...names],i)=>names.map(term=>({term,i})))
+  .sort((a,b)=>b.term.length-a.term.length);
+// Store a compact shape code in the recipe, never a prompt or a raw scan.
+export function describeShape(phrase:string) {
+  const words=new Set(phrase.toLowerCase().match(/[a-z]+/g));
+  const features=captions.terms.map(([word])=>Number(words.has(word)));
+  for(const {term,i} of aliases)if(phrase.includes(term)){
+    features[i]=1;
+    phrase=phrase.replaceAll(term," ");
+  }
+  const length=Math.sqrt(features.reduce((sum,x)=>sum+x,0));
+  if(!length)return;
+  return planning.caption.predict(features.map(x=>x/length)).map(x=>Math.min(127,Math.max(-127,Math.round(x*32)))||0);
+}
 
 // Shared by the simulator worker and the renderer. All geometry is expressed
 // in east/north/up metres. No closures, Three objects or random state on the wire.
-export type Form="box"|"orb"|"drum"|"cone"|"gem"|"roof"|"hoop";
-export type Finish="matte"|"glass"|"light"|"metal"|"water"|"leaf"|"brick"|"wood";
+export const forms=["box","orb","drum","taper","cone","gem","roof","hoop","arm","arch","coil","pod","flare","curl"] as const;
+export type Form=typeof forms[number];
+export const finishes=["matte","glass","light","metal","water","leaf","brick","wood","glaze"] as const;
+export type Finish=typeof finishes[number];
 export type Part=[Form,number,number,number,number,number,number,string,number?,Finish?,number?,number?,number?,number?,number?,number?,number?];
 type Family="village"|"city"|"grove";
-export type Motif={name:string;family?:Family;neighbours?:Family;parts:Part[];asset?:string;spaced?:boolean;facing?:number;lift?:number;float?:number;rare?:boolean;anchor?:number;reach?:number;inverted?:boolean;island?:boolean;cascade?:1|-1;dial?:boolean};
+export type Contour="vessel"|"bowl"|"sculpture";
+export const solids=["mug","jug","teapot","bowl","pot","hat","horse","elephant","dog","boot","bell","hammer","basket"] as const;
+export type Solid=typeof solids[number];
+export type Motif={name:string;contour?:Contour; solid?:Solid; hint?:number[];family?:Family;neighbours?:Family;parts:Part[];asset?:string;spaced?:boolean;facing?:number;lift?:number;float?:number;rare?:boolean;anchor?:number;reach?:number;inverted?:boolean;island?:boolean;cascade?:1|-1;dial?:boolean};
 // The minute hand carries the dial's twelve ticks. Count the rendered pieces
 // against the scene budget without serializing 24 individual coordinates.
 const dialTicks=(m:Motif,p:Part)=>m.dial && p[0]==="box" && p[9]==="metal" &&
   p[3]===15.24 && p[6]===1.74 && Math.abs(p[2])===3.94 &&
   !m.parts.some(q=>q?.[0]==="orb" && Math.abs(q[2])===3.865);
-export type Design={
+export type Design=Relief & {
+  trees?:Tree[];herd?:Herd[];roam?:true;
   title:string; sky:string; horizon:string; ground:string; accent:string;
   ink:number; gloss:number; haze:number; water:number; cover:number; relief:number;
   districts?:boolean;spatial?:boolean;basins?:boolean;skyline?:number[];watershed?:boolean;habitat?:boolean;slope?:number;motifs:Motif[];foliage?:string;broadleaf?:boolean;
-  parcels?:boolean;infill?:boolean;street?:number;cloudSea?:boolean;orbital?:boolean;aurora?:boolean;flock?:boolean;next?:Design;
+  parcels?:boolean;infill?:boolean;promenade?:boolean;learned?:boolean;detail?:boolean;street?:number;snowpack?:number;cloudSea?:boolean;orbital?:boolean;aurora?:boolean;flock?:boolean;next?:Design;
 };
 export type Atlas={seed:number;design:Design;density:number};
 export type Block={
-  form:Form; asset?:string; fork?:boolean; sapling?:boolean; door?:"village"|"city"; x:number;y:number;z:number; w:number;d:number;h:number;
+  tree?:Tree;strain?:number;
+  form:Form; asset?:string; contour?:Contour; solid?:Solid; hint?:number[]; fork?:boolean; sapling?:boolean; door?:"village"|"city"; x:number;y:number;z:number; w:number;d:number;h:number;
   yaw:number; color:string; finish:Finish; wave:number; phase:number; group:number;
   inverted?:boolean;
   flow?:1|-1;
@@ -53,8 +85,6 @@ const bounded=(n:unknown,min:number,max:number):n is number=>
 const paint=(x:unknown):x is string=>typeof x==="string" && /^#[a-f0-9]{6}$/i.test(x);
 const title=(x:unknown):x is string=>typeof x==="string" && x.length<=40 &&
   /^[\p{L}\p{N}][\p{L}\p{N} ·'’-]*$/u.test(x);
-const forms=["box","orb","drum","cone","gem","roof","hoop"];
-const finishes=["matte","glass","light","metal","water","leaf","brick","wood"];
 const number=(v:unknown,defaultValue:number)=>bounded(v,0,1)?v:defaultValue;
 
 // Both imported tours and device suggestions pass through this parser. Never
@@ -62,6 +92,10 @@ const number=(v:unknown,defaultValue:number)=>bounded(v,0,1)?v:defaultValue;
 export function design(input:unknown):Design|undefined {
   if(!input || typeof input!=="object") return;
   const a=input as Design;
+  if(a.trees!==undefined && !vegetation(a.trees) || a.herd!==undefined && !animals(a.herd))return;
+  if(a.earth!==undefined && (!Array.isArray(a.earth) || a.earth.length!==3 ||
+    !bounded(a.earth[0],-90,90) || !Number.isInteger(a.earth[1]) ||
+    !bounded(a.earth[1],0,3) || !bounded(a.earth[2],0,1)))return;
   if(!title(a.title)|| !Array.isArray(a.motifs)||a.motifs.length<1||a.motifs.length>8) return;
   const motifs:Motif[]=[];
   let budget=0;
@@ -97,6 +131,15 @@ export function design(input:unknown):Design|undefined {
     if(m.asset!==undefined && (typeof m.asset!=="string" || !/^[a-f0-9]{64}$/.test(m.asset) ||
       parts.length!==1 || parts[0][0]!=="box" || parts[0].length!==8)) return;
     motifs.push({name:m.name,parts,...(m.asset?{asset:m.asset}:{}),
+      ...(!m.asset && !m.family && parts.length===1 && parts[0][0]==="box" &&
+        (m.contour==="vessel" || m.contour==="bowl" || m.contour==="sculpture")?{
+          contour:m.contour,
+          ...(m.solid && solids.includes(m.solid) && (parts[0][10]??1)===1?{solid:m.solid}:{}),
+        }:{}),
+      ...(!m.asset && !m.family && (parts.some(p=>p[0]==="pod") ||
+          parts.length===1 && parts[0][0]==="box" && ["bowl","sculpture","vessel"].includes(m.contour??"")) &&
+          Array.isArray(m.hint) && m.hint.length===24 && m.hint.every(n=>Number.isInteger(n) && Math.abs(n)<=127)
+          ?{hint:m.hint.slice()}:{}),
       ...(m.dial===true && !m.asset?{dial:true}:{}),
       ...(m.asset && bounded(m.facing,-Math.PI,Math.PI)?{facing:m.facing}:{}),
       ...(m.cascade===1 || m.cascade===-1?{cascade:m.cascade}:{}),
@@ -115,6 +158,15 @@ export function design(input:unknown):Design|undefined {
   const result={title:a.title,sky:paint(a.sky)?a.sky:"#609dd4",horizon:paint(a.horizon)?a.horizon:"#ffe2b8",
     ground:paint(a.ground)?a.ground:"#80a276",accent:paint(a.accent)?a.accent:"#ffd481",
     ...(bounded(a.street,.15,1)?{street:a.street}:{}),
+    ...(a.earth?{earth:[...a.earth] as typeof a.earth}:{}),
+    ...(a.earth && a.topology===true?{topology:true}:{}),
+    ...(a.earth && a.topology===true && a.ecotone===true?{ecotone:true}:{}),
+    ...(Array.isArray(a.region) && a.region.length===7 && a.region.every(n=>Number.isInteger(n) && bounded(n,0,32)) &&
+      a.region.some(Boolean)?{region:a.region.slice()}:{}),
+    ...(bounded(a.landform,.05,1) && !a.next?{landform:a.landform,
+      ...(a.dry?{dry:true}:{}),...(a.wilderness?{wilderness:true,
+        ...(a.coast==="shore" || a.coast==="ocean"?{coast:a.coast}:{}),...(a.crops?{crops:true}:{})}:{})}:{}),
+    ...(bounded(a.snowpack,.01,1)?{snowpack:a.snowpack}:{}),
     ...(a.cloudSea===true?{cloudSea:true}:{}),...(a.orbital===true?{orbital:true}:{}),
     ...(a.aurora===true?{aurora:true}:{}),...(a.flock===true?{flock:true}:{}),
     ink:number(a.ink,0),gloss:number(a.gloss,.25),haze:number(a.haze,.32),
@@ -125,12 +177,29 @@ export function design(input:unknown):Design|undefined {
     ...(a.districts===true&&a.spatial===true&&a.basins===true?{basins:true}:{}),
     ...(a.parcels===true?{parcels:true}:{}),
     ...(a.parcels===true && a.infill===true?{infill:true}:{}),
+    ...(a.promenade===true?{promenade:true}:{}),
+    ...(a.learned===true?{learned:true}:{}),
+    ...(a.learned===true && a.detail===true?{detail:true}:{}),
     ...(Array.isArray(a.skyline) && a.skyline.length===8 && a.skyline.every(v=>bounded(v,0,1))?
       {skyline:a.skyline.slice()}:{}),
+    ...(a.trees?{trees:a.trees.slice()}:{}),
+    ...(a.herd?{herd:a.herd.map(({species,action})=>({species,action})),...(a.roam===true?{roam:true as const}:{})}:{}),
     ...(a.broadleaf===true?{broadleaf:true}:{}),
     ...(a.watershed===true?{watershed:true}:{}),
     ...(a.habitat===true?{habitat:true}:{}),...(bounded(a.slope,.15,1.7)?{slope:a.slope}:{}),motifs,...(next?{next}:{})};
-  if(JSON.stringify(result).length<=(next?14440:7200)) return result;
+  const limit=next?14440:7200;
+  if(JSON.stringify(result).length<=limit)return result;
+  // Do not lose a requested subject or disable local inference just to
+  // serialize redundant defaults. Keep older address formats unchanged.
+  if(result.region && !next){
+    for(const m of motifs){
+      if(!m.rare)delete m.rare;
+      if(m.dial)continue;
+      if(!m.lift)delete m.lift;
+      if(!m.float)delete m.float;
+    }
+    if(JSON.stringify(result).length<=limit)return result;
+  }
 }
 
 export const across=(scene:Design,name:string)=>
@@ -160,7 +229,7 @@ export function randomAt(seed:number,x:number,y:number) {
 }
 export type Site={x:number;y:number;z:number;name:string;distance:number;overview?:boolean;facing?:number};
 type Band={base:number;top:number};
-export type Tile={x:number;y:number;blocks:Block[];sites:Site[];cells:Float32Array;bands:Map<number,Band[]>};
+export type Tile={x:number;y:number;blocks:Block[];sites:Site[];cells:Float32Array;ground?:Float32Array;terrain?:Surface;bands:Map<number,Band[]>};
 const cache=new WeakMap<Atlas,Map<number,Tile>>();
 const key=(x:number,y:number)=>x*65536+y;
 const side=(b:Block)=> {
@@ -180,7 +249,7 @@ function mark(t:Tile,b:Block) {
       const dx=i+.5-x,dy=j+.5-y;
       const u=Math.max(0,Math.abs(dx*co+dy*si)-padding)*2/b.w;
       const v=Math.max(0,Math.abs(dy*co-dx*si)-padding)*2/b.d;
-      if(u>1 || v>1 || (["orb","cone","drum","gem"].includes(b.form) && u*u+v*v>1)) continue;
+      if(u>1 || v>1 || (["orb","cone","drum","taper","gem"].includes(b.form) && u*u+v*v>1)) continue;
       const k=j*span+i;
       t.cells[k]=Math.max(t.cells[k],to);
       const column=t.bands.get(k)??[];
@@ -192,7 +261,7 @@ function mark(t:Tile,b:Block) {
   }
 }
 
-function assemble(m:Motif,group:number) {
+function assemble(m:Motif,group:number,unique=false) {
   const out:Block[]=[];
   for(const part of m.parts) {
     const [form,x,y,z,w,d,h,color,yaw=0,finish="matte",count=1,dx=0,dy=0,dz=0,spin=0,bend=0,taper=1]=part;
@@ -200,7 +269,7 @@ function assemble(m:Motif,group:number) {
     for(let i=0;i<count;i++){
       const a=(yaw+i*spin)*Math.PI/180;
       const f=1+(taper-1)*i/Math.max(1,count-1),angle=i*bend*Math.PI/180;
-      const base={form,...(m.family==="grove" && form==="drum" && z>0?{fork:true}:{}),...(m.asset?{asset:m.asset}:{}),x:east,y:north,z:z+i*dz,w:w*f,d:d*f,h:h*f,yaw:a,color,finish,wave:0,phase:0,group};
+      const base={form,...(form==="pod"?{hint:m.hint}:{}),...(m.contour?{contour:m.contour,solid:m.solid,hint:m.hint}:{}),...(m.family==="grove" && form==="drum" && z>0?{fork:true}:{}),...(m.asset?{asset:m.asset}:{}),x:east,y:north,z:z+i*dz,w:w*f,d:d*f,h:h*f,yaw:a,color,finish,wave:0,phase:0,group};
       east+=dx*Math.cos(angle)-dy*Math.sin(angle);
       north+=dx*Math.sin(angle)+dy*Math.cos(angle);
       if(m.dial && form==="box" && finish==="metal" && z===15.24 && (h===1.74 || h===1.28)){
@@ -219,7 +288,23 @@ function assemble(m:Motif,group:number) {
       }
     }
   }
-  return out;
+  // A device can give the same solid twice via different paths, e.g. a
+  // rotated copy in a fan and an explicit wall. Compare expanded solids,
+  // preserving joints and nested parts whose volumes differ.
+  if(!unique || out.length<2 || m.dial)return out;
+  const seen=new Set<string>();
+  return out.filter(a=>{
+    const box=a.form==="box",round=a.form==="orb" || a.form==="drum" || a.form==="taper" || a.form==="cone";
+    const swap=(box || round) && a.w<a.d;
+    const period=box && a.w===a.d?90:box || round?180:360;
+    const degrees=round && a.w===a.d?0:a.yaw*180/Math.PI+(swap?90:0);
+    const turn=(Math.round(degrees*1000)%(period*1000)+period*1000)%(period*1000);
+    const size=[a.x,a.y,a.z,swap?a.d:a.w,swap?a.w:a.d,a.h].map(n=>Math.round(n*100000));
+    const key=[a.form,turn,...size].join(",");
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
 }
 function grove(m:Motif,x:number,y:number,phase:number):Part[]{
   const rand=randomAt(Math.floor(phase*1e5),Math.floor(x),Math.floor(y));
@@ -295,7 +380,7 @@ function neighbourhood(seed:number,east:number,north:number,urban:boolean){
   const u=east-i*16,v=north-j*16;
   return grid[(roll&32?15-v:v)*16+(roll&64?15-u:u)];
 }
-export function parcel(seed:number,x:number,y:number,urban:boolean,complete=false) {
+export function parcel(seed:number,x:number,y:number,urban:boolean,complete=false,learned=false,detail=false) {
   const east=Math.floor(x/32),north=Math.floor(y/32);
   const code=neighbourhood(seed,east,north,urban);
   // Share a low-frequency component across edges, including the four
@@ -309,29 +394,51 @@ export function parcel(seed:number,x:number,y:number,urban:boolean,complete=fals
   const [west,right,up,south]=neighbours;
   const fill=complete && neighbours.some(row=>row.some(Boolean)) ?
     planning.fill.predict([...west,...right,...south,...up].map(v=>v/32)):undefined;
+  let local:number[]|undefined;
+  if(learned && fill){
+    const corners=[[-1,-1],[1,-1],[-1,1],[1,1]].map(([dx,dy])=>
+      neighbourhood(seed,east+dx,north+dy,urban));
+    local=[west,right,south,up,...corners].flat().map(v=>v/32);
+    const delta=planning.context.predict(local);
+    for(let k=0;k<parcelWidth;k++)fill[k]+=delta[k];
+  }
   const latent=code.map((c,k)=>{
     const noise=jitter()+jitter()+jitter()-1.5;
     if(fill) return (empty?fill[k]:.76*c/32+.24*fill[k])+noise*(empty?.88:.4);
     return (.8*c+.05*neighbours.reduce((n,a)=>n+a[k],0))/32+noise*(empty?1.5:.4);
   });
   const field=planning.blocks.predict(latent);
-  let h=0,pitch=0,area=0,wide=0,deep=0;
+  // Add the measured footprint residual at the unperturbed centre. Only
+  // occupied lots have support in the training distribution.
+  const resolved=detail && !empty && local!==undefined;
+  if(resolved && local){
+    const residual=planning.footprint.predict([...code.map(v=>v/32),...local]);
+    for(let n=0;n<field.length;n++)field[n]+=residual[n];
+  }
+  let h=0,pitch=0,area=0,wide=0,deep=0,lean=0,peak=0;
   for(let n=0;n<64;n++){
     const w=Math.max(0,Math.min(1,(field[n]+1)*.5));
     area+=w;
-    h+=w*101**Math.max(0,Math.min(1,(field[64+n]+1)*.5));
+    const elevation=101**Math.max(0,Math.min(1,(field[64+n]+1)*.5));
+    h+=w*elevation;
+    if(resolved){
+      lean+=(n%8-3.5)*w;
+      if(w>.42) peak=Math.max(peak,elevation);
+    }
     pitch+=w*Math.max(0,Math.min(1,(field[128+n]+1)*.5));
     wide+=w*((n%8)-3.5)**2;
     deep+=w*(Math.floor(n/8)-3.5)**2;
   }
-  return {height:Math.max(3,h/Math.max(.01,area)-1),slope:pitch/Math.max(.01,area),
+  const mean=h/Math.max(.01,area);
+  return {height:Math.max(3,mean-1),slope:pitch/Math.max(.01,area),
+    ...(resolved?{offset:Math.max(-1,Math.min(1,lean/Math.max(.1,area)/2)),step:Math.min(4,Math.max(0,Math.round((peak-mean)/3.35)))}:{}),
     coverage:(empty?.25:1)*area/64,aspect:Math.max(.78,Math.min(1.27,Math.sqrt((1+wide)/(1+deep))))};
 }
 type Parcel=ReturnType<typeof parcel>;
 
 // Give each parcel its own random stream so the number of windows cannot
 // move neighbours or landing corridors. All trim goes through mark().
-function residence(m:Motif,x:number,y:number,phase:number,habitat=false,lot?:Parcel):Part[]{
+function residence(m:Motif,x:number,y:number,phase:number,habitat=false,lot?:Parcel,learned=false):Part[]{
   const rand=randomAt(Math.floor(phase*1e6),Math.floor(x),Math.floor(y));
   const pick=(colors:string[])=>colors[Math.floor(rand()*colors.length)];
   const urban=m.family==="city";
@@ -339,7 +446,9 @@ function residence(m:Motif,x:number,y:number,phase:number,habitat=false,lot?:Par
     return spires(10+rand()*27,Math.floor(rand()*1e5));
   const plaster=pick(urban?["#bbc6cd","#e2d2b4","#9cabae","#e6e1d7"]:
     ["#faebce","#f4cf9f","#e2b383","#e4e6cf","#d69065","#ffefd6"]);
-  const walls=blend(plaster,m.parts[0][7],.21);
+  const finish=learned?m.parts[0][9]:undefined;
+  const facing=finish==="brick" || finish==="wood"?finish:undefined;
+  const walls=blend(plaster,m.parts[0][7],facing?.88:.21);
   const trim=pick(["#694032","#48322d","#415957","#835432"]);
   const tiles=pick(["#35404a","#753e36","#ab5530","#395e61","#55616b"]);
   const pane=pick(["#284955","#365968","#456477","#325452"]);
@@ -348,7 +457,8 @@ function residence(m:Motif,x:number,y:number,phase:number,habitat=false,lot?:Par
     p.push(["box",a,b,z,w,d,h,color,0,finish]);
   const wing=(a:number,b:number,z:number,w:number,d:number,floors:number,entrance:boolean)=>{
     const height=3.35*floors+(entrance || urban?0:-.26),top=z+height;
-    box(a,b,z,w,d,height,walls,rand()<.3?"brick":"matte");
+    const cladding=rand()<.3?"brick":"matte";
+    box(a,b,z,w,d,height,walls,facing??cladding);
     box(a,b,z,w+.16,d+.16,entrance?.42:.36,"#968673","brick");
     const bays=w>10?5:3,step=w/bays;
     const facade=b-d/2;
@@ -423,28 +533,63 @@ function residence(m:Motif,x:number,y:number,phase:number,habitat=false,lot?:Par
     }
     return top+pitch+.23;
   };
-  const width=(8+rand()*6)*(lot?.aspect??1),depth=(6.4+rand()*4.2)/(lot?.aspect??1);
+  const width=(lot?.offset!==undefined?7.2+7.8*lot.coverage:8+rand()*6)*(lot?.aspect??1);
+  const depth=(lot?.offset!==undefined?5.8+5.6*lot.coverage:6.4+rand()*4.2)/(lot?.aspect??1);
   const floors=lot?Math.max(urban?2:1,Math.min(urban?7:3,Math.round(lot.height/3.35))):
     urban?2+Math.floor(rand()*5):1+Math.floor(rand()*2.3);
   const high=wing(0,0,0,width,depth,floors,true);
   if(urban){
-    const setback=rand()<.7?wing(width*.08,0,high,width*.73,depth*.76,2+Math.floor(rand()*5),false):high;
+    const rise=lot?.step??(rand()<.7?2+Math.floor(rand()*5):0);
+    const setback=rise?wing(width*(lot?.offset!==undefined?lot.offset*.11:.08),0,high,width*.73,depth*.76,rise,false):high;
     box(0,0,setback,width*.39,depth*.42,1.61,trim,"metal");
-  }else if(rand()<.65){
-    const side=rand()<.5?-1:1;
+  }else if(lot?.offset!==undefined?Math.abs(lot.offset)>.19:rand()<.65){
+    const side=(lot?.offset??(rand()-.5))<0?-1:1;
     wing(side*(width/2+3.15),depth*(rand()-.46),0,6.3,depth*.83,Math.max(1,floors-1),false);
   }
   return p;
 }
 
-function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:number,phase:number,landmark:boolean,vary:boolean,habitat=false,lot?:Parcel){
+// Reserve disjoint plots in the common ENU frame. Leave room across tile
+// seams, for the walking lane and for full roofs, pendants and island rims.
+// Fit the whole assembly before stamping the collision grid, never its parts.
+function plot(east:number,north:number){
+  return {
+    left:(east<0?-48:east>0?15:-15)+.45,
+    right:(east>0?48:east<0?-15:15)-.45,
+    south:(east===0?(north>0?19:-48):north>0?6:north===-9?-22.5:-48)+.45,
+    north:(east===0?(north>0?48:-16):north>0?48:north===-9?6:-22.5)-.45,
+  };
+}
+function settle(t:Tile,base:number,x:number,y:number,bounds:ReturnType<typeof plot>,site?:Site){
+  if(t.blocks.length===base)return;
+  let left=Infinity,right=-Infinity,south=Infinity,north=-Infinity;
+  for(let k=base;k<t.blocks.length;k++){
+    const a=t.blocks[k],[w,d]=side(a);
+    left=Math.min(left,a.x-w);right=Math.max(right,a.x+w);
+    south=Math.min(south,a.y-d);north=Math.max(north,a.y+d);
+  }
+  const fit=Math.min(1,(bounds.right-bounds.left)/(right-left),(bounds.north-bounds.south)/(north-south));
+  const cx=Math.max(t.x+bounds.left+(x-left)*fit,Math.min(x,t.x+bounds.right-(right-x)*fit));
+  const cy=Math.max(t.y+bounds.south+(y-south)*fit,Math.min(y,t.y+bounds.north-(north-y)*fit));
+  if(site){site.x=cx;site.y=cy;}
+  for(let k=base;k<t.blocks.length;k++){
+    const a=t.blocks[k];
+    a.x=cx+(a.x-x)*fit;a.y=cy+(a.y-y)*fit;
+    a.w*=fit;a.d*=fit;
+    if(a.site)a.site={x:cx,y:cy};
+    mark(t,a);
+  }
+}
+
+function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:number,phase:number,landmark:boolean,vary:boolean,habitat=false,lot?:Parcel,bounds?:ReturnType<typeof plot>,learned=false){
+  const base=t.blocks.length;
   const build=!landmark && m.family && !m.asset;
   if(build && m.family!=="grove") {
     const lane=.12*Math.sin(x/147+y/95);
     turn=Math.round(turn/(Math.PI/2))*Math.PI/2+lane;
   }
   const layout=m.family==="grove"?grove:residence;
-  const parts=assemble(build?{...m,parts:layout(m,x,y,phase,habitat,lot)}:m,index);
+  const parts=assemble(build?{...m,parts:layout(m,x,y,phase,habitat,lot,learned)}:m,index,!!bounds && !build);
   // Vary the proportions of a whole residence, including its window bays,
   // instead of moving windows independently of their supports.
   if(!build && !landmark && !m.asset && vary && parts.some(b=>b.form==="roof") && parts.every(b=>!b.yaw)) {
@@ -492,7 +637,7 @@ function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:n
     if(a.finish==="water" && a.h>2*Math.max(a.w,a.d) && m.cascade) a.flow=m.cascade;
     a.wave=wave;a.phase=phase;
     if(landmark) a.site={x,y};
-    t.blocks.push(a);mark(t,a);
+    t.blocks.push(a);if(!bounds)mark(t,a);
   }
   // Grow the support from the envelope after fitting the building. The rim
   // moves with its payload and occupies the same swept volume in every LOD.
@@ -503,7 +648,7 @@ function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:n
       const item:Block={form,x:x+e,y:y+n,z:deck+base,w:width,d:width,h,color,finish,
         yaw:0,wave,phase,group:index};
       if(form==="gem" && finish==="matte"){item.crag=true;item.inverted=!m.inverted;}
-      t.blocks.push(item);mark(t,item);
+      t.blocks.push(item);if(!bounds)mark(t,item);
     };
     const seam=m.inverted?0:-.82;
     const moss=blend("#4ac5bd","#ffa5cf",.48+.45*Math.sin(phase*4));
@@ -521,7 +666,7 @@ function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:n
         const item:Block={form:"drum",x:x+radius*.933*Math.cos(angle),y:y+radius*.933*Math.sin(angle),
           z:deck-drop,w:.66,d:1.02,h:drop,yaw:angle,wave,phase,group:index,
           finish:"water",flow:m.cascade,color:blend("#52addc","#b0fff7",.5+.46*Math.sin(j+phase))};
-        t.blocks.push(item);mark(t,item);
+        t.blocks.push(item);if(!bounds)mark(t,item);
       }
     }
     const core=m.inverted?3.2:4+radius*.43;
@@ -545,6 +690,7 @@ function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:n
     ...(m.asset && landmark && !m.inverted && m.facing!==undefined?{facing:m.facing}:{}),
     ...(bridge && landmark?{facing:Math.PI-.35}:{}),
     distance:Math.max(10,Math.max(r-l,f-b)*scale*.64+7)});
+  if(bounds)settle(t,base,x,y,bounds,t.sites.at(-1));
 }
 
 const slots=[[0,31],[-30,21],[30,21],[-30,-9],[30,-9],[0,-31],[-30,-36],[30,-36]];
@@ -578,11 +724,52 @@ export function passage(d:Design,y:number) {
   const mix=(a:number,b:number)=>a+(b-a)*w;
   return {...d,sky:blend(d.sky,n.sky,w),horizon:blend(d.horizon,n.horizon,w),
     ground:blend(d.ground,n.ground,w),foliage:blend(d.foliage??"#53894d",n.foliage??"#53894d",w),
-    street:mix(d.street??0,n.street??0),water:mix(d.water,n.water),ink:mix(d.ink,n.ink),cover:mix(d.cover,n.cover),
+    snowpack:mix(d.snowpack??0,n.snowpack??0),street:mix(d.street??0,n.street??0),water:mix(d.water,n.water),ink:mix(d.ink,n.ink),cover:mix(d.cover,n.cover),
     haze:mix(d.haze,n.haze),gloss:mix(d.gloss,n.gloss)};
 }
 
+// Atmospheric and land-cover changes use the same distance. Both underlying
+// surveys keep their original seed, including southbound return trips.
+export function localCover(world:Atlas,x:number,y:number) {
+  const {design:d,seed}=world,n=d.next;
+  const read=(zone:Design,key:number)=>zone.region?
+    landUse(key,zone.region,x,y,zone.earth?.[0],landContext(zone)):undefined;
+  if(!n || y<=span)return read(d,seed);
+  if(!d.ecotone || !n.ecotone)return y<1.5*span?read(d,seed):read(n,seedFor(seed,0,2));
+  const arrival=read(n,seedFor(seed,0,2));
+  if(y>=2*span || !arrival)return arrival;
+  const start=read(d,seed);
+  if(!start)return arrival;
+  const t=y/span-1,w=t*t*(3-2*t);
+  for(const key of Object.keys(start) as (keyof typeof start)[]){
+    start[key]+=(arrival[key]-start[key])*w;
+  }
+  return start;
+}
+
+function growth(d:Design,ground:Surface,p:number,q:number,x:number,y:number){
+  const suitability=sampleGrid(ground.canopy,p,q);
+  const roots=rootSite(ground,p,q,!!d.coast);
+  const veto=d.cover<=.02?"cover":Math.hypot(x,y)<9 || (Math.abs(x)<3 && Math.abs(y)<24)?"launch":
+    roots.veto ?? (suitability<=.10?"habitat":undefined);
+  const chance=veto?0:Math.min(1,(suitability-.10)*1.65*(1-roots.grade**2*1.4));
+  return {veto,chance,suitability,grade:roots.grade} as const;
+}
+
+// Inspect only on request, off the frame path. A site's prior is distinct
+// from a placement decision: the local terrain and reserved airspace win.
+export function habitatAt(world:Atlas,x:number,y:number){
+  if(!world.design.ecotone || !world.design.region)return;
+  const prior=localCover(world,x,y);
+  if(!prior)return;
+  const area=tile(world,sector(x),sector(y));
+  const p=x-area.x+span/2,q=y-area.y+span/2;
+  const site=area.terrain?growth(world.design,area.terrain,p,q,x,y):undefined;
+  return {prior,site};
+}
+
 function create(a:Atlas,i:number,j:number):Tile {
+  const world=a;
   const crossing=j>=2 && a.design.next;
   if(crossing) a={...a,design:crossing,seed:seedFor(a.seed,0,2)};
   const x=i*span,y=j*span,rng=randomAt(a.seed,i,j);
@@ -603,18 +790,120 @@ function create(a:Atlas,i:number,j:number):Tile {
   }
   const district=seedFor(a.seed,Math.floor(i/3),Math.floor(j/3));
   const broad=a.design.broadleaf;
-  const add=(form:Form,x:number,y:number,z:number,w:number,d:number,h:number,color:string,finish:Finish,sapling=false)=>{
-    const fork=broad && form==="drum" && finish==="wood" && z>0;
-    const item={form,x,y,z,w,d,h,yaw:0,...(sapling?{sapling}:{}),...(fork?{fork}:{}),color,finish,wave:0,phase:0,group:-1};
-    t.blocks.push(item);mark(t,item);
+  const trees=a.design.trees;
+  // Draw a small number of meshes for each stand. The same sample sets the
+  // crown, forks and occupied volume. No mutable RNG state crosses a tile.
+  const stand=trees?.map(tree=>{
+    const strain=seedFor(a.seed,i,j);
+    return {tree,strain,...anatomy(tree,strain)};
+  });
+  const variety=(east:number,north:number)=>stand?.[seedFor(a.seed,Math.floor(east/16),Math.floor(north/16))%stand.length];
+  let cluster=false;
+  const add=(form:Form,x:number,y:number,z:number,w:number,d:number,h:number,color:string,finish:Finish,sapling=false,botany?:ReturnType<typeof variety>)=>{
+    const fork=(botany?!conifer(botany.tree):broad) && form==="drum" && finish==="wood" && (z>0 || !!(a.design.earth && a.design.landform));
+    const item={form,x,y,z,w,d,h,yaw:0,...(botany?{tree:botany.tree,strain:botany.strain}:{}),...(sapling?{sapling}:{}),...(fork?{fork}:{}),color,finish,wave:0,phase:0,group:-1};
+    t.blocks.push(item);if(!cluster)mark(t,item);
   };
+  if(a.design.landform && (a.design.wilderness || i || j)){
+    const ground=surface(a.seed,a.design,x,y);
+    t.terrain=ground;
+    t.ground=envelope(ground.height);
+    t.cells.set(t.ground);
+    // Cluster trees on fertile benches below the local tree line. Both the
+    // optical trunk and the navigation obstacle start at the same surface.
+    if(cover>.02 && (!a.design.dry || (a.design.earth && a.design.water>0))){
+      const group=a.design.region?motifs.findIndex(m=>m.family==="grove"):-1;
+      const forest=canopyPotential(a.design.earth,cover);
+      const budget=1650+Math.round(1300*forest);
+      const crowns:{u:number;v:number;r:number}[]=[];
+      // Rejection sampling avoids rows even on flat ground. Test the entire
+      // crown against its neighbours and the region boundary before placing.
+      for(let attempt=0;attempt<budget && crowns.length<256;attempt++){
+        const p=rng()*span,q=rng()*span;
+        if(p<1 || q<1 || p>span-1 || q>span-1)continue;
+        const ex=x+p-48,ny=y+q-48;
+        if(Math.hypot(ex,ny)<9 || (Math.abs(ex)<3 && Math.abs(ny)<24))continue;
+        // Leave a small clearing for a requested herd. Do not flatten
+        // the terrain, reroute water or manufacture a path through rock.
+        if(a.design.herd && Math.hypot(Math.abs(ex)-6.9,ny-11.7)<12.2)continue;
+        const z=sampleGrid(ground.height,p,q);
+        const roots=a.design.ecotone?growth(a.design,ground,p,q,ex,ny):undefined;
+        const g=roots?.suitability??sampleGrid(ground.canopy,p,q);
+        const slope=roots?.grade??Math.hypot(sampleGrid(ground.height,p+1,q)-z,sampleGrid(ground.height,p,q+1)-z);
+        const water=Math.abs(sampleGrid(ground.channel,p,q));
+        if(roots){
+          if(roots.veto || rng()>=roots.chance)continue;
+        }else if((a.design.coast && sampleGrid(ground.channel,p,q)<6) || water<2.5 || slope>.85 ||
+          rng()>(g-.10)*1.65*(1-slope*slope*1.4))continue;
+        let h=(2.2+8.4*rng())*(.52+.98*g)*(1-.41*slope);
+        const kind=variety(ex,ny),evergreen=kind?conifer(kind.tree):!broad;
+        let w=Math.min(5.5,h*(evergreen?.57:.77)),trunk=evergreen?.105:.39;
+        // Establish the upper canopy before filling the remaining gaps
+        // with understory. Keep the shared geometry/obstacle budget fixed.
+        if(forest>0){
+          const vigour=forest*Math.min(1,g*2.3)*(1-.7*slope);
+          const storey=attempt/budget;
+          const stature=storey<.038?1.24:storey<.53?1:storey<.82?.56:.33;
+          const breadth=(8.2+3.4*rng())*stature;
+          w+=(breadth-w)*vigour;
+          h+=((14+7*rng()+3*g)*stature-h)*vigour;
+          if(!evergreen)trunk+=vigour*.12;
+          // In a crowded stand, restrict lateral growth to the available
+          // light gap. Avoid both interpenetration and unnaturally thin trees.
+          if(kind)w=Math.min(w,w*.22+h*kind.width*.78);
+          const minimum=w*(1-.34*vigour);
+          let room=Math.min(p,q,span-p,span-q,water-1.4)-.081;
+          for(const c of crowns){
+            const squared=(c.u-p)**2+(c.v-q)**2;
+            if(squared<(w/2+c.r+.081)**2)room=Math.min(room,Math.sqrt(squared)-c.r-.081);
+            if(room<minimum*.5)break;
+          }
+          if(room<minimum*.5)continue;
+          w=Math.min(w,room*2);
+        }
+        if(kind){
+          if(!forest)w=Math.min(w,w*.22+h*kind.width*.78);
+          trunk=kind.stem;
+        }
+        const radius=w/2+.08;
+        // Reserve the entire crown, including the shoulders of the launch
+        // corridor. A clear trunk centre alone can leave the return blocked.
+        if(a.design.earth && (Math.hypot(ex,ny)<9+radius ||
+          Math.hypot(Math.max(0,Math.abs(ex)-3),Math.max(0,Math.abs(ny)-24))<radius))continue;
+        if(a.design.crops && sampleGrid(ground.fields,p,q)>.46)continue;
+        if(!forest && (Math.min(p,q,span-p,span-q,water-1.4)<radius ||
+          crowns.some(c=>(c.u-p)**2+(c.v-q)**2<(radius+c.r)**2)))continue;
+        crowns.push({u:p,v:q,r:radius});
+        const shade=blend("#092e2b",!evergreen?"#88a546":"#49753a",rng()*.76+.19*g);
+        const low=Math.max(0,z-.32);
+        // A fork's mesh includes lateral branches. Its stem spans 16%
+        // of this diameter. Carry the upper limbs into the crown at either LOD.
+        const branched=!evergreen && a.design.earth;
+        const stem=w*(branched?.36:.09);
+        add("drum",ex,ny,low,stem,stem,z-low+h*(kind?trunk+(1-trunk)*.48:branched?.74:.55),kind?.tree==="birch"?"#c7c5b6":"#503825","wood",false,kind);
+        add(evergreen?"cone":"orb",ex,ny,z+h*trunk,w,w,h*(1-trunk),shade,"leaf",true,kind);
+        if(group>=0){
+          // Stand membership follows world coordinates, not tile-local
+          // insertion order. A repaint applies to foliage, not the bark.
+          const phase=seedFor(a.seed,Math.floor(ex/23),Math.floor(ny/23))*Math.PI/2147483648;
+          const leaf=t.blocks[t.blocks.length-1];
+          leaf.phase=phase;
+          leaf.group=group;
+        }
+      }
+    }
+    return t;
+  }
   for(const [k,[east,north]] of slots.entries()) {
     const hero=anchors.has(k);
+    const bounds=a.design.promenade?plot(east,north):undefined;
     // Smooth, correlated districts span the seams. A motif's reach describes
     // where along this gradient it thrives. Never use flight order as entropy.
     const siteX=x+east+(hero?0:rng()*5-2.5);
     const siteY=y+north+(hero||north===-36?0:rng()*2-1);
-    const belt=.5+.27*Math.sin(siteX/147+a.seed%991)+.23*Math.cos(siteY/116+siteX/218);
+    const use=localCover(world,siteX,siteY);
+    const gradient=.5+.27*Math.sin(siteX/147+a.seed%991)+.23*Math.cos(siteY/116+siteX/218);
+    const belt=use ? .6*gradient+.4*use.built:gradient;
     // Sample continuous neighbourhoods in world coordinates. Feature order
     // matches district() in guidance.py. Never re-roll a saved legacy tile.
     const wet=a.design.water*(.55+.45*Math.cos(siteY/73+a.seed%91));
@@ -628,14 +917,22 @@ function create(a:Atlas,i:number,j:number):Tile {
       // weights with which they were created, including the second district.
       const preference=a.design.districts?(a.design.spatial?planning.layout:planning.saved).predict([belt,bias,wet,grade,road,cover,
         Number(family==="grove"),Number(family==="city")])[0]:-Math.abs(bias-belt);
-      const weight=rng()*.68+preference;
+      // Re-rank ordinary infill. Never replace a requested landmark or a
+      // spaced asset. Empty space is an option, particularly along a river.
+      const fit=!use || k===featured?0:family==="grove"?use.trees-.5*use.built:
+        family==="city" || family==="village"?use.built-.5*use.trees-.6*use.water:0;
+      const weight=rng()*.68+preference+.51*fit;
       if(weight>score){score=weight;n=id;}
     }
     const family=n===undefined?undefined:motifs[n].neighbours??motifs[n].family;
     const lot=a.design.parcels && !hero && !centre && (family==="city" || family==="village")?
-      parcel(a.seed,siteX,siteY,family==="city",a.design.infill):undefined;
-    const density=lot ? .068+.065*belt+.31*lot.coverage : .085+.14*belt;
-    if(n!==undefined && (hero || k===featured || (!centre && rng()<density*a.density && (east!==0 || rng()<.3)))) {
+      parcel(a.seed,siteX,siteY,family==="city",a.design.infill,a.design.learned,a.design.detail):undefined;
+    const onWater=use && !hero && k!==featured && a.design.water>0 &&
+      Math.abs(Math.sin(siteX*.014-Math.sin(siteY*.025-(a.seed%8191)/115)*.38-.13*Math.sin(siteY*.06)))<a.design.water*.93;
+    const support=use && family==="grove" ? .39+1.32*use.trees+.23*use.open:
+      use && lot ? .5+1.52*use.built+.31*use.crop:1;
+    const density=(lot ? .068+.065*belt+.31*lot.coverage : .085+.14*belt)*support;
+    if(n!==undefined && (hero || k===featured || (!onWater && !centre && rng()<density*a.density && (east!==0 || rng()<.3)))) {
       // Far districts grow related smaller structures, never another copy
       // of a unique landmark. Local changes do not advance another tile's RNG.
       // A generated inn remains a landmark. Ordinary parcels still produce
@@ -647,11 +944,13 @@ function create(a:Atlas,i:number,j:number):Tile {
       const band=Math.min(7,Math.max(0,Math.floor((siteX-x+48)/12)));
       const scale=hero?1:.46+belt*.42+rng()*.43;
       const silhouette=profile ? Math.min(1.3,scale*(.68+.57*profile[band])) : scale;
-      place(t,motif,n,siteX,siteY,silhouette,hero?0:rng()*Math.PI*2,rng()*6.28,hero,a.design.slope!==undefined,a.design.habitat,lot);
-    } else if(!centre && !common.length && !spaced.length && east && rng()<.16*a.density) {
+      place(t,motif,n,siteX,siteY,silhouette,hero?0:rng()*Math.PI*2,rng()*6.28,hero,a.design.slope!==undefined,a.design.habitat,lot,bounds,a.design.learned);
+    } else if(!onWater && !centre && !common.length && !spaced.length && east && rng()<.16*a.density) {
       // A world made entirely of unique monuments still has a hinterland.
       // Carry a material and a silhouette outwards without cloning the subject.
       const m=motifs[district%motifs.length],p=m.parts[k%m.parts.length];
+      const start=t.blocks.length;
+      cluster=!!bounds;
       const count=3+Math.floor(rng()*6),angle=rng()*Math.PI*2;
       for(let k=0;k<count;k++) {
         const phi=angle+k*2.4,rad=2+Math.sqrt(k)*1.9;
@@ -660,7 +959,11 @@ function create(a:Atlas,i:number,j:number):Tile {
           0,2.6,2.6,h,blend(p[7],a.design.ground,.28),p[9]??"matte");
       }
       t.sites.push({x:siteX,y:siteY,z:1+4*belt,name:a.design.title,distance:16});
-    } else if(relief>.04 && rng()<relief*(a.design.slope && cover>.25?.7:1) && east) {
+      if(bounds)settle(t,start,siteX,siteY,bounds,t.sites.at(-1));
+      cluster=false;
+    } else if(!onWater && !(use && a.design.landform) && relief>.04 && rng()<relief*(a.design.slope && cover>.25?.7:1) && east) {
+      const start=t.blocks.length;
+      cluster=!!bounds;
       const base=relief*(3+rng()*16+15*belt);
       const width=16+rng()*6,depth=13+rng()*6;
       // Only new drafts have an explicit slope. Existing addresses retain
@@ -669,7 +972,7 @@ function create(a:Atlas,i:number,j:number):Tile {
       // A long shoulder with overlapping spurs, instead of one conical
       // mound and five identical rocks. Keep the same parcel and RNG stream
       // on revisits. Old addresses retain their measured clearances.
-      if(a.design.watershed){
+      if(a.design.watershed && !a.design.landform){
         const geo=randomAt(a.seed^0x197a,Math.floor(siteX),Math.floor(siteY));
         const ridgeX=geo()<.52;
         const radiusX=Math.min(47.85-Math.abs(siteX-x),Math.abs(siteX-x)-9,14);
@@ -688,6 +991,8 @@ function create(a:Atlas,i:number,j:number):Tile {
           add("gem",siteX+dx*radiusX,siteY+dy*radiusY,0,wide,deep,
             Math.min(rise,Math.min(wide,deep)*(slope??.8)),rock,"matte");
         }
+        if(bounds)settle(t,start,siteX,siteY,bounds);
+        cluster=false;
         for(let n=0;n<15;n++) rng();
         continue;
       }
@@ -697,15 +1002,26 @@ function create(a:Atlas,i:number,j:number):Tile {
         const peak=h*(.25+rng()*.4);
         add("gem",ex,ny,0,7,7,slope?Math.min(peak,7*slope):peak,a.design.ground,"matte");
       }
+      if(bounds)settle(t,start,siteX,siteY,bounds);
+      cluster=false;
     } else {
       // Patches instead of a uniform forest. Reserve a continuous flight
       // corridor through the centre, plus the pedestrian lane near launch.
-      const trees=cover*(6+5*a.density)*rng()*(1.35-.7*belt);
+      const trees=cover*(6+5*a.density)*rng()*(1.35-.7*belt)*(use ? .32+1.28*use.trees+.31*use.open:1);
       for(let u=0;u<Math.floor(trees) && t.blocks.length<=(broad?507:508);u++){
         const ex=siteX+rng()*18-9,ny=siteY+rng()*18-9;
         if(Math.abs(ex-x)<6) continue;
+        if(use && a.design.water && Math.abs(Math.sin(ex*.014-Math.sin(ny*.025-(a.seed%8191)/115)*.38-.13*Math.sin(ny*.06)))<a.design.water*.93+.058)continue;
         const h=3+rng()*7;
         if(t.cells[Math.floor(ny-y+48)*span+Math.floor(ex-x+48)]>0) continue;
+        if(bounds){
+          // Check crown radius, branch offset and sway, not only trunk centre.
+          const radius=broad?2.8:2.55;
+          if(ex-x-radius<bounds.left || ex-x+radius>bounds.right ||
+             ny-y-radius<bounds.south || ny-y+radius>bounds.north)continue;
+          if(t.blocks.some(block=>block.z===0 && block.finish==="wood" &&
+             Math.hypot(block.x-ex,block.y-ny)<3.5))continue;
+        }
         add("drum",ex,ny,0,.38,.38,h*(broad?.23:.64),"#684b44","wood");
         if(broad) add("drum",ex,ny,h*.22,2.5,2.5,h*.42,"#684b44","wood");
         const color=blend(a.design.ground,accent,rng()*.46);
@@ -750,11 +1066,14 @@ function create(a:Atlas,i:number,j:number):Tile {
           for(let col=u-r;col<=u+r;col++) if(t.cells[row*span+col]){clear=false;break;}
         if(!clear) continue;
         const growth=bush?w*.68:base*(.65+wild()*.74)*(a.design.habitat?1.12+.22*rich:1);
-        const height=broad?Math.min(growth,w*1.45):growth;
-        const trunk=bush?0:height*(pine?.21:.35);
+        const height=broad?Math.min(growth,w*1.45):a.design.promenade?Math.min(growth,w*(pine?2.12:1.55)):growth;
+        const kind=bush?undefined:variety(east,north);
+        const cone=kind?conifer(kind.tree):pine;
+        const width=kind?Math.min(w,.22*w+.78*height*kind.width):w;
+        const trunk=bush?0:height*(kind?.stem??(pine?.21:.35));
         const shade=blend("#184b3c","#b4bc45",.18+.56*wild());
-        if(!bush) add("drum",east,north,0,w*.087,w*.087,trunk+height*.24,"#634334","wood");
-        add(pine && !bush?"cone":"orb",east,north,trunk,w,w,height-trunk,shade,"leaf",true);
+        if(!bush) add("drum",east,north,0,width*.087,width*.087,trunk+height*.24,kind?.tree==="birch"?"#c7c5b6":"#634334","wood");
+        add(cone && !bush?"cone":"orb",east,north,trunk,width,width,height-trunk,shade,"leaf",true,kind);
       }
     }
   }
@@ -796,6 +1115,7 @@ export function elevation(a:Atlas,x:number,y:number,r:number,z=Infinity,above=fa
           if(!above) high=Math.max(high,t.cells[k]);
           continue;
         }
+        if(t.ground && !above)high=Math.max(high,t.ground[k]);
         for(const band of t.bands.get(k)??[]){
           if(above && band.base>z) high=Math.min(high,band.base);
           if(!above && band.base<=z) high=Math.max(high,band.top);

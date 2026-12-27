@@ -27,6 +27,55 @@ def network():
     )
 
 
+class Experts(nn.Module):
+    """One shared 3D encoder, two of eight local residual heads per spatial tile."""
+
+    def __init__(self):
+        super().__init__()
+        self.features = nn.Sequential(
+            nn.Conv3d(1, 24, 3, padding=1), nn.SiLU(),
+            nn.Conv3d(24, 24, 3, padding=1), nn.SiLU(),
+            nn.Conv3d(24, 24, 3, padding=1), nn.SiLU(),
+        )
+        self.route = nn.Sequential(nn.Linear(48, 32), nn.SiLU(), nn.Linear(32, 8))
+        self.shared = nn.Linear(24, 1)
+        self.up = nn.Parameter(torch.randn(8, 24, 32) * .14)
+        self.down = nn.Parameter(torch.randn(8, 32, 1) * .06)
+        self.bias = nn.Parameter(torch.zeros(8, 1, 32))
+
+    def dispatch(self, blocks):
+        summary = torch.cat((blocks.mean(1), blocks.amax(1)), dim=-1)
+        logits = self.route(F.layer_norm(summary.detach(), (48,))).float()
+        scores, indices = logits.topk(2, dim=-1)
+        weights = scores.softmax(-1)
+        y = self.shared(blocks)
+        for key, weight in zip(indices.unbind(-1), weights.unbind(-1), strict=True):
+            # Gather weights before multiplication. No inactive head is evaluated.
+            h = torch.bmm(blocks, self.up.index_select(0, key)) + self.bias.index_select(0, key)
+            residual = torch.bmm(F.silu(h), self.down.index_select(0, key))
+            y = y + weight[:, None, None] * residual
+        return y, indices, logits
+
+    def forward(self, x, training_info=False):
+        b, _, d, h, w = x.shape
+        # Pad on the far side only. Keep the tiling anchored to the input.
+        tile = 4
+        a, c, e = ((n+tile-1)//tile for n in (d, h, w))
+        encoded = self.features(x)
+        padded = F.pad(encoded, (0, e*tile-w, 0, c*tile-h, 0, a*tile-d))
+        blocks = padded.reshape(b, 24, a, tile, c, tile, e, tile)
+        blocks = blocks.permute(0, 2, 4, 6, 3, 5, 7, 1).reshape(-1, tile**3, 24)
+        if not training_info and len(blocks) > 2048:
+            y = torch.cat([self.dispatch(chunk)[0] for chunk in blocks.split(2048)])
+        else:
+            y, indices, logits = self.dispatch(blocks)
+        y = y.view(b, a, c, e, tile, tile, tile).permute(0, 1, 4, 2, 5, 3, 6)
+        y = y.reshape(b, 1, a*tile, c*tile, e*tile)[:, :, :d, :h, :w]
+        if training_info:
+            return y, indices, logits
+        return y
+
+
 def restore(model, field):
     x = (field / 3).clamp(-1, 1)
     return field + model(x).tanh() * 1.25 * (1 - x.abs().square())
@@ -41,6 +90,53 @@ def thin_weight(field):
         kernel[axis] = 7
         depth = F.max_pool3d(depth, kernel, stride=1, padding=[k//2 for k in kernel])
     return ((2.35-depth)/.7).clamp(0, 1)
+
+
+class Blend(nn.Module):
+    """Estimate local reliability without changing a surface beyond either prediction."""
+
+    def __init__(self):
+        super().__init__()
+        self.local = nn.Sequential(
+            nn.Conv3d(5, 12, 3, padding=1), nn.SiLU(),
+            nn.Conv3d(12, 8, 3, padding=1), nn.SiLU(),
+            nn.Conv3d(8, 1, 1),
+        )
+
+    def forward(self, raw, stable, routed):
+        z = (raw / 3).clamp(-1, 1)
+        features = torch.cat((z, z.abs(), raw - stable, raw - routed, (stable - routed).abs()), 1)
+        weight = F.avg_pool3d(self.local(features).float(), 3, 1, 1, count_include_pad=False)
+        return torch.lerp(stable.float(), routed.float(), weight.sigmoid())
+
+
+def extension(path, device, name, constructor, required):
+    """Only enable compatible, bounded, local tensor extensions."""
+    from safetensors import SafetensorError, safe_open
+    from safetensors.torch import load_file
+
+    extra = path.with_name(name)
+    try:
+        if not extra.is_file() or extra.stat().st_size > 2**20:
+            return None
+        with safe_open(extra, framework="pt") as f:
+            meta = f.metadata() or {}
+        if (meta.get("parent") != hashlib.sha256(path.read_bytes()).hexdigest()
+                or any(meta.get(k) != v for k, v in required.items())):
+            return None
+        net = constructor()
+        net.load_state_dict(load_file(extra), strict=True)
+        net.digest = hashlib.sha256(extra.read_bytes()).hexdigest()
+        if all(torch.isfinite(p).all() for p in net.parameters()):
+            return net.to(device, memory_format=torch.channels_last_3d).eval()
+    except (SafetensorError, RuntimeError, OSError, ValueError):
+        return None
+    return None
+
+
+def load_experts(path, device):
+    return extension(path, device, "experts.safetensors", Experts,
+                     {"experts": "8", "active": "2", "router": "normalized"})
 
 
 def load_filter(path, device, *, ensemble=True, curves=True, detail_path=None):
@@ -72,6 +168,10 @@ def load_filter(path, device, *, ensemble=True, curves=True, detail_path=None):
     if detail_path and regular is None:
         raise ValueError("Detail weights are invalid or trained from a different base")
     contour = specialist("contour")
+    routed = load_experts(path, device) if curves and not detail_path else None
+    calibrator = None
+    if routed is not None and ensemble:
+        calibrator = extension(path, device, "blend.safetensors", Blend, {"routed": routed.digest})
 
     @torch.no_grad()
     def denoise(field, *, base=False):
@@ -115,10 +215,14 @@ def load_filter(path, device, *, ensemble=True, curves=True, detail_path=None):
                 out.mul_(.25)
             return out
 
-        pred = predict(model)
-        # Skip the extra pass for solid objects. Single large solids still
-        # use the original network when the detail model is installed.
-        if not base and (regular is not None or contour is not None):
+        if not base and routed is not None:
+            with torch.autocast("cuda", enabled=full.is_cuda):
+                pred = restore(routed, full)
+            if calibrator is not None:
+                pred = calibrator(full, predict(model), pred)
+        else:
+            pred = predict(model)
+        if not base and routed is None and (regular is not None or contour is not None):
             ratio = (calibrated > 2).sum() / inside.sum()
             # Extremely thin shells have almost no deep interior. Run only
             # one expert. Keep solid surfaces and the legacy fallback intact.
@@ -132,7 +236,9 @@ def load_filter(path, device, *, ensemble=True, curves=True, detail_path=None):
         result[1:-1, 1:-1, 1:-1] = pred
         return result
 
-    if regular is not None or contour is not None:
+    denoise.routed = routed is not None
+    denoise.calibrated = calibrator is not None
+    if routed is not None or regular is not None or contour is not None:
         denoise.solid = lambda field: denoise(field, base=True)
     return denoise
 

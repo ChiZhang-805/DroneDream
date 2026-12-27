@@ -5,7 +5,9 @@ import {chromium} from 'playwright';
 import {createServer} from 'vite';
 
 const [output, count='90', shard='0', option]=process.argv.slice(2);
-const landmarks=option==='--landmarks',mode=landmarks?undefined:option;
+const approaches=option==='--approaches';
+const survey=option==='--survey'||approaches;
+const landmarks=option==='--landmarks'||survey,mode=landmarks?undefined:option;
 if(mode&&mode!=='--resume')throw new Error('Expected --resume or no flag');
 const series=Number(shard);
 if(!Number.isInteger(series)||series<0||series>40000) throw new Error('Expected shard from 0 to 40000');
@@ -43,15 +45,16 @@ const landscapes=[
 ];
 // Run the real camera in isolation. Never send source imagery, flight history
 // or labels to a service, and never expose the development server off-host.
-const server=await createServer({server:{host:'127.0.0.1',port:5173,strictPort:true,watch:null,hmr:false},logLevel:'error'});
+const server=await createServer({server:{host:'127.0.0.1',port:5173,strictPort:false,watch:null,hmr:false},logLevel:'error'});
 let browser,file;
 try{
   await server.listen();
   browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||'chromium',headless:true});
   const page=await browser.newPage();
-  await page.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:5173/')?route.continue():route.abort());
+  const origin='http://127.0.0.1:'+server.httpServer.address().port;
+  await page.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
   // A blank same-origin document keeps routing and app reloads out of a capture.
-  const url='http://127.0.0.1:5173/optics';
+  const url=origin+'/optics';
   await page.route(url,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));
   await page.goto(url);
   const ready=new Map();
@@ -129,10 +132,11 @@ try{
 async function collectSites(page,file){
   for(let index=0;index<stations;index++){
     const id=index+series*2000;
-    const rows=await page.evaluate(async id=>{
+    const rows=await page.evaluate(async ({id,survey,approaches})=>{
       const mod=key=>import('/src/features/flight/'+key+'.ts');
       const [{Pilot,defaults},{loadWorld},{camera,lens},{vantage},{outline,address},{appearance}]=
         await Promise.all(['control/pilot','world/load','view/camera','world/space','world/mind','view/vision'].map(mod));
+      const {offset,height}=await mod('world/space');
       const kinds=['钟楼','步行桥','灯塔','风车'];
       const themes=['山谷小镇','海边','森林村落','云端城市','田野','雪山边','梦幻岛屿','小河畔'];
       const materials=['红砖','金色','白色','蓝色','木制','黑色','银色'];
@@ -147,8 +151,18 @@ async function collectSites(page,file){
       // Swap foreground and background, retaining whole-world holdouts.
       const oblique=series%2 || riverside;
       if(oblique)pair.reverse();
+      if(survey){
+        const subject=['红砖钟楼','灯塔','风车','步行桥','城堡','钟楼','白色灯塔','风车'][id%8];
+        pair.splice(0,2,subject,['樱花小镇','城市','城堡','步行桥','热气球','松林'][Math.floor(id/8)%6]);
+      }
+      if(approaches){
+        const subject=['风车','白色灯塔','红砖钟楼','茶壶','蓝色风车','步行桥','灯塔','白色红顶风车'][id%8];
+        const prop=['大象','花盆','青瓷杯','骏马','热气球','礼帽','城堡','大碗'][Math.floor(id/8)%8];
+        pair.splice(0,2,subject,prop);
+        if(Math.floor(id/8)%2)pair.reverse();
+      }
       const words='生成'+(riverside?'小河畔':themes[(id*5+Math.floor(id/8))%8])+'，'+
-        pair.map((name,i)=>materials[(id*3+i)%7]+name).join('和');
+        pair.map((name,i)=>survey?name:materials[(id*3+i)%7]+name).join('和');
       const signal=new AbortController().signal;
       const data=await loadWorld(address(outline(words,3053+id*773).spec),signal);
       const w=data.world,canvas=document.createElement('canvas');
@@ -168,8 +182,22 @@ async function collectSites(page,file){
               oblique?[0,.55,-.55,.7,-.7,1,-1,.3,-.3,1.5,-1.5,Math.PI][i]:
               i===0?0:i===1?.75:i===2?-.75:i*.71);
             if(!pos?.look)continue;
+            // Search optics face a measured wall from level flight. The
+            // survey does not know the authored height or centre of a site.
+            if(survey){
+              const z=label===2?3.1:[12,11.6,12.4,10][Math.floor(i/3)];
+              const yaw=approaches?[-1.05,.86,.74,.94,-.82,1.12,0,-.92,.12,-.26,-.68,.6][i]:
+                [0,-.18,.18,-.34,.34,.56,-.56,1.2,2.6,Math.PI,0,.22][i];
+              const eye=offset(p,Math.PI+yaw,approaches?[20,22,19,17,21][i%5]:[17,16,18,14,20][i%5],z);
+              if(height(w.field,eye.x,eye.y,1,z)>=z-.9)continue;
+              Object.assign(pos,eye,{look:{x:p.x+.55*Math.sin(5*i),y:p.y,z:z+.2*Math.cos(i)}});
+            }
             const cfg={...defaults,hour:(oblique?[6.5,17.8,18.2,7,15,12]:[16.5,11,8,13,17,10])[(i+id)%6],
               weather:['clear','clear','cloud','rain','snow'][(id+i)%5]};
+            if(approaches && i%3!==1){
+              cfg.hour=[17.4,7.2,17.9,11,16,8][(Math.floor(id/8)+i)%6];
+              cfg.weather='clear';
+            }
             s.t+=.3;s.day=cfg.hour;s.p={x:pos.x,y:pos.y,z:pos.z};s.capture=1;
             s.stops=[{...pos,place:p.en}];
             view.draw(s,cfg,{...lens,quality:1});
@@ -182,7 +210,7 @@ async function collectSites(page,file){
         }
         return rows;
       }finally{view.dispose();canvas.remove();}
-    },id);
+    },{id,survey,approaches});
     if(!rows.length)throw new Error('No visible subject in world '+id);
     await file.writeFile(rows.map(row=>JSON.stringify(row)).join('\n')+'\n');
     console.log('world',id,'labels',rows.map(r=>r[1]).join(''));

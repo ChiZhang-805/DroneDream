@@ -81,6 +81,13 @@ export function controller() {
   }
 }
 // Body-relative right, forward, up and clockwise yaw in [-1,1].
+// Radial dead zone keeps a centered stick still, including on touch devices.
+export function deflection(x:number,y:number,radius:number) {
+  const length=Math.hypot(x,y);
+  if (!Number.isFinite(length+radius) || radius<=0 || length<=radius*.1) return [0,0];
+  const magnitude=Math.min(1,(length/radius-.1)/.9);
+  return [x/length*magnitude,-y/length*magnitude];
+}
 export function inputs(c:Controls, keys:Set<string>, pad?:Gamepad, mouse=[0,0]) {
   const key=(name:string)=>Number(keys.has("Key"+name));
   const axis=(i:number)=>stickValue(c,pad,i);

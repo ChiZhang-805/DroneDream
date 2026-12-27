@@ -519,6 +519,17 @@ jobs:
           }
           if ($buildExitCode -ne 0) { exit $buildExitCode }
 
+      - name: Prepare the exact NSIS application before signing
+        if: ${{ steps.release.outputs.is_release == 'true' }}
+        shell: pwsh
+        run: |
+          $application = "apps/desktop/src/target/release/drone-dream-desktop.exe"
+          if ((Get-AuthenticodeSignature -LiteralPath $application).Status -ne "NotSigned") {
+            throw "Expected an unsigned source build before NSIS preparation."
+          }
+          node apps/desktop/scripts/signatures.mjs prepare $application
+          if ($LASTEXITCODE) { throw "Cannot bind the application to NSIS." }
+
       - name: Upload unsigned application for SignPath
         if: ${{ steps.release.outputs.is_release == 'true' }}
         id: upload-unsigned-application
@@ -695,6 +706,7 @@ jobs:
               $env:TAURI_SIGNING_PRIVATE_KEY,
               (New-Object Text.UTF8Encoding($false))
             )
+            Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY
             ./apps/desktop/scripts/sign-updater.ps1 `
               -NodeExecutable ((Get-Command node.exe).Source) `
               -TauriCliPath (Resolve-Path `
@@ -704,6 +716,7 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $updaterKeyPath -Force -ErrorAction SilentlyContinue
           }
+          ./apps/desktop/scripts/verify-signing.ps1 -InstallerPath $installer.FullName
           ./apps/desktop/scripts/write-manifest.ps1 `
             -BundleDirectory $bundleDir `
             -EditionId "${{ steps.release.outputs.edition_id }}" `
@@ -1080,6 +1093,9 @@ jobs:
   publish-software:
     name: Publish five synchronized editions
     if: ${{ inputs.release_tag != '' }}
+    env:
+      REVIEWED_HANDOFF: ${{ vars.REVIEWED_HANDOFF }}
+      HANDOFF_TAG: ${{ inputs.release_tag }}
     permissions:
       contents: write
     runs-on: windows-2022
@@ -1105,7 +1121,7 @@ jobs:
         shell: pwsh
         run: npm ci --prefix apps/desktop --ignore-scripts
 
-      - name: Download and validate unsigned handoff
+      - name: Verify all five installers and embedded apps against the release policy
         id: handoff
         shell: pwsh
         env:
@@ -1122,7 +1138,7 @@ jobs:
             --json isDraft,targetCommitish,assets | ConvertFrom-Json
           if (-not $release.isDraft) { throw "The handoff release must remain a draft while signing." }
           if (@($release.assets).Count -ne 15) {
-            throw "The unsigned handoff must contain exactly 15 assets."
+            throw "The publisher-signed handoff must contain exactly 15 assets."
           }
 
           $expectedEditions = @("universal", "sim", "lab", "field", "autonomy")
@@ -1142,13 +1158,14 @@ jobs:
             $receiptPath = "${installer}.receipt.json"
             foreach ($path in @($installer, $checksum, $receiptPath)) {
               if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-                throw "Missing unsigned handoff asset: $path"
+                throw "Missing handoff asset: $path"
               }
             }
             $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
             $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
             $checksumLine = (Get-Content -LiteralPath $checksum -Raw -Encoding ASCII).Trim()
             if ([string]$receipt.kind -cne "dronedream-five-edition-build-receipt" -or
+                [string]$receipt.sourceCommit -cne $env:GITHUB_SHA -or
                 [string]$receipt.editionId -cne $edition -or
                 [string]$receipt.installer.fileName -cne [IO.Path]::GetFileName($installer) -or
                 [string]$receipt.installer.sha256 -cne $hash -or
@@ -1156,6 +1173,7 @@ jobs:
                 $checksumLine -cnotmatch "^${hash}\s+") {
               throw "The $edition handoff receipt or checksum is invalid."
             }
+            ./apps/desktop/scripts/verify-signing.ps1 -InstallerPath $installer -BeforeUpdaterSigning
             if ($null -eq $sourceCommit) {
               $sourceCommit = [string]$receipt.sourceCommit
               $buildNumber = [UInt64]$receipt.buildNumber
@@ -1211,6 +1229,7 @@ jobs:
                 -TauriCliPath (Resolve-Path "./apps/desktop/node_modules/@tauri-apps/cli/tauri.js") `
                 -UpdaterKeyPath $keyPath `
                 -InstallerPath $installer
+              ./apps/desktop/scripts/verify-signing.ps1 -InstallerPath $installer
               $receiptPath = "${installer}.receipt.json"
               $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json
               $receipt.installer.updaterSignature = $true
@@ -1307,6 +1326,9 @@ jobs:
   finish-software-release:
     name: Verify and finish release
     needs: deploy-release-website
+    env:
+      REVIEWED_HANDOFF: ${{ vars.REVIEWED_HANDOFF }}
+      HANDOFF_TAG: ${{ inputs.release_tag }}
     permissions:
       actions: read
       contents: write

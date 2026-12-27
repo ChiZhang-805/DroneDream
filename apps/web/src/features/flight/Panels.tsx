@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from "react";
+import { useEffect, useLayoutEffect, useState, useRef, useMemo, type PointerEvent } from "react";
 import { Link } from "react-router-dom";
 import { BUILD_HAS_SIM_WORKSPACE } from "../../edition";
 import { isDesktopRuntime } from "../../desktop/bridge";
@@ -466,7 +466,57 @@ function Comparison({duel,zh}:{duel:ReturnType<typeof train>;zh:boolean}) {
   </>;
 }
 
-export function Panels({ r, panel, close, load, entries }: Props) {
+// Keep the interactive sheet mounted only until its exit has finished. A new
+// selection cancels that exit, preserving the live session and form state.
+export function Panels(props:Props) {
+  const [visible,show]=useState(props.panel);
+  const panel=props.panel || visible;
+  const closing=!props.panel;
+  useLayoutEffect(()=>{
+    if(props.panel){show(props.panel);return;}
+    if(!visible)return;
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches){show(0);return;}
+    const timer=setTimeout(()=>show(0),190);
+    return ()=>clearTimeout(timer);
+  },[props.panel,visible]);
+  return panel?<PanelBody {...props} panel={panel} closing={closing}/>:null;
+}
+
+function PanelBody({ r, panel, close, load, entries, closing }: Props & {closing:boolean}) {
+  const sheet=useRef<HTMLElement>(null);
+  const grab=useRef<{id:number;x:number;at:number}>();
+  const previous=useRef(0);
+  useLayoutEffect(()=>{
+    const el=sheet.current;
+    if(!el)return;
+    el.inert=closing;
+    const old=previous.current;
+    previous.current=closing?0:panel;
+    if(!closing)el.scrollTop=0;
+    const from=el.style.translate;
+    el.style.removeProperty("translate");
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches || !el.animate)return;
+    const edge=panel>=6?1:-1;
+    const inside={opacity:1,translate:"0px",scale:"1"};
+    const outside={opacity:0,translate:edge*36+"px",scale:".91"};
+    const start=old?{opacity:.32,translate:"0px "+(old<panel?12:-12)+"px",scale:".99"}:outside;
+    const frames=closing?[{...inside,translate:from||"0px"},{...outside,translate:edge*(36+Math.abs(parseFloat(from)||0))+"px"}]:
+      [start,inside];
+    const animation=el.animate(frames,{duration:closing?178:old?228:345,fill:"both",
+      easing:closing?"cubic-bezier(.28,0,.6,1)":"cubic-bezier(.19,.94,.24,1.045)"});
+    if(!closing)animation.onfinish=()=>animation.cancel();
+    return ()=>animation.cancel();
+  },[panel,closing]);
+  const release=(e:PointerEvent<HTMLElement>)=>{
+    const start=grab.current,el=sheet.current;
+    if(!start || start.id!==e.pointerId || !el)return;
+    grab.current=undefined;
+    delete el.dataset.pulling;
+    const amount=(e.clientX-start.x)*(panel>=6?1:-1);
+    if(e.type==="pointerup" && (amount>el.clientWidth*.28 || (amount>34 && amount/(e.timeStamp-start.at)>.48))){
+      close();
+    }else el.style.removeProperty("translate");
+  };
   const p = r.prefs,
     c = p.config,
     l = p.lens,
@@ -483,6 +533,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
   const [prompt,writePrompt]=useState(r.idea?.words??"");
   const [concept,propose]=useState<Concept|undefined>(r.idea?.concept);
   const [thinking,think]=useState(false);
+  const landscape=!!concept?.spec.design?.wilderness;
   const subjectsInDraft=motifsOf(concept?.spec.design);
   const [packing,pack]=useState(false);
   const [transfer,status]=useState("");
@@ -546,7 +597,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
       propose(plan);
       if(enter && neural && !plan.spec.design)
         showError(t("封闭房间使用室内场地。请描述一个独立主体，或关闭神经生成。","The enclosed room uses its indoor field. Describe one subject or turn off neural generation."));
-      else if(enter && neural && plan.spec.design) await shape(plan,subjectFor(plan,0,words),0,true);
+      else if(enter && neural && plan.spec.design && !plan.spec.design.wilderness) await shape(plan,subjectFor(plan,0,words),0,true);
       else if(enter) r.create(words,plan);
     } finally {
       window.clearTimeout(timeout);
@@ -662,8 +713,19 @@ export function Panels({ r, panel, close, load, entries }: Props) {
   const subject = w.places.find(q=>q.en===spot);
   const images = subject && panel===1 ? entries.filter(e=>e.kind==="photo" && e.map===w.map && e.place===spot) : [];
   return (
-    <aside className="dd-panel" data-panel={panel} aria-label={names[panel]}>
-      <header>
+    <aside className="dd-panel" ref={sheet} data-panel={panel} aria-label={names[panel]} data-side={panel>=6?"right":"left"}>
+      <header onPointerDown={e=>{
+        if(e.button || !e.isPrimary || (e.target as Element).closest("button"))return;
+        grab.current={id:e.pointerId,x:e.clientX,at:e.timeStamp};
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }} onPointerMove={e=>{
+        const el=sheet.current,g=grab.current;
+        if(!el || !g || g.id!==e.pointerId)return;
+        const dx=e.clientX-g.x;
+        el.dataset.pulling="";
+        const along=dx*(panel>=6?1:-1)>0;
+        el.style.translate=(along?dx*.86:Math.sign(dx)*Math.sqrt(Math.abs(dx)))+"px";
+      }} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
         <h2>{names[panel]}</h2>
         <button aria-label={t("关闭", "Close")} onClick={close}>
           <X />
@@ -748,7 +810,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
               <button disabled={locked || thinking || !prompt.trim()} onClick={()=>{
                 if(concept && neural && !concept.spec.design)
                   showError(t("请描述一个独立主体，或关闭神经生成。","Describe one subject or disable neural generation."));
-                else if(concept && neural && concept.spec.design && !subjectsInDraft[part].asset)
+                else if(concept && neural && !landscape && concept.spec.design && !subjectsInDraft[part].asset)
                   void shape(concept,subjectFor(concept,part,prompt).trim() || subjectsInDraft[part].name,part,true);
                 else if(concept) r.create(prompt,concept);
                 else void proposeWorld(prompt,true);
@@ -784,10 +846,10 @@ export function Panels({ r, panel, close, load, entries }: Props) {
             </details>
             <small>{t("输入「直接创建世界：」加描述可跳过预览。","Type ‘create world now:’ followed by a description to skip preview.")}</small>
             <small>{t("试试「竹林，穿过云海进入水晶之城」，向北飞越云带。","Try “forest through the clouds into a crystal city”, then fly north.")}</small>
-            <label><input type="checkbox" checked={neural} disabled={locked || thinking}
+            {!landscape && <label><input type="checkbox" checked={neural} disabled={locked || thinking}
               onChange={e=>{setNeural(e.target.checked);showError("");}}/>
-              {t("用本机 Shap-E 生成主体","Generate the subject locally with Shap-E")}</label>
-            {neural && <small>{t("仅连接本机生成器。CPU 模式生成较慢，可随时取消。先预览可编辑主体描述。生成物仅保存在这台设备。","Local service only. CPU mode takes longer. Cancel any time. Preview to edit the subject. Surfaces stay on this device.")}</small>}
+              {t("用本机 Shap-E 生成主体","Generate the subject locally with Shap-E")}</label>}
+            {!landscape && neural && <small>{t("仅连接本机生成器。CPU 模式生成较慢，可随时取消。先预览可编辑主体描述。生成物仅保存在这台设备。","Local service only. CPU mode takes longer. Cancel any time. Preview to edit the subject. Surfaces stay on this device.")}</small>}
             {failure && <p role="status">{failure}</p>}
             <button disabled={thinking || locked || !prompt.trim()} onClick={()=>void proposeWorld(prompt)}>
               {sculpting?t("正在生成 · ","Generating · ")+sculpting:thinking?t("正在构思","Thinking"):t("本机模型构思与预览","Suggest locally & preview")}</button>
@@ -800,7 +862,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
             </button>
             {concept && !thinking && <>
               {concept.spec.design?.next && <p>{t("向北飞行 96–192 米，穿过云海进入","Fly north 96–192 m through the clouds to")} {concept.spec.design.next.title}</p>}
-              <p>{concept.local?t("设备语言模型","On-device language model"):t("本地程序化构想 · 部分意象会抽象呈现","Procedural interpretation · some forms may be abstract")} · $0</p>
+              <p>{landscape?t("地形重建 · 林地与积雪推断","Terrain reconstruction · forest and snow inference"):concept.local?t("设备语言模型","On-device language model"):t("本地程序化构想 · 部分意象会抽象呈现","Procedural interpretation · some forms may be abstract")} · $0</p>
               {concept.spec.design && <div>
                 <strong>{concept.spec.design.title}</strong>
                 <details>
@@ -828,8 +890,8 @@ export function Panels({ r, panel, close, load, entries }: Props) {
                   <summary>{t("起飞区布局 · 96 米","Launch area · 96 m")}</summary>
                   <LaunchPlan spec={concept.spec as Atlas} label={t("起点在中央，箭头朝北","Launch at centre, facing north")}/>
                 </details>
-                <p>{subjectsInDraft.map((m,i)=>(i+1)+" "+subjectName(concept,i)+(m.asset?" ✓":"")).join(" · ")}</p>
-                {neural && <>
+                {!landscape && <p>{subjectsInDraft.map((m,i)=>(i+1)+" "+subjectName(concept,i)+(m.asset?" ✓":"")).join(" · ")}</p>}
+                {!landscape && neural && <>
                   <Choice label={t("主体","Subject")} items={subjectsInDraft.map((_,i)=>(i>=concept.spec.design!.motifs.length?"☁ · ":"")+subjectName(concept,i))}
                     value={part} set={i=>{pickPart(i);showError("");}}/>
                   <input aria-label={t("描述单个三维主体","Describe one 3D subject")} maxLength={240}
@@ -858,13 +920,17 @@ export function Panels({ r, panel, close, load, entries }: Props) {
                         spec:{...concept.spec,design:{...concept.spec.design!,[key]:e.target.value}}})}/>
                     </label>)}
                 </div>
+                {landscape && <Range label={t("积雪","Snow cover")} min={0} max={1} step={.05}
+                  value={concept.spec.design.snowpack??0} set={v=>propose({...concept,spec:{...concept.spec,
+                    design:{...concept.spec.design!,snowpack:v}}})}/>}
                 {(["cover","relief","water","haze","ink","gloss"] as const).map((key,i)=>
+                  landscape && (i>=4 || (concept.spec.design?.dry && (i===0 || i===2)))?null:
                   <Range key={key} label={zh?["植被","山势","水域","雾气","笔触","光泽"][i]:key} min={0} max={1} step={.05}
                     value={concept.spec.design![key]} set={v=>propose({...concept,spec:{...concept.spec,
-                      design:{...concept.spec.design!,[key]:v}}})}/>)}
+                      design:{...concept.spec.design!,[key]:v,...(key==="relief" && concept.spec.design?.landform?{landform:Math.max(.05,v)}:{})}}})}/>)}
               </div>}
-              <Range label={t("密度","Density")} min={1} max={3} step={1} value={concept.spec.density}
-                set={density=>propose({...concept,spec:{...concept.spec,density}})}/>
+              {!landscape && <Range label={t("密度","Density")} min={1} max={3} step={1} value={concept.spec.density}
+                set={density=>propose({...concept,spec:{...concept.spec,density}})}/>}
               <Choice label={t("天气","Weather")} value={weather.indexOf(concept.weather)} items={zh?skies:weather}
                 set={i=>propose({...concept,weather:weather[i]})}/>
               <Range label={t("时间","Time")} min={0} max={23.9} step={.1} value={concept.hour} set={hour=>propose({...concept,hour})}/>
@@ -1524,19 +1590,17 @@ export function Panels({ r, panel, close, load, entries }: Props) {
           <button disabled={!!r.replay} onClick={() => r.archive("save", s)}>
             {t("保存进度", "Save game")}
           </button>
-          <button
-            onClick={() => {
-              p.guide = !p.guide;
-              r.persist();
-            }}
-          >
-            {p.guide ? t("结束教学", "End guide") : t("飞行教学", "Flight guide")}
-          </button>
           <Link to="/autonomy">{t("返回工程模式", "Engineering mode")}</Link>
         </>
       )}
       {panel === 7 && (
         <>
+          <Choice
+            label={t("视角", "View")}
+            items={zh ? viewNames : views}
+            value={l.view}
+            set={(view) => capture({ view, shot: 0 })}
+          />
           <label>{t("自动运镜","Director")}<input type="checkbox" checked={l.director}
             onChange={e=>capture({director:e.target.checked,shot:0})}/></label>
           <details>
@@ -1618,12 +1682,6 @@ export function Panels({ r, panel, close, load, entries }: Props) {
             <p>{t("导出精彩片段 · 最长","Highlight reel · up to")}</p>
             {[15,30,60].map(k=><button disabled={!!r.rec} key={k} onClick={()=>{r.highlight(k);close();}}>{k} s</button>)}
           </>}
-          <Choice
-            label={t("视角", "View")}
-            items={zh ? viewNames : views}
-            value={l.view}
-            set={(view) => capture({ view, shot: 0 })}
-          />
           <Choice
             label={t("运镜", "Shot")}
             items={zh ? ["标准", "环绕", "揭幕", "穿行", "拉远", "俯拍", "全景", "延时"] : shots}
@@ -1718,6 +1776,10 @@ export function Panels({ r, panel, close, load, entries }: Props) {
             V · {t("视角", "View")} P · {t("拍照", "Photo")} H · {t("隐藏界面", "Hide HUD")}
           </p>
           <p>
+            {t("拖动右下摇杆起飞、平移，松开回中。自主飞行时拖动会切至辅助驾驶。",
+              "Drag the stick to lift off and steer. Release to center. Dragging in Auto takes over in Assisted mode.")}
+          </p>
+          <p>
             Space · {t("暂停", "Pause")} R · {t("返航", "Home")} T · {t("起飞", "Launch")}
           </p>
           <p>
@@ -1734,6 +1796,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
           <button onClick={() => setFocus(!focus)}>{t("查看运行信息", "Diagnostics")}</button>
           {focus && (
             <p>
+              <span data-testid="timing">{r.timing}</span><br/>
               120 Hz · {r.frame.seconds.toFixed(2)} s / {r.frame.wall.toFixed(2)} s · {r.frame.gaps} gaps ·{" "}
               {s.range.length} rays · {s.scan.toFixed(2)} s
               {!r.replay && <><br/>{t("数据帧延迟","Frame age")} {r.latencyMs.toFixed()} ms

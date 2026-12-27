@@ -1,6 +1,8 @@
 import * as T from "three";
+import {quadruped} from "./herd";
 import { passage, span } from "../world/atlas";
 import { highlands, solar } from "../world/landscape";
+import {phase} from "../world/geography";
 import { clamp, flat, moving, type Point } from "../world/space";
 import type { Config, State, World } from "../control/pilot";
 
@@ -162,7 +164,7 @@ export function environment(scene: T.Scene, w: World) {
         float g=max(0.,dot(d,sun));
         float climb=mix(pow(h,.55),1.-exp(-6.2*h),openSky);
         vec3 c=mix(low,high,climb);
-        c+=day*vec3(1.,.69,.34)*(pow(g,14.)*.32+pow(g,1220.)*.8+smoothstep(.99984,.9999,g));
+        c+=day*vec3(1.,.69,.34)*(pow(g,14.)*.32+smoothstep(-.01,.012,sun.y)*(pow(g,1220.)*.8+smoothstep(.99984,.9999,g)));
         float billows=smoothstep(.24,.76,noise(p*.34)*.72+.28*density);
         float opacity=mix(cloud*density,max(cloud*density,billows*.72),openSky);
         vec3 vapor=vec3(.97,.965,1.)*day;
@@ -232,12 +234,14 @@ export function environment(scene: T.Scene, w: World) {
   scene.fog = fog;
   scene.add(sky, sun, sun.target, hemi);
   const atlas=w.field.atlas;
-  if(atlas && atlas.design.relief>.055) scene.add(highlands(atlas.seed,atlas.design.relief,sky.material.uniforms));
+  if(atlas && atlas.design.coast!=="ocean" && atlas.design.relief>.055) scene.add(highlands(atlas.seed,atlas.design.relief,sky.material.uniforms,atlas.design.landform,atlas.design.snowpack,atlas.design.dry));
   const surfaces:T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial | T.MeshToonMaterial>[]=[];
   scene.traverse(obj=>{
     if(obj instanceof T.InstancedMesh && obj.userData.shape && obj.userData.time && typeof obj.userData.total==="number") surfaces.push(obj);
   });
-  const actors = w.actors.map((a) => actor(a.kind,a.variant,a.lane));
+  const actors = w.actors.map((a,i) => a.animal && atlas?
+    {...quadruped(a,atlas,i),parts:[] as T.Mesh[],shirt:undefined,fabric:0}:
+    {...actor(a.kind,a.variant,a.lane),animate:undefined});
   for (const a of actors) scene.add(a.group);
   const lamps = new T.Group();
   const glow = new T.MeshBasicMaterial({ color: 0xffd884 });
@@ -281,11 +285,15 @@ export function environment(scene: T.Scene, w: World) {
       const weather = w.indoor ? "clear":c.weather,
         cloud = weather === "clear" ? 0.15 : weather === "cloud" ? 0.68 : 1;
       const daylight = garage ? 1 : s.light;
-      const golden = clamp(1 - Math.abs(s.day - 18) * 0.48, 0, 1) + clamp(1 - Math.abs(s.day - 6) * 0.55, 0, 1);
+      const earth=atlas?.design.earth;
       const theta = ((s.day - 6) * Math.PI) / 12;
       const u = sky.material.uniforms;
-      if(w.field.atlas) solar(s.day,u.sun.value);
+      if(w.field.atlas) {
+        solar(s.day,u.sun.value,earth,earth && phase(earth,c.art?.season,s.armed?s.flight:0),!!atlas?.design.landform);
+      }
       else u.sun.value.set(Math.cos(theta), Math.sin(theta), 0.48).normalize();
+      const golden=earth?clamp(1-Math.abs(u.sun.value.y-.048)*3,0,1)*clamp(1+u.sun.value.y*9,0,1):
+        clamp(1 - Math.abs(s.day - 18) * 0.48, 0, 1) + clamp(1 - Math.abs(s.day - 6) * 0.55, 0, 1);
       u.day.value = daylight;
       u.time.value = s.t;
       u.cloud.value = cloud;
@@ -320,7 +328,7 @@ export function environment(scene: T.Scene, w: World) {
         fog.density+=.008*dawn*clamp(1-flat(s.p,lake)/95,0,1)*clamp(1-s.p.z/21,0,1);
       }
       if(art){
-        fog.density=Math.max(fog.density,.00485+.005*art.haze);
+        fog.density=Math.max(fog.density,art.landform?.0032+.001*art.haze:.00485+.005*art.haze);
         // Keep warm light at the horizon without tinting the whole valley.
         const clear=daylight*(1-.64*golden)*(1-cloud);
         if(!c.art?.sky) u.high.value.lerp(new T.Color(0x249bfc),.47*clear);
@@ -337,6 +345,7 @@ export function environment(scene: T.Scene, w: World) {
           u.low.value.lerp(new T.Color(0xffdcaf).multiplyScalar(daylight),.49*golden*(1-cloud));
         }
         fog.color.copy(u.low.value);
+        if(art.landform)fog.color.lerp(new T.Color(0xa6c4eb).multiplyScalar(daylight),.56*(1-cloud));
       }
       if(veil>0){
         const mist=new T.Color(0xfff4e5).multiplyScalar(.28+.66*daylight);
@@ -355,10 +364,10 @@ export function environment(scene: T.Scene, w: World) {
       sun.intensity = daylight * (2.45 - cloud * 1.45) * (1-.17*shade);
       if(art){
         const height=clamp(u.sun.value.y*8,0,1);
-        sun.intensity=Math.sqrt(daylight)*height*(3.51-2.64*cloud)*(1-.21*shade);
+        sun.intensity=Math.sqrt(daylight)*height*((art.landform?5.45:3.51)-2.64*cloud)*(1-.21*shade);
         sun.color.setHex(0xfff4dc).lerp(new T.Color(0xffac5e),golden);
       }
-      const snow=s.snow??Number(weather==="snow"),wet=s.wet??Number(weather==="rain" || weather==="storm");
+      const snow=Math.max(art?.snowpack??0,s.snow??Number(weather==="snow")),wet=s.wet??Number(weather==="rain" || weather==="storm");
       for(const surface of surfaces) {
         const name=surface.userData.shape;
         const mat=surface.material;
@@ -409,7 +418,7 @@ export function environment(scene: T.Scene, w: World) {
         }
         particles.attributes.position.needsUpdate = true;
       }
-      actors.forEach(({ group, parts, shirt, fabric }, i) => {
+      actors.forEach(({ group, parts, shirt, fabric, animate }, i) => {
         if(shirt) shirt.color.set(c.shirts?.[i]??fabric);
         const a = w.actors[i],
           p = moving(a, s.t);
@@ -417,6 +426,12 @@ export function environment(scene: T.Scene, w: World) {
         group.visible = distance < 165;
         if (!group.visible) return;
         group.position.copy(vec(p));
+        if(animate){
+          const before=a.speed?moving(a,s.t-.12):p,next=a.speed?moving(a,s.t+.12):a.to;
+          group.rotation.y=Math.atan2(next.x-before.x,before.y-next.y);
+          animate(s.t);
+          return;
+        }
         group.lookAt(vec(a.speed===0?a.to:moving(a, s.t + 0.02)));
         if (distance > 85) return;
         parts.forEach((part, j) => {

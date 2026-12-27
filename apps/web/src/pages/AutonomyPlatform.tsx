@@ -1502,7 +1502,7 @@ export function AutonomyPlatform() {
         <header className="autonomy-platform-header">
           <h1>{copy[currentSection]}</h1>
           <nav className="autonomy-section-switch" aria-label={copy.title}>
-            <NavLink to="/fly">{chinese ? "自由飞行" : "Free flight"}</NavLink>
+            <NavLink viewTransition to="/fly">{chinese ? "自由飞行" : "Free flight"}</NavLink>
             {sections.map(({ id, to }) => {
               const Icon = SECTION_ICONS[id];
               const selected = currentSectionPath === to;
@@ -1525,7 +1525,7 @@ export function AutonomyPlatform() {
       ) : null}
 
       <main className="autonomy-platform-content">
-        {usesSidebarNavigation && currentSection === "overview" ? <NavLink className="btn" to="/fly">{chinese ? "自由飞行" : "Free flight"}</NavLink> : null}
+        {usesSidebarNavigation && currentSection === "overview" ? <NavLink viewTransition className="btn" to="/fly">{chinese ? "自由飞行" : "Free flight"}</NavLink> : null}
         {usesSidebarNavigation ? healthAlert : null}
         {workspaceError ? <div role="alert">{workspaceError}</div> : loadedViewKey !== viewKey ? null : <Outlet context={{
           edition,

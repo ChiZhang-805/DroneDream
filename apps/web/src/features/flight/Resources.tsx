@@ -1,7 +1,12 @@
 import {driving,location} from "./control/scout";
 import {language} from "./control/missions";
 import {cameras} from "./view/vision";
-import {planning} from "./world/atlas";
+import {ecology} from "./world/terrain";
+import geology from "./models/geology.json";
+import habitat from "./models/habitat.json";
+import nature from "./models/nature.json";
+import {habitatAt,planning} from "./world/atlas";
+import {appearance} from "./world/appearance";
 import {relief} from "./world/landscape";
 import { sculptorStatus } from "./world/neural";
 import { useEffect,useState,useRef } from "react";
@@ -16,7 +21,7 @@ import type {Session} from "./session";
 // independently import the models they execute.
 function checkBundled(){
   return [
-    {zh:"三维世界",en:"3D world",nets:Object.values({...planning,...relief})},
+    {zh:"三维世界",en:"3D world",nets:Object.values({...planning,...relief,...appearance,...ecology})},
     {zh:"任务语言",en:"Instructions",nets:Object.values(language)},
     {zh:"视觉感知",en:"Vision",nets:Object.values(cameras).flat()},
     {zh:"定位",en:"Localization",nets:Object.values(location)},
@@ -25,6 +30,30 @@ function checkBundled(){
     const results=nets.map(net=>net.inspect());
     return {zh,en,results,ok:results.length>0 && results.every(m=>m.ok)};
   });
+}
+
+export function Habitat({zh,sample}:{zh:boolean;sample:NonNullable<ReturnType<typeof habitatAt>>}){
+  const t=(a:string,b:string)=>zh?a:b;
+  const {prior,site}=sample;
+  const names={trees:t("林地","Trees"),open:t("开阔地","Open ground"),crop:t("农田","Crops"),
+    rock:t("裸地","Bare ground"),ice:t("冰雪","Snow and ice"),built:t("建筑","Buildings"),water:t("水域","Water")};
+  const reasons={
+    cover:t("这个世界未启用林木生长","Tree growth is disabled for this world"),
+    launch:t("起降通道需要留空","The launch corridor needs clearance"),
+    edge:t("地块边缘没有足够的树冠空间","No crown clearance at the tile edge"),
+    slope:t("周围坡面过陡，树根难以支撑","Surrounding slopes are too steep for roots"),
+    crop:t("保留耕地","Reserved for crops"),water:t("保留水面与河岸","Water and banks stay clear"),
+    habitat:t("当地植被适宜度过低","Local growing conditions are poor")
+  };
+  const rank=(Object.keys(prior) as (keyof typeof prior)[]).sort((a,b)=>prior[b]-prior[a]);
+  const estimated=(p:number)=>p>=.995?">99%":Math.round(p*100)+"%";
+  return <>
+    <p>{t("邻近地表推测","Neighbourhood estimate")} · {rank.slice(0,2).filter(k=>prior[k]>=.005)
+      .map(k=>names[k]+" "+estimated(prior[k])).join(" · ")}</p>
+    {site && <p>{site.veto?reasons[site.veto]:
+      t("树木候选通过初筛的概率","Tree candidate screening probability")+" "+Math.round(100*site.chance)+"%"}</p>}
+    <small>{t("这是生成时的估计。树木还要避让航道与其他树冠。","Generation estimates only. Trees also need clearance from flight paths and other crowns.")}</small>
+  </>;
 }
 
 export function Bundled({zh}:{zh:boolean}){
@@ -36,6 +65,10 @@ export function Bundled({zh}:{zh:boolean}){
         {!group.ok && (zh?" · 请修复安装":" · Repair installation")}</summary>
       {group.results.map(m=><p key={m.label[1]}>{m.label[zh?0:1]} · {m.ok?
         m.count.toLocaleString()+(zh?" 个网络参数":" network parameters"):(zh?"检查失败":"Check failed")}</p>)}
+      {group.en==="3D world" && <>
+        <small>{geology.credit} · {habitat.source}</small>
+        <small>{zh?"树冠和步态统计来源":"Crown and gait statistics"} · {nature.sources.join(" · ")}</small>
+      </>}
     </details>)}
     <small>{zh?"已检查网络维度、配套数据和试算结果。实际参与情况见回放记录。":
       "Checked shapes, supporting data and test inference. See each replay for flight activity."}</small>
@@ -45,6 +78,9 @@ export function Bundled({zh}:{zh:boolean}){
 const size=(n?:number)=>n===undefined?"—":n>=1073741824?(n/1073741824).toFixed(2)+" GiB":
   n>=1048576?(n/1048576).toFixed(1)+" MiB":Math.ceil(n/1024)+" KiB";
 export function Resources({r,entries}:{r:Session;entries:Entry[]}) {
+  const [inspect,showHabitat]=useState(false);
+  const atlas=r.w.field.atlas;
+  const sample=inspect && atlas?habitatAt(atlas,r.s.p.x,r.s.p.y):undefined;
   const [runtime,report]=useState<RuntimeStatusReport>();
   const [system,device]=useState<SystemPrerequisiteReport>();
   const [engine,status]=useState<string>();
@@ -85,6 +121,10 @@ export function Resources({r,entries}:{r:Session;entries:Entry[]}) {
   const disk=system?.disks.find(d=>d.drive.slice(0,2).toUpperCase()===drive);
   return <details>
     <summary>{t("资源与恢复","Resources & recovery")}</summary>
+    {atlas?.design.ecotone && <details onToggle={event=>showHabitat(event.currentTarget.open)}>
+      <summary>{t("为什么这里会这样生成？","What shaped this spot?")}</summary>
+      {sample && <Habitat zh={zh} sample={sample}/>}
+    </details>}
     <details>
       <summary>{t("随应用安装的本地模型","Bundled offline models")}</summary>
       <Bundled zh={zh}/>
@@ -107,7 +147,8 @@ export function Resources({r,entries}:{r:Session;entries:Entry[]}) {
     {sculptor===null && <small>{t("未检测到可报告状态的生成器。内置地形和驾驶模型可离线使用。","No generator reported its status. Built-in terrain and flight models work offline.")}</small>}
     {sculptor && <small>Shap-E · {sculptor.device.toUpperCase()} · {sculptor.busy?t("生成中","Busy"):t("可用","Available")}
       {sculptor.translator && t(" · 中文翻译"," · Chinese translation")}{sculptor.surface && t(" · 表面修复"," · Surface refinement")}
-      {sculptor.detail && t(" · 薄壁细节增强"," · Thin surface detail")}</small>}
+      {sculptor.vision && t(" · 看图识别"," · Visual search")}{sculptor.routed && " · MoE"}
+      {sculptor.detail && !sculptor.routed && t(" · 薄壁细节增强"," · Thin surface detail")}</small>}
     {desktop && <div>
       <Library r={r} system={system}/>
       <p>{t("世界与任务草稿","World & mission drafts")} · {r.local.model?.name??t("设备端自动选择","On-device default")} · $0</p>

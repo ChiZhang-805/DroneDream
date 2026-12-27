@@ -17,6 +17,18 @@ def _load_repository_check() -> ModuleType:
     return module
 
 
+def test_binary_model_weights_are_not_display_labels() -> None:
+    module = _load_repository_check()
+    path = Path("apps/web/src/features/flight/models/terrain.json")
+    label = "R" + "17"
+    payload = "A" * 1027 + "/" + label + "/"
+    data = '{"layers":["' + payload + '"]}'
+    assert not module.public_label_errors(path, data)
+    assert module.public_label_errors(Path("other.json"), data)
+    assert module.public_label_errors(path, data.replace(payload, payload + "A"))
+    assert module.public_label_errors(path, data.replace("layers", label))
+
+
 def test_fake_openai_contract_sentinel_is_not_reported_as_a_secret() -> None:
     module = _load_repository_check()
 
@@ -109,12 +121,8 @@ def test_public_labels_distinguish_revision_text_and_external_names() -> None:
 def test_current_frontend_cannot_restore_retired_routes_or_job_downgrades() -> None:
     repository = Path(__file__).resolve().parents[4]
     router = (repository / "apps/web/src/router.tsx").read_text(encoding="utf-8")
-    autonomy = (repository / "apps/web/src/pages/AutonomyPlatform.tsx").read_text(
-        encoding="utf-8"
-    )
-    new_job = (repository / "apps/web/src/pages/NewJob.tsx").read_text(
-        encoding="utf-8"
-    )
+    autonomy = (repository / "apps/web/src/pages/AutonomyPlatform.tsx").read_text(encoding="utf-8")
+    new_job = (repository / "apps/web/src/pages/NewJob.tsx").read_text(encoding="utf-8")
 
     for retired_route in ("autonomy/mission", "autonomy/evidence", "vehicle-studio"):
         assert retired_route not in router

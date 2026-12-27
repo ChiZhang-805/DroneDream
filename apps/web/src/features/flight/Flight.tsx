@@ -4,6 +4,8 @@ import {
   ArrowUp,
   ArrowLeft,
   BatteryMedium,
+  ArrowUpFromLine,
+  Gauge,
   MapPin,
   Plus,
   Camera,
@@ -32,17 +34,17 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../../i18n/I18nProvider";
-import { mapped } from "./control/controls";
+import { deflection, mapped } from "./control/controls";
 import { profile, Session } from "./session";
-import { camera, views, cn, panels, skies, weather, viewNames } from "./view/camera";
+import { camera, views, cn, panels, skies, weather } from "./view/camera";
 import { listen, sound } from "./view/audio";
 import { area, drawRoute, readTrip } from "./control/missions";
 import { entries, item, type Entry, type RecordData } from "./library";
-import { modes } from "./control/pilot";
+import { modes, restore } from "./control/pilot";
 import { visionName } from "./view/vision";
 import { loadWorld, mapName } from "./world/load";
 import { Panels, Photo } from "./Panels";
-import { flat, nearPlace, placeName } from "./world/space";
+import { flat, nearPlace, placeName, isVisual, siteNames } from "./world/space";
 import type { Frame } from "./control/runtime";
 import "./flight.css";
 
@@ -61,6 +63,125 @@ const actions: Record<string, string[]> = {
   landed: ["Landed", "已降落"],
   crash: ["Impact", "碰撞"],
 };
+function Caption({message,activity,eta}:{message:string;activity:string;eta:number}) {
+  const text=message || activity;
+  const [shown,setShown]=useState(text);
+  const changing=shown!==text;
+  // Let the old line leave first. ETA ticks never restart the transition.
+  useEffect(()=>{
+    if (!changing) return;
+    const delay=shown && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 150 : 0;
+    const timer=setTimeout(()=>setShown(text),delay);
+    return ()=>clearTimeout(timer);
+  },[changing,shown,text]);
+  return shown ? (
+    <span key={shown} className={"dd-caption"+(changing?" leaving":"")}
+      data-testid={message && !changing ? "note" : undefined} role="status">
+      {shown}{!message && shown===activity && !!eta && " · ≈"+eta+" s"}
+    </span>
+  ) : null;
+}
+
+function ModeBar({r,zh,mode,disabled}:{r:Session;zh:boolean;mode:typeof modes[number];disabled:boolean}){
+  const gesture=useRef<{id:number;start:number;index:number;sliding:boolean}>();
+  const swallow=useRef(false);
+  const end=(e:PointerEvent<HTMLDivElement>)=>{
+    const g=gesture.current;
+    if(!g || g.id!==e.pointerId)return;
+    gesture.current=undefined;
+    const bar=e.currentTarget;
+    bar.removeAttribute("data-sliding");
+    bar.style.removeProperty("--pull");
+    if(g.sliding && e.type==="pointerup"){
+      swallow.current=true;
+      if(!disabled && modes[g.index]!==mode)r.switch(modes[g.index]);
+    }
+  };
+  return <div className="dd-modes" role="group" data-mode={mode} aria-label={zh?"驾驶模式":"Pilot mode"}
+    onPointerDown={e=>{
+      if(disabled || e.button || !e.isPrimary)return;
+      swallow.current=false;
+      gesture.current={id:e.pointerId,start:e.clientX,index:modes.indexOf(mode),sliding:false};
+    }}
+    onPointerMove={e=>{
+      const g=gesture.current,bar=e.currentTarget;
+      if(!g || g.id!==e.pointerId || !e.buttons || (!g.sliding && Math.abs(e.clientX-g.start)<6))return;
+      if(!g.sliding){bar.setPointerCapture(e.pointerId);g.sliding=true;bar.dataset.sliding="";}
+      const first=bar.children[0].getBoundingClientRect(),last=bar.children[2].getBoundingClientRect();
+      const step=(last.left-first.left)/2;
+      if(!step)return;
+      const at=Math.max(0,Math.min(2,(e.clientX-first.left-first.width/2)/step));
+      g.index=Math.round(at);
+      bar.style.setProperty("--pull",at*step+"px");
+    }}
+    onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
+    onPointerLeave={e=>{if(!gesture.current?.sliding)gesture.current=undefined;else if(!e.buttons)end(e);}}>
+    {modes.map((m,i)=><button key={m} data-mode={m} aria-keyshortcuts={String(i+1)}
+      aria-pressed={mode===m} disabled={disabled}
+      onClick={e=>{if(!swallow.current || e.detail===0)r.switch(m);swallow.current=false;}}>
+      <kbd aria-hidden="true">{i+1}</kbd>
+      {(zh?["手动","辅助","自主"]:["Manual","Assisted","Auto"])[i]}
+    </button>)}
+  </div>;
+}
+
+function Joystick({session:r,zh}:{session:Session;zh:boolean}) {
+  const stick=useRef<HTMLDivElement>(null);
+  const drag=useRef<{id:number; x:number; y:number; radius:number; active:boolean}>();
+  const release=useCallback(()=>{
+    const el=stick.current, pointer=drag.current;
+    drag.current=undefined;
+    if (r.joystick?.release===release) r.joystick=undefined;
+    if (!el || !pointer) return;
+    delete el.dataset.dragging;
+    el.style.removeProperty("--dx");
+    el.style.removeProperty("--dy");
+    if (el.hasPointerCapture(pointer.id)) el.releasePointerCapture(pointer.id);
+  },[r]);
+  useEffect(()=>release,[release]);
+  const end=(e:PointerEvent)=>{if (e.pointerId===drag.current?.id) release();};
+  const start=(e:PointerEvent<HTMLDivElement>)=>{
+    if (!e.isPrimary || e.button!==0 || drag.current) return;
+    e.preventDefault();
+    const el=e.currentTarget;
+    el.focus({preventScroll:true});
+    el.setPointerCapture(e.pointerId);
+    const bounds=el.getBoundingClientRect();
+    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,radius:bounds.width*.305,active:false};
+  };
+  const move=(e:PointerEvent<HTMLDivElement>)=>{
+    const pointer=drag.current;
+    if (!pointer || pointer.id!==e.pointerId) return;
+    if (!(e.buttons&1) || r.disconnected || r.latencyMs>350 || r.s.paused ||
+        r.s.crash || r.s.returning || r.s.phase==="landing") return release();
+    const {x,y,radius}=pointer;
+    const axes=deflection(e.clientX-x,e.clientY-y,radius);
+    if (!pointer.active) {
+      if (!axes[0] && !axes[1]) return;
+      if (r.s.mode==="auto") r.switch("assist");
+      if (!r.s.armed) r.send({kind:"launch"});
+      pointer.active=true;
+      e.currentTarget.dataset.dragging="true";
+    }
+    r.joystick={axes,release};
+    e.currentTarget.style.setProperty("--dx",axes[0]*radius+"px");
+    e.currentTarget.style.setProperty("--dy",-axes[1]*radius+"px");
+  };
+  const label=zh?"拖动起飞和移动，松开回中 · 自主时切至辅助":"Drag to lift off and steer · release to center · takes over in Assisted mode";
+  return (
+    <div className="dd-stick" role="group" aria-label={label} title={label} tabIndex={-1}
+      ref={stick} onPointerDown={start} onPointerMove={move} onPointerUp={end}
+      onPointerCancel={end} onLostPointerCapture={end} onBlur={release}>
+      <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">
+        <circle cx="60" cy="60" r="44" pathLength="48" strokeDasharray=".12 1.88" strokeWidth="2" opacity=".55"/>
+        {[0,90,180,270].map(deg=><path key={deg} d="m55 14 5-5 5 5" transform={"rotate("+deg+" 60 60)"}
+          strokeWidth="2.3" strokeLinejoin="round"/>)}
+      </svg>
+      <i aria-hidden="true"/>
+    </div>
+  );
+}
+
 export function Flight() {
   const { interfaceLocale } = useI18n();
   const [prefs] = useState(() => profile(interfaceLocale === "zh-CN"));
@@ -150,7 +271,10 @@ export function Flight() {
       }
       if (source.save) prefs.lens = { ...prefs.lens, ...source.save.lens };
       try {
-        runtime = new Session(el, data, view, prefs, sync, tell, update, source.save);
+        const initial=restore(data.world.home,source.save?.state);
+        await view.prepare(initial,prefs.config,prefs.lens);
+        if(signal.aborted){view.dispose();return;}
+        runtime = new Session(el, data, view, prefs, sync, tell, update, source.save, initial);
       } catch (error) {
         view.dispose();
         throw error;
@@ -431,7 +555,7 @@ export function Flight() {
                 <button onClick={()=>load("dream.forest.natural.42.1","depth")}>{t("本地林湖场景","Local forest")}</button>
               </>
             )}
-            <Link to="/autonomy">{t("返回", "Back")}</Link>
+            <Link viewTransition to="/autonomy">{t("返回", "Back")}</Link>
           </div>
         </section>
       )}
@@ -441,35 +565,21 @@ export function Flight() {
           {l.guides && <div className="dd-thirds" />}
           <div className="dd-header">
             <div className="dd-brand">
-              <Link to="/autonomy" aria-label={t("返回工程模式", "Engineering mode")}>
+              <Link viewTransition to="/autonomy" aria-label={t("返回工程模式", "Engineering mode")}>
                 <ArrowLeft />
               </Link>
               <div className="dd-place">
                 <MapPin />
                 <span>{mapLabel}</span>
                 <i />
-                {time(s.day * 60)}
+                {time((!s.armed && !s.t ? c.hour : s.day) * 60)}
                 <i />
                 {zh ? skies[weather.indexOf((replay?.config ?? c).weather)] : (replay?.config ?? c).weather}
               </div>
               {replay && <b>{t("历史回放", "REPLAY")}</b>}
             </div>
             {!replay && (
-              <div className="dd-modes" role="group" data-mode={s.mode} aria-label={t("驾驶模式","Pilot mode")}>
-                {modes.map((m, i) => (
-                  <button
-                    key={m}
-                    data-mode={m}
-                    aria-keyshortcuts={String(i+1)}
-                    aria-pressed={s.mode === m}
-                    disabled={s.crash || s.paused}
-                    onClick={() => r.switch(m)}
-                  >
-                    <kbd aria-hidden="true">{i + 1}</kbd>
-                    {(zh ? ["手动", "辅助", "自主"] : ["Manual", "Assisted", "Auto"])[i]}
-                  </button>
-                ))}
-              </div>
+              <ModeBar r={r} mode={s.mode} zh={zh} disabled={!!(s.crash || s.paused)} />
             )}
             <div className="dd-tools">
               <button
@@ -527,7 +637,7 @@ export function Flight() {
               </button>
             ))}
           </nav>
-          {panel > 0 && <Panels key={r.idea?.concept.spec.seed} panel={panel} r={r} entries={files} load={load} close={() => {r.idea=undefined;open(0);}} />}
+          {<Panels key={r.idea?.concept.spec.seed} panel={panel} r={r} entries={files} load={load} close={() => {r.idea=undefined;open(0);}} />}
           <div className="dd-center">
             {r.disconnected && <button onClick={()=>r.reconnect()}>{t("从暂停位置恢复","Restore paused flight")}</button>}
             {!r.disconnected && ((s.paused && !replay) || s.crash) && (
@@ -535,23 +645,25 @@ export function Flight() {
             )}
             {!panel && !quick && !selected && !r.drawn.length && !replay && !s.armed && !s.paused && !s.crash &&
               prefs.welcome && !prefs.sorties && !s.result && (
-              <div className="dd-card">
+              <div className="dd-card dd-welcome">
                 <div className="dd-row">
                   <button className="dd-primary" onClick={()=>{
-                    prefs.welcome=false; prefs.guide=true; r.persist();
+                    prefs.welcome=false; r.persist();
                   }}>{t("自由飞行","Free flight")}</button>
                   <button onClick={()=>{
                     prefs.welcome=false;
                     r.persist();
+                    if(!text && r.w.field.atlas && r.w.places.some(q=>siteNames(q.name)?.[1]==="Clock tower"))
+                      setText(t("不用GPS，寻找钟楼，换个角度确认后返航","Find the clock tower without GPS, check another angle and return"));
                     command.current?.focus();
-                    tell(t("说说想去哪里，或打开任务编排航线","Type a destination or open Missions to plan a tour"));
+                    tell(t("输入或修改任务，发送后起飞","Edit the mission and send to take off."));
                   }}>{t("智能任务","Smart mission")}</button>
-                  <button disabled={!resume} onClick={async()=>{
+                  {resume && <button onClick={async()=>{
                     if (!resume) return;
                     const data = await item(resume.key).catch(()=>undefined);
                     if (data?.state) load(resume.map,resume.config.kit,data);
                     else tell(t("存档不可用","Save unavailable"));
-                  }}>{t("继续上次","Continue")}</button>
+                  }}>{t("继续上次","Continue")}</button>}
                   <button aria-label={t("关闭","Close")} onClick={()=>{prefs.welcome=false;r.persist();}}><X/></button>
                 </div>
               </div>
@@ -565,12 +677,17 @@ export function Flight() {
                   <span>{r.summary.score}/100</span>
                   <button aria-label={t("关闭","Close")} onClick={()=>{r.summary=undefined;}}><X/></button>
                 </div>
-                {s.seek && s.failed && <small>{t("探索中断，请在回放中检查航迹","Survey interrupted. Review the flight path.")}</small>}
-                {s.seek && <small>{s.found?t("已拍到疑似建筑立面","Photographed a possible facade"):
+                {s.seek && !s.target && s.failed && <small>{t("探索中断，请在回放中检查航迹","Survey interrupted. Review the flight path.")}</small>}
+                {s.target && <small>{isVisual(s.target)?s.target.slice(7):zh?siteNames(s.target)?.[0]:s.target} · {s.found?
+                  t("已从两个机位确认","Confirmed from two positions"):
+                  s.sightings?t("识别到候选，未能从第二个机位确认","Candidate seen, second view unconfirmed"):
+                  t("本次搜索未能识别目标","No matching sighting on this flight")}</small>}
+                {s.seek && !s.target && <small>{s.found?t("已拍到疑似建筑立面","Photographed a possible facade"):
                   t("探索结束，尚无清晰建筑证据","Survey ended without clear building evidence")}</small>}
                 {best && <div className="dd-best"><Photo e={best}/></div>}
                 <small>{time(Math.round(s.flight))} · {s.length.toFixed()} m · {Math.max(0,s.lastEnergy-s.energy).toFixed(1)}% ·
-                  {" "}{photoCount} {t("张照片",photoCount===1?"photo":"photos")}</small>
+                  {" "}{photoCount} {s.target?t("张搜索照片",photoCount===1?"search photo":"search photos"):
+                    t("张照片",photoCount===1?"photo":"photos")}</small>
                 <small>{reviewCount} {t("次有效重观",reviewCount===1?"accepted second look":"accepted second looks")}
                   {r.summary.error!==undefined && " · "+t("落点误差 ","Touchdown error ")+r.summary.error.toFixed(2)+" m"}</small>
                 <div className="dd-row">
@@ -591,22 +708,6 @@ export function Flight() {
               }}>{t("开始竞速","Race")}</button>}
               <button onClick={()=>{r.drawn=[];setStroke([]);}}>{t("取消","Cancel")}</button>
             </div>}
-            {prefs.guide && !replay && !panel && !s.paused && !s.crash && !r.summary && !selected && !message && !r.drawn.length && (
-              <button
-                className="dd-guide"
-                onClick={() => {
-                  prefs.guide = false;
-                  r.persist();
-                }}
-              >
-                {!s.armed?t("1/4 · 按 T 起飞","1/4 · Press T to launch"):
-                  s.returning?t("4/4 · 正在返航，等待安全落地","4/4 · Returning, wait for touchdown"):
-                  s.p.z<3?"2/4 · "+r.controls.keys[5]+t(" 上升 · "," climb · ")+r.controls.keys[4]+t(" 下降"," descend"):
-                  s.furthest<6?"3/4 · "+r.controls.keys[0]+t(" 向前飞出 6 米"," · fly 6 m from home"):
-                  t("4/4 · 按 R 返航降落","4/4 · Press R to return and land")}
-                <X />
-              </button>
-            )}
             {!replay && !panel && !message && s.race && (s.armed || s.result==="complete") &&
               <span>{t("赛门","Gates")} {s.race.next}/{s.race.gates.length} · {(s.race.time??s.flight).toFixed(1)} s
                 {s.race.time && s.armed?t(" · R 返航保存"," · R to return & save"):""}</span>}
@@ -645,6 +746,7 @@ export function Flight() {
           <div
             className="dd-status"
             data-testid="phase"
+            data-timing={r.timing}
             data-phase={s.phase}
             data-result={replay ? "" : s.result}
             data-shots={s.photos}
@@ -659,6 +761,9 @@ export function Flight() {
             data-slowdowns={s.riskAdjustments}
             data-pace={s.languageAdjustments}
             data-blind={s.blind}
+            data-target={s.target}
+            data-sightings={s.sightings}
+            data-confirmed={s.found}
             data-matches={s.corrections}
             data-revisits={s.revisits}
             data-area={s.mapped}
@@ -666,25 +771,11 @@ export function Flight() {
             data-limited={s.limited}
             data-pose={[s.p.x, s.p.y, s.p.z].join(",")}
           >
-            {s.armed && (
-              <div className="dd-stats">
-                <span>
-                  <BatteryMedium />
-                  {s.energy.toFixed()}%
-                </span>
-                <span>{s.p.z.toFixed(1)} m ↑</span>
-                <span>{s.speed.toFixed(1)} m/s</span>
-                <span>
-                  <House />
-                  {flat(s.p, s.origin).toFixed()} m
-                </span>
-              </div>
-            )}
-            <div className="dd-perf" data-testid="timing"
-              title={t("× 表示仿真时间与实际时间的比值，FPS 表示每秒绘制的画面数。",
-                "× compares simulation time with elapsed time. FPS counts rendered frames per second.")}>
-              {!replay && frame.wall > 0 && <span>{(frame.seconds / frame.wall).toFixed(2)}×</span>}{" "}
-              {Math.round(r.fps)} FPS
+            <div className="dd-stats">
+              <span title={t("电量","Battery")}><BatteryMedium />{s.energy.toFixed()}%</span>
+              <span title={t("高度","Altitude")}><ArrowUpFromLine />{s.p.z.toFixed(1)} m</span>
+              <span title={t("速度","Speed")}><Gauge />{s.speed.toFixed(1)} m/s</span>
+              <span title={t("距起点","Distance from launch")}><House />{flat(s.p,s.origin).toFixed()} m</span>
             </div>
             {l.view === 7 && (
               <small>
@@ -711,19 +802,13 @@ export function Flight() {
             ) : !replay && s.mode==="manual" && s.armed && !s.paused && !s.dropoutUntil &&
                 s.t-s.scan>=0 && s.t-s.scan<.14 && s.caution>=.65 ? (
               <span role="status">{t("前方碰撞风险 · 减速或转向","Obstacle ahead · slow down or turn")}</span>
-            ) : s.message && !replay && s.t - (s.events.at(-1)?.t ?? 0) < 3.4 ? (
-              <span data-testid="note">{s.message}</span>
-            ) : replay ? (
-              <span>{s.message}</span>
             ) : (
-              s.armed &&
-              s.mode === "auto" &&
-              s.phase !== "hold" && (
-                <span>
-                  {actions[s.phase]?.[zh ? 1 : 0]} {s.stops[0]?.name}
-                  {!!r.eta && " · ≈"+r.eta+" s"}
-                </span>
-              )
+              <Caption
+                message={replay || s.t - (s.events.at(-1)?.t ?? 0) < 3.4 ? s.message : ""}
+                activity={s.armed && s.mode === "auto" && s.phase !== "hold" && !replay
+                  ? [actions[s.phase]?.[zh ? 1 : 0], s.stops[0]?.name].filter(Boolean).join(" ") : ""}
+                eta={r.eta}
+              />
             )}
             {replay ? (
               <div className="dd-replay">
@@ -902,19 +987,9 @@ export function Flight() {
               </>
             )}
           </div>
-          <div className="dd-view">
-            <select
-              aria-label={t("视角","Camera")}
-              value={l.view}
-              onChange={(e) => r.camera({ view: +e.target.value, shot: 0 })}
-            >
-              {(zh ? viewNames : views).map((v, i) => (
-                <option key={v} value={i}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!hud && !replay && !panel && !quick && !s.paused && !s.crash && !r.garage &&
+            !s.returning && s.phase !== "landing" && !r.summary && !(prefs.welcome && !prefs.sorties && !s.armed && !s.result) &&
+            <Joystick key={source.map} session={r} zh={zh} />}
           <div className="dd-lenses">
             <button title={names[7]} aria-label={names[7]} aria-pressed={panel === 7} onClick={() => toggle(7)}>
               <Focus />

@@ -1,8 +1,8 @@
-import { recognize, type Vision } from "./view/vision";
+import { compareFrame, imageDepth, recognize, type Vision } from "./view/vision";
 import {score} from "./view/replay";
 import type { Lens } from "./view/camera";
 import type { Config, State } from "./control/pilot";
-import type { Point, Viewpoint } from "./world/space";
+import {isVisual,identifySite,type Point,type Viewpoint} from "./world/space";
 
 export type Sample = Pick<
   State,
@@ -405,13 +405,14 @@ export async function compare(a:string,b:string){
   return changes(await load(a),await load(b),96,54);
 }
 
-export function analyze(canvas: HTMLCanvasElement, depth:number[]=[], generated=false) {
+export function analyze(canvas: HTMLCanvasElement, depth:number[]=[], generated=false, sample?:(pixels:Uint8ClampedArray)=>void) {
   const small = document.createElement("canvas");
   small.width = 96;
   small.height = 54;
   const g = small.getContext("2d")!;
   g.drawImage(canvas, 0, 0, 96, 54);
   const data = g.getImageData(0, 0, 96, 54).data;
+  sample?.(data);
   let mean = 0,
     edges = 0,
     subject = 0,
@@ -435,6 +436,17 @@ export function analyze(canvas: HTMLCanvasElement, depth:number[]=[], generated=
   return { subject:recognize(data,96,54,depth,generated),score, brightness: Math.round(mean), contrast: Math.round(contrast),
     detail: Math.round(edges/n), center: Math.round(100 * subject / Math.max(1,edges)) };
 }
+// A four-class classifier can confidently call a novel object a bridge.
+// Only veto a contradictory tag on a framed photo. Never fill in the
+// answer from scene metadata or give a blind search access to the map.
+export function photoSubject(subject:Vision,frame?:Entry["rendered"]):Vision{
+  if(subject.landmark?.source==="clip" && isVisual(subject.landmark.name))return subject;
+  if(!frame || !subject.landmark || subject.landmark.name===identifySite(frame.name))return subject;
+  const result={...subject};
+  delete result.landmark;
+  return result;
+}
+
 export function measure(canvas: HTMLCanvasElement) {
   return analyze(canvas).score;
 }
@@ -464,9 +476,12 @@ export async function picture(canvas: HTMLCanvasElement, e: RecordData, s: State
   ctx.globalAlpha = Math.abs(l.temperature) / 360;
   ctx.fillStyle = l.temperature > 0 ? "#ffb34d" : "#68b8ff";
   ctx.fillRect(0, 0, w, h);
+  const query=s.stops[0]?.identify ?? s.target;
+  let pixels:Uint8ClampedArray|undefined;
   e.metrics = analyze(out,e.rendered?.depth ??
-    (s.capture && !s.stops[0]?.reshoot && s.range[12]<s.sight-.01?s.range:[]),generated);
-  e.subject=e.metrics.subject;
+    (s.capture && !s.stops[0]?.reshoot?imageDepth(s):[]),generated,data=>{pixels=data;});
+  if(pixels && generated && isVisual(query))await compareFrame(e.metrics.subject,query,pixels);
+  e.subject=e.metrics.subject=photoSubject(e.metrics.subject,s.blind?undefined:e.rendered);
   e.quality = e.metrics.score;
   if(e.rendered && !e.rendered.hits) throw new Error("Landmark out of frame");
   if (!Number.isFinite(e.quality) || e.quality < minimum) throw new Error("Low contrast");

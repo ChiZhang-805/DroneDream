@@ -1,9 +1,23 @@
 import * as T from "three";
+import {step,surface,width} from "../world/terrain";
+import {canopyPotential,phase as yearPhase} from "../world/geography";
 import {fit,surfaces} from "../world/neural";
-import {across,blend,passage,sector,seedFor,span,tile,type Atlas,type Block} from "../world/atlas";
+import {contour,shell,sweep,textile,weave} from "../world/appearance";
+import {paint,type WindowSpec} from "./ground";
+import type {Request} from "./growth";
+import {sculpt,prefill,type Decoded} from "../world/solid";
+import {across,blend,finishes,passage,sector,seedFor,span,tile,type Atlas,type Block} from "../world/atlas";
 import type {Config,State,World} from "../control/pilot";
-import {point} from "../world/space";
-import {canopy,fork,gable,meadow,ridge,solar} from "../world/landscape";
+import {pasture,point} from "../world/space";
+import {canopy,foliage,fork,gable,meadow,ridge,solar,spruce} from "../world/landscape";
+
+// A moving rectangular shadow cutoff reads as a dark stripe across a valley.
+// Fade only the direct shadow near the outer edge of the orthographic map.
+const sunlight=T.ShaderChunk.lights_fragment_begin.replace(
+  "directionalLightShadow.shadowIntensity",
+  `directionalLightShadow.shadowIntensity*(1.-smoothstep(.34,.49,
+    max(abs(vDirectionalShadowCoord[ i ].x-.5),abs(vDirectionalShadowCoord[ i ].y-.5))))`,
+);
 
 // The same uniforms are shared across resident tiles. Patterns are anchored
 // in world metres, including at the join between two independently built tiles.
@@ -14,20 +28,31 @@ function materials(a:Atlas) {
   const size=span*5;
   const imprint=new T.DataTexture(new Uint8Array(size*size*4),size,size,T.RGBAFormat);
   imprint.minFilter=imprint.magFilter=T.LinearFilter;
+  const learned=!!art.learned && !art.wilderness;
+  const make=art.detail?weave:textile;
+  const glaze=learned && art.detail && [art,art.next].some(d=>d?.motifs.some(m=>m.parts.some(p=>p[9]==="glaze")));
+  const cloth=learned?{
+    ...(glaze?{glazeMap:{value:weave("blue_floor_tiles_01","terracotta_floor_tiles",a.seed)}}:{}),
+    meadowMap:{value:make("sparse_grass","brown_mud_leaves_01",a.seed)},
+    walkMap:{value:make("brushed_concrete","brick_gravel",a.seed)},
+    wallMap:{value:art.detail && art.cover>.44?weave("brick_moss_001","byzantine_stone_wall",a.seed):make("brick_pavement_03","byzantine_stone_wall",a.seed)},
+    woodMap:{value:make("old_wood_floor","old_wood_floor",a.seed)},
+  }:undefined;
   const uniforms={
+    ...cloth,
     imprint:{value:imprint},corner:{value:new T.Vector2()},extent:{value:size},
     sunRay:{value:new T.Vector3()},sunPower:{value:0},
     seconds:{value:0},night:{value:0},snow:{value:0},wet:{value:0},
     foliage:{value:new T.Color()},timber:{value:new T.Color()},transfer:{value:new T.Vector2()},
-    street:{value:art.street??0},cover:{value:art.cover},ink:{value:art.ink},river:{value:art.water},accent:{value:new T.Color(art.accent)},
-    mist:{value:art.cloudSea?1:0},
+    street:{value:art.street??0},cover:{value:art.cover},ink:{value:art.ink},channels:{value:new T.Vector2(art.water,art.next?.water??art.water)},accent:{value:new T.Color(art.accent)},
+    landscape:{value:art.landform??0},mist:{value:art.cloudSea?1:0},canopyCover:{value:canopyPotential(art.earth,art.cover)},
     glow:{value:0},tintLand:{value:0},phase:{value:(a.seed%8191)/115},gloss:{value:art.gloss},
   };
   const grain=`
-    uniform float seconds, phase, night, snow, wet, ink, river, gloss, glow, cover, mist, street;
+    uniform float seconds, phase, night, snow, wet, ink, gloss, glow, cover, mist, street, landscape;
     uniform vec3 accent,foliage,timber,sunRay;
-    uniform float sunPower;
-    uniform vec2 transfer;
+    uniform float sunPower,canopyCover;
+    uniform vec2 transfer,channels;
     varying vec3 worldSpot;
     float speck(vec2 p) {
       vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
@@ -42,14 +67,14 @@ function materials(a:Atlas) {
     }
   `;
   const floor=new T.MeshStandardMaterial({color:art.ground});
-  floor.customProgramCacheKey=()=>"land";
+  floor.customProgramCacheKey=()=>learned?"meadow":"land";
   floor.onBeforeCompile=s=>{
     Object.assign(s.uniforms,uniforms);
     s.vertexShader="varying vec3 worldSpot;\n"+s.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
       worldSpot=(modelMatrix*vec4(position,1.)).xyz;
     `);
-    s.fragmentShader="uniform sampler2D imprint; uniform vec2 corner; uniform float extent,tintLand;\n"+grain+s.fragmentShader.replace("#include <color_fragment>",`
+    s.fragmentShader=(learned?"uniform sampler2D meadowMap,walkMap;\n":"")+"uniform sampler2D imprint; uniform vec2 corner; uniform float extent,tintLand;\n"+grain+s.fragmentShader.replace("#include <color_fragment>",`
       #include <color_fragment>
       vec2 land=worldSpot.xz;
       float fogField=brush(land*.021+phase);
@@ -77,6 +102,7 @@ function materials(a:Atlas) {
       float bank=max(0.,banksAndStreams/127.)+(inlet-.5)*.55;
       // Blend access banks into the channel with a smooth union so the
       // waterline never forms a hard corner at a projected footprint.
+      float river=mix(channels.x,channels.y,smoothstep(${span.toFixed(1)},${(span*2).toFixed(1)},-land.y));
       float valley=stream-river*.93;
       float bankEdge=.28*(max(launch,bank)-.32);
       float fillet=max(.042-abs(valley-bankEdge),0.);
@@ -124,6 +150,15 @@ function materials(a:Atlas) {
       vec3 stone=vec3(.22,.24,.26)*(.89+.22*grain+.065*fleck);
       stone+=vec3(.26,.19,.09)*(1.-smoothstep(.018,.063,abs(footprint.a-.42)));
       diffuseColor.rgb=mix(diffuseColor.rgb,stone,paved*min(1.,street*4.)*(1.-snow));
+      ${learned?`
+      // Stationary metre-scale coordinates and filtered octaves across tile edges.
+      vec4 turf=texture2D(meadowMap,land*.19);
+      turf=mix(turf,texture2D(meadowMap,vec2(-land.y,land.x)*.47),.36);
+      vec4 pavement=texture2D(walkMap,land*.23);
+      vec4 groundSample=mix(turf,pavement,max(walk,paved*min(1.,street*4.)));
+      float groundAmount=closeup*(1.-snow)*(1.-water);
+      diffuseColor.rgb*=mix(vec3(1.),clamp(groundSample.rgb*2.,.41,1.68),groundAmount*.83);
+      `:""}
       vec3 pool=mix(vec3(.006,.104,.185),vec3(.025,.37,.34),smoothstep(-.15,.01,edge));
       diffuseColor.rgb=mix(diffuseColor.rgb,pool*(.83+.38*ripple)+.03*accent,water);
       float reflection=pow(1.-clamp(abs(dot(normalize(vViewPosition),normalize(vNormal))),0.,1.),4.);
@@ -138,6 +173,7 @@ function materials(a:Atlas) {
     `).replace("#include <roughnessmap_fragment>",`
       #include <roughnessmap_fragment>
       roughnessFactor=mix(.92-.35*gloss,.19,max(water,.76*wet));
+      ${learned?"roughnessFactor=mix(roughnessFactor,clamp(groundSample.a,.32,.97),.44*groundAmount*(1.-wet));":""}
     `).replace("#include <normal_fragment_maps>",`
       #include <normal_fragment_maps>
       // Analytic slopes in world space keep the highlights in place when
@@ -181,16 +217,18 @@ function materials(a:Atlas) {
     `);
   };
   const solid=new T.MeshStandardMaterial({roughness:.74});
-  solid.customProgramCacheKey=()=>"structure";
+  solid.customProgramCacheKey=()=>glaze?"porcelain":learned?"grain":"structure";
   solid.onBeforeCompile=s=>{
     Object.assign(s.uniforms,uniforms);
-    const facade="varying vec4 panes; varying vec3 recess; varying float sprig;\n";
-    s.vertexShader=facade+"uniform float seconds; varying vec3 worldSpot; varying float finish; varying vec2 panel; attribute float surfaceKind;\n"+s.vertexShader.replace(
+    if(art.landform)s.fragmentShader=s.fragmentShader.replace("#include <lights_fragment_begin>",sunlight);
+    const facade=(glaze?"varying vec3 localSpot; varying vec3 localAxis;\n":"")+"varying vec4 panes; varying vec3 recess; varying float sprig;\n";
+    s.vertexShader=facade+"uniform float seconds,landscape,canopyCover; varying vec3 worldSpot; varying float finish; varying vec2 panel; attribute float surfaceKind;\n"+s.vertexShader.replace(
       "#include <begin_vertex>",`
         #include <begin_vertex>
         finish=surfaceKind;
         vec3 axis=abs(normal);
         vec3 metres=position*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        ${glaze?"localSpot=metres; localAxis=normal;":""}
         panel=axis.y>.9 ? metres.xz : vec2(axis.x>axis.z?metres.z:metres.x,metres.y);
         worldSpot=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
         vec3 origin=instanceMatrix[3].xyz;
@@ -228,21 +266,63 @@ function materials(a:Atlas) {
           float tier=sin(8.*position.y+seed*1.34);
           float sunward=dot(position.xz,lightGap);
           transformed.xz*=.88+.055*branch+.055*tier+.125*sunward;
+          if(landscape>0.){
+            // Vary the height of the first live whorl, taper and branch tips
+            // per stand and tree without extra meshes or a change in bounds.
+            float gap=sin(dot(origin.xz,vec2(.081,.126))+.49*sin(seed*8.1));
+            float growth=sin(seed*3.74);
+            transformed.xz*=.84+.14*growth+.15*gap*(1.-crown)+.14*tier*reach;
+            transformed.y+=.105*(1.+gap)*(1.-crown)+.083*branch*reach*(1.-crown);
+            // Flat-topped wet canopies spread into gaps. Keep the lower
+            // whorl attached to the fork even under gusts and LOD changes.
+            transformed.xz*=1.+.42*canopyCover;
+            transformed.y=mix(transformed.y,.90*position.y+.03*branch*reach,canopyCover);
+          }
           transformed.xz+=lightGap*.055*crown*crown;
           transformed.y+=.21*sunward*crown*(1.-crown);
+          transformed.y=clamp(transformed.y,-.5,.5);
           transformed.xz+=vec2(.018,.009)*gust*crown;
           transformed.xz*=min(1.,.487/max(.001,length(transformed.xz)));
           sprig=clamp(.19+.47*reach+.31*crown+.12*branch,0.,1.);
           worldSpot=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
         }
       `);
-    s.fragmentShader=grain+facade+"varying float finish; varying vec2 panel;\n"+s.fragmentShader.replace("#include <color_fragment>",`
+    s.fragmentShader=(glaze?"uniform sampler2D glazeMap;\n":"")+(learned?"uniform sampler2D wallMap,woodMap;\n":"")+grain+facade+"varying float finish; varying vec2 panel;\n"+s.fragmentShader.replace("#include <color_fragment>",`
       #include <color_fragment>
       vec2 uvM=panel;
       float nearWeight=1.-smoothstep(13.,70.,length(vViewPosition));
       float shine=step(.5,finish)*(1.-step(4.5,finish));
+      ${learned?`
+      vec4 samples=vec4(.5);
+      float amount=0.;
+      ${glaze?`
+      if(finish>11.5) {
+        // Blend object-space projections on curved walls. A handle and
+        // its body share the same firing marks, even when the pot floats.
+        vec3 blendAxis=pow(abs(localAxis),vec3(4.));
+        blendAxis/=max(.0001,dot(blendAxis,vec3(1.)));
+        vec3 uv=localSpot*.67;
+        samples=texture2D(glazeMap,uv.zy)*blendAxis.x+
+                texture2D(glazeMap,uv.xz)*blendAxis.y+
+                texture2D(glazeMap,uv.xy)*blendAxis.z;
+        // Ceramic glaze uses the fine variation, not the grout pattern
+        // of the training tiles. Cap the influence of deep seams.
+        samples=clamp(samples,vec4(.36),vec4(.68));
+        amount=nearWeight*.066;
+      }else`:""}
+      if(abs(finish-7.)<.25){
+        samples=texture2D(woodMap,uvM*vec2(.56,.33));
+        amount=nearWeight*.9;
+      }else if(abs(finish-6.)<.25 || abs(finish)<.25){
+        samples=texture2D(wallMap,uvM*.32);
+        amount=nearWeight*(finish>5.?.91:.29);
+      }
+      diffuseColor.rgb*=mix(vec3(1.),clamp(samples.rgb*2.,.48,1.58),amount);
+      `:""}
       float patina=brush(uvM*1.2)*.7+.3*brush(uvM*7.);
-      if(finish>9.5){
+      if(finish>11.5){
+        diffuseColor.rgb*=1.045;
+      } else if(finish>9.5){
         // A common world-space field keeps neighbouring sheets continuous.
         float height=worldSpot.y+seconds*(finish>10.5?-4.2:4.2);
         vec2 film=worldSpot.xz*5.3;
@@ -304,6 +384,14 @@ function materials(a:Atlas) {
         float cluster=brush(worldSpot.xy*2.1+worldSpot.z*.35);
         float stipple=brush(worldSpot.xz*8.3+worldSpot.y*5.1);
         float green=max(smoothstep(.03,.30,cover)*.81,transfer.x*.96);
+        if(landscape>0.){
+          vec3 needles=mix(vec3(.008,.041,.029),vec3(.077,.174,.085),lightness);
+          needles*=mix(vec3(.78,.83,1.04),vec3(1.21,1.16,.86),stand);
+          leaf=mix(needles,leaf,max(transfer.x*.66,.57*canopyCover));
+          float branchUp=normalize(cross(dFdx(worldSpot),dFdy(worldSpot))).y;
+          float powder=smoothstep(.48,.86,snow*(.25*cluster+.22*stipple+.31*sprig+.36*branchUp));
+          leaf=mix(leaf,vec3(.65,.79,.94),powder);
+        }
         diffuseColor.rgb=mix(diffuseColor.rgb,leaf,green);
         float detail=1.-smoothstep(.024,.19,length(fwidth(worldSpot)));
         float flecks=brush(worldSpot.xy*14.4+worldSpot.z*8.7);
@@ -379,10 +467,12 @@ function materials(a:Atlas) {
       } else if(abs(finish-4.)<.3) {
         diffuseColor.rgb+=.1*sin(seconds*1.9+worldSpot.z*6.+patina*3.);
       }
-      diffuseColor.rgb*=1.-wet*.19+.12*(patina-.5);
+      diffuseColor.rgb*=finish>11.5?1.-wet*.03:1.-wet*.19+.12*(patina-.5);
     `).replace("#include <roughnessmap_fragment>",`
       #include <roughnessmap_fragment>
       roughnessFactor=mix(.94-.48*gloss,.18,shine);
+      ${learned?"roughnessFactor=mix(roughnessFactor,clamp(samples.a,.22,.98),amount*.62);":""}
+      if(finish>11.5) roughnessFactor=.16${glaze?"+.115*samples.a":""};
       if(finish<-.5) roughnessFactor=.115;
       roughnessFactor*=1.-.44*wet;
     `).replace("#include <metalnessmap_fragment>",`
@@ -396,7 +486,20 @@ function materials(a:Atlas) {
         float transmission=pow(max(0.,dot(normalize(worldSpot-cameraPosition),sunRay)),3.);
         totalEmissiveRadiance+=diffuseColor.rgb*sunPower*(.11+.58*transmission)*vec3(1.,1.,.47);
       }
-      if(finish>9.5) totalEmissiveRadiance+=diffuseColor.rgb*(.38+.19*night);
+      if(finish>11.5 || abs(finish-3.)<.25) {
+        // Approximate broad sky reflections with the scene's sun and
+        // horizon. Narrow direct highlights still come from the PBR pass.
+        vec3 eye=normalize(vViewPosition);
+        vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+        float rim=pow(1.-clamp(dot(normal,eye),0.,1.),4.);
+        float sky=smoothstep(-.07,.2,ray.y);
+        float band=exp(-abs(ray.y-.1)*8.);
+        vec3 tint=finish>11.5?vec3(1.):mix(vec3(.58),diffuseColor.rgb,.74);
+        vec3 light=mix(vec3(.036,.04,.023),vec3(.31,.47,.72),sky)+
+          vec3(.85,.76,.59)*band+vec3(1.,.76,.51)*pow(max(0.,dot(ray,sunRay)),38.)*sunPower;
+        totalEmissiveRadiance+=tint*light*(.08+.92*(1.-night))*((finish>11.5?.085:.36)+.48*rim);
+      }
+      if(finish>9.5 && finish<11.5) totalEmissiveRadiance+=diffuseColor.rgb*(.38+.19*night);
       if(abs(finish-2.)<.3) totalEmissiveRadiance+=diffuseColor.rgb*(.13+night*1.65);
       if(abs(abs(finish)-1.)<.3) {
         vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
@@ -417,7 +520,7 @@ function materials(a:Atlas) {
       #include <opaque_fragment>
     `);
   };
-  return {floor,solid,uniforms};
+  return {floor,solid,uniforms,cloth};
 }
 
 function crown(b:Block){
@@ -425,13 +528,28 @@ function crown(b:Block){
     (b.group<0 || (b.h>.58*b.w && b.d>.58*b.w));
 }
 const rockType=(b:Block)=>seedFor(3541,Math.round(b.x*10),Math.round(b.y*10))%65536;
-function geometry(b:Block,distant=false,compact=false,spatial:boolean|"basins"=false) {
+function geometry(a:Atlas,b:Block,j:number,distant:boolean,compact:boolean) {
+  const district=j>=2?a.design.next??a.design:a.design;
+  const variant=district.learned?seedFor(a.seed,Math.floor(b.x),Math.floor(b.y)):undefined;
+  const spatial=a.design.basins?"basins":a.design.spatial;
   const form=b.form;
-  if(b.fork) return fork(distant);
-  if(crown(b)) return canopy(form==="cone",distant || b.sapling===true,compact || (distant && !!b.sapling));
+  if(b.fork) return fork(distant,b.tree);
+  if(b.solid)return sculpt(b.solid,variant??0,
+    b.hint && b.contour?contour(b.contour,variant??0,b.hint):undefined,compact);
+  if(b.contour)return shell(contour(b.contour,variant??0,b.hint),b.contour!=="sculpture",compact);
+  if(crown(b)){
+    if(b.tree)return foliage(b.tree,b.strain??0,distant,compact);
+    if(a.design.landform && form==="cone")return spruce(distant,compact);
+    const type=form==="cone"?"pine":b.sapling?"shrub":"tree";
+    return canopy(form==="cone",distant || b.sapling===true,compact || (distant && !!b.sapling),
+      variant!==undefined && !a.design.landform?contour(type,variant):undefined);
+  }
   if((b.group<0 || b.crag) && form==="gem") return ridge(distant,rockType(b),compact,!!b.crag,spatial);
   switch(form) {
+    case "pod":return sweep(form,distant,contour("sculpture",variant??0,b.hint));
+    case "arm":case "arch":case "coil":case "curl":case "flare":return sweep(form,distant);
     case "hoop":return new T.TorusGeometry(.5,.054,distant?7:16,distant?32:96);
+    case "taper":return new T.CylinderGeometry(.26,.5,1,distant?16:48);
     case "cone":return new T.ConeGeometry(.5,1,distant?7:12);
     case "drum":return new T.CylinderGeometry(.5,.5,1,distant?8:18);
     case "orb":return new T.SphereGeometry(.5,distant?12:24,distant?8:16);
@@ -440,10 +558,17 @@ function geometry(b:Block,distant=false,compact=false,spatial:boolean|"basins"=f
     default:return new T.BoxGeometry();
   }
 }
-type Batch={mesh:T.InstancedMesh;blocks:Block[];animated:boolean;paint:string;shared?:boolean;centres?:number[]};
-const finishes=["matte","glass","light","metal","water","leaf","brick","wood"];
-function batches(a:Atlas,i:number,j:number,material:T.Material,distant:boolean,compact:boolean,
-                 resolve:ReturnType<typeof surfaces>["resolve"]) {
+// A change of visibility tier often doesn't alter a mesh at all. A roof
+// has one shape, a neural object two, and only terrain and crowns need three.
+function detailKey(b:Block,far:boolean,small:boolean){
+  if(b.contour || b.solid)return Number(small);
+  if(crown(b) || b.form==="gem" && (b.crag || b.group<0))return small?2:Number(far);
+  if(b.form==="roof" || b.form==="box" && !b.fork)return 0;
+  return Number(far);
+}
+type Batch={level:number;mesh:T.InstancedMesh;blocks:Block[];animated:boolean;paint:string;shared?:boolean;centres?:number[]};
+function* batches(a:Atlas,i:number,j:number,material:T.Material,distant:boolean,compact:boolean,
+                 resolve:ReturnType<typeof surfaces>["resolve"]):Generator<Batch> {
   const shapes=new Map<string,Block[]>();
   const pieces=tile(a,i,j).blocks;
   for(const [index,part] of pieces.entries()) {
@@ -457,16 +582,18 @@ function batches(a:Atlas,i:number,j:number,material:T.Material,distant:boolean,c
       b={...part,form:"hoop",x:(part.x+far.x)/2,y:(part.y+far.y)/2,
         z:part.z+(part.h-h)/2,w:Math.hypot(part.x-far.x,part.y-far.y),h,d:part.d/.108};
     }
-    const key=b.asset?resolve(b,i,j)??b.asset:b.sapling?"young"+b.form:b.fork?"fork":crown(b)?"crown"+b.form:
+    const key=b.asset?resolve(b,i,j)??b.asset:b.form==="pod"?"pod:"+b.group:b.solid?"volume:"+index:b.contour?b.contour+index:
+      b.tree && b.sapling?"canopy:"+b.tree:b.sapling?"young"+b.form:b.fork?"fork"+(b.tree??""):crown(b)?"crown"+b.form:
       b.crag?"crag"+rockType(b):b.group<0 && b.form==="gem"?"terrain"+rockType(b):b.form;
     const rows=shapes.get(key)??[];
     rows.push(b);shapes.set(key,rows);
   }
-  const result:Batch[]=[];
   const transform=new T.Object3D(),color=new T.Color();
   for(const blocks of shapes.values()){
     const terrain=blocks[0].group<0 && blocks[0].form==="gem";
-    const geometryForTile=geometry(blocks[0],distant,compact,a.design.basins?"basins":a.design.spatial);
+    // Each instanced stand inherits one profile. Its seed stays fixed when
+    // a sector is evicted, streamed back in, or switches level of detail.
+    const geometryForTile=geometry(a,blocks[0],j,distant,compact);
     const mesh=new T.InstancedMesh(geometryForTile,material,blocks.length);
     const codes=new Float32Array(blocks.length);
     let animated=false;
@@ -478,16 +605,15 @@ function batches(a:Atlas,i:number,j:number,material:T.Material,distant:boolean,c
       transform.updateMatrix();
       mesh.setMatrixAt(k,transform.matrix);
       mesh.setColorAt(k,color.set(b.color));
-      codes[k]=b.flow?(b.flow===1?10:11):b.form==="roof"?9:terrain?8:b.leaded?-2:b.finish==="glass" && b.form!=="box"?-1:finishes.indexOf(b.finish);
+      codes[k]=b.flow?(b.flow===1?10:11):b.form==="roof"?9:terrain?8:b.leaded?-2:b.finish==="glaze"?12:b.finish==="glass" && (b.form!=="box" || b.contour)?-1:finishes.indexOf(b.finish);
       animated ||= b.wave!==0 || !!b.hand;
     }
     geometryForTile.setAttribute("surfaceKind",new T.InstancedBufferAttribute(codes,1));
     mesh.castShadow=mesh.receiveShadow=!distant;
     mesh.computeBoundingSphere();
     mesh.boundingSphere!.radius+=5;
-    result.push({mesh,blocks,animated,paint:"{}"});
+    yield {mesh,blocks,animated,paint:"{}",level:detailKey(blocks[0],distant,compact)};
   }
-  return result;
 }
 
 // The sky layer lives above the flight ceiling. Each backbone has a
@@ -546,66 +672,278 @@ function whales(flock=false){
 
 // Paint worn paths between actual front doors. Reject links through
 // obstacles and across open water. The alpha channel is only ground cover.
-function paths(data:T.DataTexture["image"]["data"],width:number,corner:T.Vector2,doors:Block[],river:number,phase:number){
-  const gates=doors.map(b=>{
-    const x=b.x-corner.x-.5,y=b.y-corner.y-.5;
-    return {x,y,u:x+Math.sin(b.yaw)*3.6,v:y-Math.cos(b.yaw)*3.6,r:b.door==="city"?2.25:1.29};
-  });
-  const dab=(x:number,y:number,r:number)=>{
-    const extent=r+1;
-    for(let j=Math.max(0,Math.ceil(y-extent));j<=Math.min(width-1,y+extent);j++)
-      for(let i=Math.max(0,Math.ceil(x-extent));i<=Math.min(width-1,x+extent);i++){
-        const k=(j*width+i)*4+3;
-        const w=Math.min(1,extent-Math.sqrt((x-i)**2+(y-j)**2));
-        if(w>0) data[k]=Math.max(data[k],Math.round(255*w));
-      }
+// Retain the last crossing for reversals. An early turn cancels demand,
+// not the current world. Only an exact address, water and sun match can
+// become visible. At most one prediction runs at a time.
+function forecast(atlas:Atlas,imprint:T.DataTexture,corner:T.Vector2){
+  type Mask={spec:WindowSpec;data:Uint8Array};
+  let active:WindowSpec|undefined,job:WindowSpec|undefined,worker:Worker|undefined;
+  const ready:Mask[]=[];
+  const valid=(a:WindowSpec,b:WindowSpec)=>a.x===b.x && a.y===b.y &&
+    a.south===b.south && a.north===b.north && (a.ray.y>0)===(b.ray.y>0) &&
+    (a.ray.x-b.ray.x)**2+(a.ray.y-b.ray.y)**2+(a.ray.z-b.ray.z)**2<=.000012;
+  const remember=(spec:WindowSpec,data:Uint8Array)=>{
+    ready.unshift({spec,data});
+    if(ready.length>4)ready.pop();
   };
-  for(const a of gates){
-    for(let j=0;j<=5;j++) dab(a.x+(a.u-a.x)*j/5,a.y+(a.v-a.y)*j/5,a.r+.44);
-    const neighbours=gates.filter(b=>b!==a).map(b=>({b,d:Math.hypot(b.u-a.u,b.v-a.v)}))
-      .filter(v=>v.d<67 && v.d>.1).sort((x,y)=>x.d-y.d);
-    let links=0;
-    for(const {b,d} of neighbours.slice(0,4)){
-      const r=Math.min(a.r,b.r);
-      const n=Math.ceil(d*1.25);
-      const bend=r<2?Math.min(d*.12,4):0;
-      for(const side of [1,-1]){
-        const points:number[]=[];
-        for(let i=0;i<=n;i++){
-          const t=i/n,wave=bend*side*Math.sin(t*Math.PI)/d;
-          const x=a.u+(b.u-a.u)*t+(b.v-a.v)*wave;
-          const y=a.v+(b.v-a.v)*t-(b.u-a.u)*wave;
-          const k=4*(Math.round(y)*width+Math.round(x));
-          if(data[k]>100) break;
-          if(river>.005 && data[k+1]<90) break;
-          if(river>.005 && data[k+1]<175){
-            const north=-y-corner.y-.5;
-            const channel=Math.sin((x+corner.x+.5)*.014+Math.sin(north*.025+phase)*.38+.13*Math.sin(north*.06));
-            if(Math.abs(channel)<river*.93+.022) break;
-          }
-          points.push(x,y);
+  const stop=()=>{worker?.terminate();worker=undefined;job=undefined;ready.length=0;};
+  if(typeof window!=="undefined" && typeof Worker!=="undefined"){
+    try{
+      worker=new Worker(new URL("./growth.ts",import.meta.url),{type:"module"});
+      worker.onerror=stop;
+      worker.onmessageerror=stop;
+      worker.onmessage=({data}:MessageEvent<{mask?:Uint8Array;shape?:Decoded;done?:boolean}>)=>{
+        if(!job)return;
+        if(data.mask)remember(job,data.mask);
+        if(data.shape)prefill(data.shape);
+        if(data.done)job=undefined;
+      };
+    }catch{stop();}
+  }
+  let first=true;
+  const request=(spec:WindowSpec,x:number,y:number)=>{
+    if(!worker || job || ready.some(item=>valid(item.spec,spec)))return;
+    job=spec;
+    try{
+      worker.postMessage({atlas:first?atlas:undefined,spec,from:[x,y]} satisfies Request);
+      first=false;
+    }catch{stop();}
+  };
+  function update(spec:WindowSpec,s:State,replay:boolean){
+    const {x,y}=spec;
+    if(!active || !valid(active,spec)){
+      let data=ready.find(item=>valid(item.spec,spec))?.data;
+      if(!data){
+        // A 96 m shift leaves at least 144 m of overlap around the pilot.
+        // Keep sampling that mask in its original world coordinates while
+        // the worker catches up. Never show a previous mask after a seek.
+        if(worker && active && !replay && Math.max(Math.abs(active.x-x),Math.abs(active.y-y))<=1 &&
+            active.south===spec.south && active.north===spec.north && (active.ray.y>0)===(spec.ray.y>0)){
+          request(spec,active.x,active.y);
+          return;
         }
-        if(points.length<2*(n+1)) continue;
-        for(let k=0;k<points.length;k+=2) dab(points[k],points[k+1],r);
-        links++;break;
+        data=paint(atlas,spec);
+        remember(spec,data);
       }
-      if(links===2) break;
+      imprint.image.data.set(data);
+      corner.set((x-2.5)*span,(y-2.5)*span);
+      imprint.needsUpdate=true;
+      active=spec;
+    }
+    if(!worker || job || replay)return;
+    for(const seconds of [1,2,4]){
+      const i=sector(s.p.x+s.v.x*seconds),j=sector(s.p.y+s.v.y*seconds);
+      if(i===x && j===y)continue;
+      const next={...spec,x:i,y:j};
+      request(next,x,y);
+      // A prediction can also be used for CPU geometry once all neural
+      // previews have arrived. Never wait for it on the render thread.
+      if(!job && worker)return next;
+      break;
     }
   }
+  return {update,stop};
 }
 
-// Physics samples the atlas independently. A visual cache miss never changes
-// measured obstacles, even during a seek, a sharp turn or an altitude change.
+
+// Visible and physical vertices have a shared two-metre lattice. Keep the far
+// ring out of the obstacle cache; build a bounded number of meshes per frame.
+function terrainView(a:Atlas,scene:T.Group,uniforms:ReturnType<typeof materials>["uniforms"]){
+  const material=new T.MeshStandardMaterial({roughness:.87});
+  material.onBeforeCompile=s=>{
+    s.fragmentShader=s.fragmentShader.replace("#include <lights_fragment_begin>",sunlight);
+    Object.assign(s.uniforms,uniforms,{shoreline:{value:Number(!!a.design.coast)},barren:{value:Number(!!a.design.dry)}});
+    s.vertexShader=`
+      attribute vec4 basin; attribute float crops; varying float farm; varying vec4 flow; varying vec3 atlasPoint,atlasNormal;
+    `+s.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      atlasPoint=position; atlasNormal=normal; flow=basin; farm=crops;
+      transformed.y*=1.-smoothstep(316.,376.,length(cameraPosition.xz-position.xz));
+    `);
+    s.fragmentShader=`
+      uniform float shoreline; varying float farm; varying vec4 flow;varying vec3 atlasPoint,atlasNormal;
+      uniform float snow,wet,seconds,barren,cover,phase,night,sunPower,extent,canopyCover;
+      uniform sampler2D imprint;
+      uniform vec2 corner,channels;
+      uniform vec3 sunRay;
+      float hashLand(vec2 p){
+        vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+      }
+      float noiseLand(vec2 p){
+        vec2 u=fract(p),v=floor(p);u=u*u*(3.-2.*u);
+        return mix(mix(hashLand(v),hashLand(v+vec2(1,0)),u.x),
+          mix(hashLand(v+vec2(0,1)),hashLand(v+1.),u.x),u.y);
+      }
+      float stoneNoise(vec3 p,vec3 weights){
+        return dot(weights,vec3(noiseLand(p.zy),noiseLand(p.xz),noiseLand(p.xy)));
+      }
+    `+s.fragmentShader.replace("#include <color_fragment>",`
+      vec3 P=atlasPoint;
+      vec3 n=normalize(atlasNormal);
+      vec3 axes=n*n;axes*=axes;axes/=dot(axes,vec3(1.));
+      // Suppress frequencies that no longer fit into a pixel on a receding
+      // slope. Keep the raw height channels for the normal calculation.
+      float footprint=max(length(dFdx(P)),length(dFdy(P)));
+      float rock=stoneNoise(P*.102+phase,axes);
+      float fractureHeight=stoneNoise(P*.51+rock*2.5,axes);
+      vec4 heights=vec4(rock,fractureHeight,stoneNoise(P*1.86+fractureHeight,axes),stoneNoise(P*7.7,axes));
+      vec4 visible=1.-smoothstep(vec4(.22),vec4(.85),footprint*vec4(.102,.61,2.15,7.7));
+      vec4 weights=visible*vec4(.49,.43,.37,.36);
+      float fault=mix(.5,fractureHeight,visible.y);
+      float veins=mix(.5,heights.z,visible.z);
+      float grain=dot(heights-.5,weights);
+      vec3 facet=normalize(cross(dFdx(P),dFdy(P)));
+      float steep=1.-mix(n.y,abs(facet.y),.23);
+      float cliffs=smoothstep(.105,.34,steep+.32*grain+P.y*.0013);
+      float seam=P.y*1.68+.17*P.x-.075*P.z+fractureHeight*1.8+heights.z*.46;
+      float band=sin(seam)*(1.-smoothstep(.45,3.,fwidth(seam)));
+      float fracture=abs(veins-.42);
+      float strata=(.77+.31*grain+.075*band+.18*smoothstep(.01,.13,fracture));
+      vec3 granite=mix(vec3(.067,.076,.10),vec3(.27,.224,.18),rock);
+      vec3 basalt=mix(granite,mix(vec3(.21,.053,.022),vec3(.67,.25,.098),rock),barren);
+      float grove=smoothstep(.25,.77,flow.x+.24*grain+.27*(cover-.38));
+      vec3 turf=mix(vec3(.28,.25,.085),vec3(.025,.096,.034),grove);
+      turf=mix(turf,mix(vec3(.065,.094,.023),vec3(.009,.040,.016),grove),canopyCover*smoothstep(.05,.40,flow.x));
+      vec3 dirt=mix(turf,mix(vec3(.38,.165,.057),vec3(.68,.411,.17),fault),barren);
+      // Restrict rock fractures to exposed geology. On soil use hummocks,
+      // fine blades and sun-bleached patches, never stone contour rings.
+      float grassland=(1.-barren)*(1.-snow)*(1.-cliffs)*smoothstep(.03,.09,cover);
+      float meadowPatch=noiseLand(P.xz*.31+phase)*.53+.47*noiseLand(P.xz*1.37);
+      float blades=noiseLand(P.xz*vec2(18.,11.))-.5;
+      float fleck=blades*(1.-smoothstep(.036,.12,footprint));
+      vec3 pasture=mix(vec3(.082,.142,.028),vec3(.351,.364,.088),meadowPatch);
+      dirt=mix(dirt,pasture*(.96+.32*fleck),grassland*(1.-.83*grove));
+      vec3 groundAlbedo=mix(mix(dirt,granite,snow),basalt,cliffs)
+        *mix(strata,1.,grassland)*(.96+grain*.61);
+      // Snow collects in sheltered bowls and on ledges; retain exposed ribs.
+      float deposit=clamp(flow.z-1.,-.85,1.25);
+      float accumulation=snow+.19*flow.w+.19*deposit-.97*steep+.43*grain${a.design.earth?"":"-.065*n.x"};
+      float ice=smoothstep(.68,.88,accumulation)*smoothstep(.01,.38,snow);
+      float sheen=smoothstep(.07,.44,dot(n,sunRay));
+      vec3 powder=mix(vec3(.50,.65,.86),vec3(.99,.948,.87),sheen);
+      groundAlbedo=mix(groundAlbedo,powder*(.985+.12*grain+.05*deposit),ice);
+      vec2 cell=(vec2(P.x,-P.z)-corner)/extent;
+      vec3 mark=texture2D(imprint,cell).rgb;
+      float inside=1.-smoothstep(.30,.49,max(abs(cell.x-.5),abs(cell.y-.5)));
+      float dark=(.29*mark.r+.48*mark.b*sunPower*smoothstep(25.,64.,length(vViewPosition)))*inside;
+      groundAlbedo*=1.-.19*grove-.055*max(deposit,0.)-dark;
+      // Field divisions and furrows share world coordinates even when the
+      // origin of the visible tile window moves. Fade fine detail at distance.
+      if(farm>.01){
+        vec2 grid=mat2(.96,.28,-.28,.96)*P.xz+vec2(phase,0.);
+        vec2 lot=grid/vec2(53.,39.);
+        float crop=hashLand(floor(lot));
+        vec2 boundary=abs(fract(lot)-.5);
+        float margin=1.-smoothstep(.458,.49,max(boundary.x,boundary.y));
+        float furrow=(crop>.5?grid.x:grid.y)*8.2;
+        float lines=cos(furrow)*.119*(1.-smoothstep(.64,3.14,fwidth(furrow)));
+        vec3 harvest=mix(vec3(.076,.185,.025),vec3(.8,.53,.107),crop);
+        harvest=mix(vec3(.29,.20,.077),harvest*(.89+lines+.37*grain),margin);
+        groundAlbedo=mix(groundAlbedo,harvest,smoothstep(.29,.73,farm)*(1.-ice));
+      }
+      float bank=flow.y+.64*(fault-.5)+.17*(veins-.5);
+      float stream=abs(bank);
+      float riverWidth=clamp(channels.x*1.7+.46,.46,1.32);
+      float water=smoothstep(0.,.05,channels.x)*(1.-smoothstep(1.,1.25+.4*rock,stream/riverWidth));
+      groundAlbedo=mix(groundAlbedo,turf,.68*barren*grove*(1.-smoothstep(6.,18.,stream)));
+      if(shoreline>.5){
+        groundAlbedo=mix(groundAlbedo,vec3(.69,.52,.29)*(.91+.46*grain),1.-smoothstep(2.,8.,bank));
+        water=1.-smoothstep(-.45,.38,bank);
+      }
+      vec2 ripples=P.xz*vec2(3.,1.3)+vec2(0.,seconds*1.6);
+      float ripple=mix(noiseLand(ripples*.26),noiseLand(ripples),.78*(1.-smoothstep(.12,.45,footprint)));
+      vec3 current=mix(vec3(.012,.086,.13),vec3(.08,.28,.31),ripple);
+      current+=.19*smoothstep(.72,1.,ripple)*smoothstep(.47,.92,stream);
+      if(shoreline>.5){
+        current=mix(current,vec3(.015,.094,.185),smoothstep(1.,30.,-bank)*.87);
+        current+=vec3(.72,.91,.95)*smoothstep(.6,.93,ripple)*(1.-smoothstep(.1,4.,stream));
+      }
+      groundAlbedo=mix(groundAlbedo,current,water);
+      diffuseColor.rgb=groundAlbedo*(1.-.21*wet);
+    `).replace("#include <normal_fragment_maps>",`
+      #include <normal_fragment_maps>
+      vec3 geoX=dFdx(vViewPosition),geoY=dFdy(vViewPosition);
+      vec3 rx=cross(geoY,normal),ry=cross(normal,geoX);
+      float det=dot(geoX,rx);
+      // Differentiate only the height samples. Taking derivatives of the
+      // screen-space mask itself produced bright flecks at grazing angles.
+      vec4 bump=weights*vec4(1.,.85,.5,.16);
+      float chip=(.24*cliffs+.058)*(1.-ice*.82)*(1.-water*.92);
+      vec3 slope=dot(dFdx(heights),bump)*rx+dot(dFdy(heights),bump)*ry;
+      normal=normalize(normal+sign(det)*chip*slope/max(.00001,abs(det)));
+    `).replace("#include <emissivemap_fragment>",`
+      #include <emissivemap_fragment>
+      float dusk=(1.-smoothstep(.05,.49,sunRay.y))*smoothstep(-.13,.09,sunRay.y);
+      float rim=smoothstep(-.06,.68,dot(n,sunRay))*smoothstep(9.,51.,P.y);
+      totalEmissiveRadiance+=(1.-night)*groundAlbedo*(
+        vec3(.039,.084,.17)*(1.-sheen)*.8+vec3(.83,.32,.088)*rim*dusk);
+    `);
+  };
+  const live=new Map<number,T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>>();
+  const triangles:number[]=[];
+  for(let v=0;v<width-1;v++)for(let u=0;u<width-1;u++){
+    const k=v*width+u;
+    triangles.push(k,k+1,k+width,k+1,k+width+1,k+width);
+  }
+  function add(i:number,j:number,near:boolean){
+    const x=i*span,y=j*span;
+    const data=(near?tile(a,i,j).terrain:undefined)??surface(a.seed,a.design,x,y);
+    const geometry=new T.BufferGeometry(),points=new Float32Array(width*width*3),basin=new Float32Array(width*width*4);
+    for(let v=0;v<width;v++)for(let u=0;u<width;u++){
+      const k=v*width+u;
+      points[k*3]=x+step*u-48;points[k*3+1]=data.height[k];points[k*3+2]=48-y-step*v;
+      basin[k*4]=data.canopy[k];basin[k*4+1]=data.channel[k];
+      basin[k*4+2]=data.snow[k];basin[k*4+3]=data.ice[k];
+    }
+    geometry.setIndex(triangles);
+    geometry.setAttribute("position",new T.BufferAttribute(points,3));
+    geometry.setAttribute("normal",new T.BufferAttribute(data.normal,3));
+    geometry.setAttribute("crops",new T.BufferAttribute(data.fields,1));
+    geometry.setAttribute("basin",new T.BufferAttribute(basin,4));
+    const mesh=new T.Mesh(geometry,material);
+    mesh.receiveShadow=true;
+    mesh.userData.i=i;mesh.userData.j=j;
+    live.set(i*65536+j,mesh);scene.add(mesh);
+  }
+  let ready=false,lastX=Infinity,lastY=Infinity;
+  function update(x:number,y:number) {
+    if(ready && lastX===x && lastY===y)return;
+    if(lastX!==x || lastY!==y)for(const [id,mesh] of live){
+      const d=Math.max(Math.abs(mesh.userData.i-x),Math.abs(mesh.userData.j-y));
+      if(d>4){scene.remove(mesh);mesh.geometry.dispose();live.delete(id);}
+      else mesh.castShadow=d<2;
+    }
+    lastX=x;lastY=y;ready=false;
+    let budget=1;
+    for(let r=0;r<=4;r++)for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++){
+      if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;
+      const i=x+dx,j=y+dy,id=i*65536+j;
+      if(live.has(id) || (!a.design.wilderness && !i && !j))continue;
+      if(r>1 && budget--<=0)return;
+      add(i,j,r<2);
+      live.get(id)!.castShadow=r<2;
+    }
+    ready=true;
+  }
+  function dispose(){
+    for(const mesh of live.values()){scene.remove(mesh);mesh.geometry.dispose();}
+    live.clear();material.dispose();
+  }
+  return {update,dispose,live};
+}
+
 export function horizon(map:string,atlas:Atlas) {
   const scene=new T.Group(),obstacles:T.Mesh[]=[];
-  const {floor,solid,uniforms}=materials(atlas);
-  const grass=meadow(uniforms);
+  const {floor,solid,uniforms,cloth}=materials(atlas);
+  const grass=meadow(uniforms,!!atlas.design.landform);
   scene.add(grass.mesh);
   const bank=surfaces(atlas);
   const school=whales(atlas.design.flock);school.mesh.visible=false;scene.add(school.mesh);
+  const terrain=atlas.design.landform?terrainView(atlas,scene,uniforms):undefined;
   const ground=new T.Mesh(new T.PlaneGeometry(2400,2400),floor);
   ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
-  const live=new Map<string,{i:number;j:number;draws:Batch[];distant:boolean;compact:boolean}>();
+  const live=new Map<string,{i:number;j:number;draws:Batch[];distant:boolean;compact:boolean;pending?:boolean}>();
   const simple=new T.MeshLambertMaterial();
   let meadowVisible=false;
   // A temporary display pass for severely frame-limited devices. Leave
@@ -622,113 +960,47 @@ export function horizon(map:string,atlas:Atlas) {
     }
   }
   const imprint=uniforms.imprint.value;
-  const lastRay=new T.Vector3();
-  // Project solids once into a soft distant shadow mask. Sampling along
-  // camera rays missed thin crowns and produced repeated stripes. Rasterize
-  // overlapping slices in world metres, including across loaded tile seams.
-  const shadows=(ray:T.Vector3,clear:boolean,extra?:string)=>{
-    const {data,width}=imprint.image;
-    if(clear){
-      lastRay.copy(ray);
-      for(let k=2;k<data.length;k+=4) data[k]=0;
-      imprint.needsUpdate=true;
+  const masks=forecast(atlas,imprint,uniforms.corner.value);
+  // CPU-only assembly of the entering strip. Do not attach speculative
+  // meshes to the scene, ray tests or collision grid. Downloadable surfaces
+  // have their own region assignment and lifetime, resolved only on entry.
+  const cached=new Map<string,Batch[]>();
+  let preparing:{id:string;source:Generator<Batch>;draws:Batch[]}|undefined;
+  const deferred=new Set<string>();
+  const dynamic=[atlas.design,atlas.design.next].some(d=>d?.motifs.some(m=>m.asset));
+  function warm(x:number,y:number,next:WindowSpec){
+    const strip:string[]=[];
+    for(let i=next.x-2;i<=next.x+2;i++)for(let j=next.y-2;j<=next.y+2;j++){
+      if(Math.max(Math.abs(i-x),Math.abs(j-y))<=2)continue;
+      strip.push(i+","+j);
     }
-    if(ray.y<=0) return;
-    const co=uniforms.corner.value;
-    const east=-ray.x/Math.max(.19,ray.y),north=ray.z/Math.max(.19,ray.y);
-    for(const {i,j} of extra?[live.get(extra)!]:live.values()){
-      for(const b of tile(atlas,i,j).blocks){
-        if(b.fork || b.w<.63 || b.d<.63 || b.h<.36 || b.wave) continue;
-        const terrain=b.group<0 && b.form==="gem",leaf=b.finish==="leaf";
-        const steps=Math.max(1,Math.ceil(b.h*Math.hypot(east,north)/Math.max(.7,Math.min(b.w,b.d)*.55)));
-        const cos=Math.cos(b.yaw),sin=Math.sin(b.yaw);
-        const square=b.form==="box" || b.form==="roof";
-        for(let k=0;k<=steps;k++){
-          const f=k/steps,h=b.z+b.h*f;
-          const x=b.x-co.x+east*h-.5,y=b.y-co.y+north*h-.5;
-          const taper=terrain?1-f*.94:b.form==="cone"?1-f*.84:leaf?.5+2*f*(1-f):1;
-          const rx=b.w*.5*taper,ry=b.d*.5*taper,rad=Math.hypot(rx,ry);
-          for(let v=Math.max(0,Math.ceil(y-rad));v<=Math.min(width-1,y+rad);v++)
-            for(let u=Math.max(0,Math.ceil(x-rad));u<=Math.min(width-1,x+rad);u++){
-              const dx=((u-x)*cos+(v-y)*sin)/rx,dy=((v-y)*cos-(u-x)*sin)/ry;
-              if(square?Math.max(Math.abs(dx),Math.abs(dy))>1:dx*dx+dy*dy>1) continue;
-              const index=4*(v*width+u)+2;
-              data[index]=Math.max(data[index],leaf?168:226);
-            }
+    // A diagonal crossing adds nine tiles. Reuse the inner square and
+    // release obsolete CPU meshes. GPU buffers are created only on draw.
+    for(const key of cached.keys())if(!strip.includes(key))cached.delete(key);
+    for(const key of deferred)if(!strip.includes(key))deferred.delete(key);
+    if(preparing && !strip.includes(preparing.id))preparing=undefined;
+    const until=performance.now()+1.2;
+    for(let steps=0;steps<4;steps++){
+      if(!preparing){
+        const id=strip.find(k=>!cached.has(k) && !deferred.has(k));
+        if(id===undefined)break;
+        const [i,j]=id.split(",").map(Number);
+        // Asset assignments can change before entry. Resolve those on
+        // arrival. Budget even the lookup, which may create the whole tile.
+        if(dynamic && tile(atlas,i,j).blocks.some(b=>b.asset)){
+          deferred.add(id);
+          if(performance.now()>=until)break;
+          continue;
         }
+        preparing={id,draws:[],source:batches(atlas,i,j,solid,true,true,bank.resolve)};
       }
+      const batch=preparing.source.next();
+      if(batch.done){
+        cached.set(preparing.id,preparing.draws);preparing=undefined;
+      }else preparing.draws.push(batch.value);
+      if(performance.now()>=until)break;
     }
-  };
-  let lastWater=-1;
-  const drawFootprints=(x:number,y:number,water:number,extra?:string)=>{
-    lastWater=water;
-    const {data,width}=imprint.image;
-    if(!extra) {
-      data.fill(0);
-      // Signed bank field. Positive values keep foundations dry, negative
-      // values connect the water below bridges without painting over solids.
-      for(let k=1;k<data.length;k+=4) data[k]=128;
-    }
-    uniforms.corner.value.set((x-2.5)*span,(y-2.5)*span);
-    for(const {i,j} of extra?[live.get(extra)!]:live.values()){
-      const ox=(i-x+2)*span,oy=(j-y+2)*span;
-      const region=tile(atlas,i,j);
-      for(const [k,levels] of region.bands) {
-        const at=4*((oy+Math.floor(k/span))*width+ox+k%span);
-        for(const band of levels)
-          data[at]=Math.max(data[at],band.base<.3?255:band.base<5?60:0);
-      }
-      // Islands follow the actual low structures with a soft radial bank,
-      // independent of the rectangular collision raster and contact shadows.
-      for(const b of region.blocks){
-        if(b.z-b.wave>.35) continue;
-        const r=Math.hypot(b.w,b.d)*.5;
-        const px=b.x-(x-2.5)*span-.5,py=b.y-(y-2.5)*span-.5;
-        // Neighbouring trunks share a bank, instead of each tree standing
-        // in the centre of a perfectly round island.
-        const margin=b.form==="drum" && b.group<0?10:7;
-        const reach=r+margin;
-        for(let v=Math.max(0,Math.ceil(py-reach));v<=Math.min(width-1,py+reach);v++)
-          for(let u=Math.max(0,Math.ceil(px-reach));u<=Math.min(width-1,px+reach);u++){
-            const at=4*(v*width+u)+1;
-            const falloff=(reach-Math.sqrt((u-px)**2+(v-py)**2))/margin;
-            if(falloff>0) data[at]=Math.max(data[at],Math.min(255,128+127*falloff));
-          }
-      }
-    }
-    const doors:Block[]=[];
-    if(water>.005) for(const {i,j} of live.values()){
-      for(const b of tile(atlas,i,j).blocks) if(b.crossing){
-        const x0=b.x-uniforms.corner.value.x-.5,y0=b.y-uniforms.corner.value.y-.5;
-        const c=Math.cos(b.yaw),s=Math.sin(b.yaw),reach=b.w*1.52;
-        for(let v=Math.max(0,Math.ceil(y0-reach));v<=Math.min(width-1,y0+reach);v++)
-          for(let u=Math.max(0,Math.ceil(x0-reach));u<=Math.min(width-1,x0+reach);u++){
-            const k=4*(v*width+u);
-            if(data[k]>100) continue;
-            const along=((u-x0)*c+(v-y0)*s)/b.w,across=((v-y0)*c-(u-x0)*s)/b.w;
-            const bend=.095*Math.sin(across*4)*Math.min(1,Math.abs(across));
-            const distance=Math.hypot((along-bend)/(.29+.07*Math.abs(across)),across/1.32);
-            if(distance>=1.16) continue;
-            // Preserve a sloping bank around trunks and piers on the
-            // collision grid, even as neighbouring tiles stream in.
-            let root=9;
-            for(let a=Math.max(v-2,0);a<=Math.min(width-1,v+2);a++)
-              for(let z=Math.max(u-2,0);z<=Math.min(width-1,u+2);z++)
-                if(data[4*(a*width+z)]>100) root=Math.min(root,(a-v)**2+(z-u)**2);
-            if(root<=1) data[k+1]=Math.max(data[k+1],224);
-            else data[k+1]=Math.max(root===2?105:0,
-              Math.min(data[k+1],Math.max(0,400*(distance-.84))));
-          }
-      }
-    }
-    for(const row of live.values()) for(const batch of row.draws)
-      for(const b of batch.blocks) if(b.door) doors.push(b);
-    if(doors.length) {
-      if(extra) for(let k=3;k<data.length;k+=4) data[k]=0;
-      paths(data,width,uniforms.corner.value,doors,water,uniforms.phase.value);
-    }
-    imprint.needsUpdate=true;
-  };
+  }
   const shapeFor=(b:Block,i:number,j:number)=>{
     if(!b.asset) return;
     const id=bank.resolve(b,i,j);
@@ -738,7 +1010,10 @@ export function horizon(map:string,atlas:Atlas) {
 
     const id=i+","+j;
     if(live.has(id)) return;
-    const draws=batches(atlas,i,j,solid,distant,compact,bank.resolve);
+    const early=distant && compact?cached.get(id):undefined;
+    const draws=early??Array.from(batches(atlas,i,j,solid,distant,compact,bank.resolve));
+    cached.delete(id);
+    if(preparing?.id===id)preparing=undefined;
     for(const batch of draws) {
       const {mesh,blocks}=batch;
       const shape=shapeFor(blocks[0],i,j);
@@ -780,7 +1055,7 @@ export function horizon(map:string,atlas:Atlas) {
     }
     live.delete(id);
   };
-  let lastX=Infinity,lastY=Infinity;
+  let lastX=Infinity,lastY=Infinity,lastTier=-1;
   const shade=new T.Color();
   const hand=new T.Object3D();
   let shapeRevision=-1;
@@ -788,6 +1063,7 @@ export function horizon(map:string,atlas:Atlas) {
     const x=sector(s.p.x),y=sector(s.p.y);
     bank.focus(x,y,Array.isArray(c.regions)?c.regions:[],replay);
     ground.position.set(x*span,-.008,-y*span);
+    terrain?.update(x,y);
     // A replay seek needs immediate coverage of the new 3 x 3 neighbourhood.
     // Defer the surrounding ring on first load and on large jumps alike.
     const moved=x!==lastX || y!==lastY;
@@ -795,36 +1071,72 @@ export function horizon(map:string,atlas:Atlas) {
     // already be detailed on approach. Hysteresis prevents hover churn.
     const distance=(i:number,j:number)=>Math.max(Math.abs(i*span-s.p.x),Math.abs(j*span-s.p.y))-span/2;
     const reach=quality===0?13:quality===1?29:quality===2?62:96;
+    // Start refining towards the direction of travel before reaching the
+    // next seam. The current footprint is always included, even in reverse.
+    const aheadX=Math.max(-22,Math.min(22,s.v.x*1.8));
+    const aheadY=Math.max(-22,Math.min(22,s.v.y*1.8));
+    const approach=(i:number,j:number)=>Math.min(distance(i,j),
+      Math.max(Math.abs(i*span-s.p.x-aheadX),Math.abs(j*span-s.p.y-aheadY))-span/2);
+    // Do not rebuild an entire row of sectors in the same frame. A seek,
+    // a graphics change or a close approach always gets immediate coverage.
+    const stagger=quality===lastTier && !replay && Math.abs(x-lastX)<=1 && Math.abs(y-lastY)<=1;
+    lastTier=quality;
+    const changes=[];
     for(const [id,row] of live) {
       if(moved && Math.max(Math.abs(row.i-x),Math.abs(row.j-y))>2) {drop(id);continue;}
-      const d=distance(row.i,row.j);
+      const d=approach(row.i,row.j);
       const far=d>reach+(row.distant?0:15);
       const small=far && (quality<2 || d>(row.compact?115:134));
-      if(row.distant===far && row.compact===small) continue;
-      row.distant=far;row.compact=small;
-      for(const {mesh,blocks,shared} of row.draws) {
+      if(!row.pending && row.distant===far && row.compact===small)continue;
+      changes.push({row,d,far,small});
+    }
+    // Leave the previous mesh on screen until its replacement is ready.
+    // Re-score unfinished work every frame so a reversal cannot commit a
+    // stale downgrade. A teleport has no useful previous frame to preserve.
+    const deadline=performance.now()+1.6;
+    let swaps=0;
+    for(const {row,d,far,small} of changes.sort((a,b)=>a.d-b.d)){
+      row.distant=far;row.compact=small;row.pending=false;
+      for(const batch of row.draws) {
+        const {mesh,blocks,shared}=batch;
         mesh.castShadow=mesh.receiveShadow=!far;
-        const form=blocks[0].form;
-        if(shared || form==="roof" || form==="box") continue;
+        const level=detailKey(blocks[0],far,small);
+        if(shared || batch.level===level)continue;
+        if(stagger && d>6 && swaps && (swaps>=6 || performance.now()>=deadline)){
+          row.pending=true;
+          break;
+        }
         const old=mesh.geometry;
-        mesh.geometry=geometry(blocks[0],far,small,atlas.design.basins?"basins":atlas.design.spatial);
+        mesh.geometry=geometry(atlas,blocks[0],row.j,far,small);
         mesh.geometry.setAttribute("surfaceKind",old.getAttribute("surfaceKind"));
         old.dispose();
         mesh.computeBoundingSphere();mesh.boundingSphere!.radius+=5;
+        batch.level=level;
+        swaps++;
       }
     }
     lastX=x;lastY=y;
     if(shapeRevision!==bank.revision()){
-      shapeRevision=bank.revision();
-      // Only replace tiles whose assigned surfaces actually finished loading.
-      // An evicted resource must no longer be referenced by a live mesh.
-      for(const [id,row] of [...live]){
-        if(row.draws.some(batch=>batch.blocks.some(b=>b.asset &&
-            shapeFor(b,row.i,row.j)?.geometry!==(batch.shared?batch.mesh.geometry:undefined)))){
-          drop(id);add(row.i,row.j,row.distant,row.compact);
+      // A group of disk reads can complete in the same frame. Update the
+      // near field first. Keep old surfaces alive until their last mesh has
+      // actually been detached, even if the pilot reverses direction.
+      let pending=false,replaced=0;
+      const rows=[...live].sort(([,a],[,b])=>approach(a.i,a.j)-approach(b.i,b.j));
+      for(const [id,row] of rows){
+        if(!row.draws.some(batch=>batch.blocks.some(b=>b.asset &&
+            shapeFor(b,row.i,row.j)?.geometry!==(batch.shared?batch.mesh.geometry:undefined))))continue;
+        if(stagger && replaced && approach(row.i,row.j)>reach){
+          pending=true;
+          break;
         }
+        drop(id);add(row.i,row.j,row.distant,row.compact);
+        replaced++;
       }
-      bank.sweep();
+      if(!pending){
+        shapeRevision=bank.revision();
+        bank.sweep();
+      }
+      swaps+=replaced;
     }
     // Fill the near field immediately. Prewarm the far ring in velocity
     // order at one sector per frame. A seek cannot leave an empty floor.
@@ -832,25 +1144,29 @@ export function horizon(map:string,atlas:Atlas) {
     for(let i=x-2;i<=x+2;i++) for(let j=y-2;j<=y+2;j++){
       if(live.has(i+","+j)) continue;
       if(Math.max(Math.abs(i-x),Math.abs(j-y))<=1) {
-        const far=distance(i,j)>reach;
-        add(i,j,far,far && quality<2);continue;
+        const d=approach(i,j),far=d>reach;
+        add(i,j,far,far && (quality<2 || d>115));continue;
       }
       const dx=i*span-s.p.x,dy=j*span-s.p.y;
       const score=(dx*s.v.x+dy*s.v.y)*2-Math.hypot(dx,dy);
       if(score>best){best=score;tx=i;ty=j;}
     }
-    if(best>-Infinity) add(tx,ty,true,quality<2 || distance(tx,ty)>115);
-    const ray=solar(s.day,uniforms.sunRay.value);
-    const changed=moved || lastRay.distanceToSquared(ray)>.000012 || (ray.y>0)!==(lastRay.y>0);
-    const extra=best>-Infinity?tx+","+ty:undefined;
+    if(best>-Infinity) {
+      const d=approach(tx,ty),far=d>reach;
+      add(tx,ty,far,far && (quality<2 || d>115));
+    }
     const art=passage(atlas.design,s.p.y);
-    const water=c.art?.water??art.water;
-    const redraw=moved || water!==lastWater;
-    if(redraw || extra) drawFootprints(x,y,water,redraw?undefined:extra);
-    if(changed || redraw || extra) shadows(ray,changed || redraw,changed || redraw?undefined:extra);
+    const earth=atlas.design.earth;
+    const ray=solar(s.day,uniforms.sunRay.value,earth,earth && yearPhase(earth,c.art?.season,s.armed?s.flight:0),!!art.landform);
+    const south=c.art?.water??atlas.design.water;
+    const north=c.art?.water??atlas.design.next?.water??south;
+    const next=masks.update({x,y,ray:{x:ray.x,y:ray.y,z:ray.z},south,north},s,replay);
+    if(next && !swaps && best===-Infinity)warm(x,y,next);
     school.animate(s,c);
     grass.origin.set(Math.floor(s.p.x/.32),Math.floor(-s.p.y/.32));
-    grass.mesh.visible=art.cover>.04 && s.p.z<38;
+    grass.rotor.set(s.p.x,s.p.z,-s.p.y);
+    if(moved && terrain)grass.anchor(terrain.live,x,y,!!art.coast);
+    grass.mesh.visible=art.cover>.04 && s.p.z<38 && (!terrain || (!!art.wilderness && !art.dry && !art.crops));
     const land=c.art?.land;
     const tinted=!!land && /^#[a-f0-9]{6}$/i.test(land);
     floor.color.set(tinted?land:art.ground);
@@ -870,18 +1186,19 @@ export function horizon(map:string,atlas:Atlas) {
     uniforms.gloss.value=art.gloss;
     uniforms.street.value=art.street??0;
     uniforms.cover.value=art.cover;
+    uniforms.canopyCover.value=canopyPotential(art.earth,art.cover);
     const leafy=!!foliage && /^#[a-f0-9]{6}$/i.test(foliage);
     const woody=!!timber && /^#[a-f0-9]{6}$/i.test(timber);
     if(leafy && foliage) uniforms.foliage.value.set(foliage);
     if(woody) uniforms.timber.value.set(timber);
     uniforms.transfer.value.set(leafy?1:0,woody?1:0);
     uniforms.seconds.value=s.t;
-    uniforms.river.value=water;
+    uniforms.channels.value.set(south,north);
     uniforms.glow.value=c.art?.glow?1:0;
     uniforms.night.value=1-s.light;
     const clarity=c.weather==="clear"?1:c.weather==="cloud"?.42:.04;
     uniforms.sunPower.value=clarity*s.light*Math.max(0,Math.min(1,8*ray.y));
-    uniforms.snow.value=Math.max(frost,s.snow??Number(c.weather==="snow"));
+    uniforms.snow.value=Math.max(art.snowpack??0,frost,s.snow??Number(c.weather==="snow"));
     uniforms.wet.value=s.wet??Number(c.weather==="rain" || c.weather==="storm");
     bank.climate.set(uniforms.wet.value,uniforms.snow.value,uniforms.gloss.value);
     uniforms.ink.value=c.art?.ink??art.ink;
@@ -935,7 +1252,13 @@ export function horizon(map:string,atlas:Atlas) {
     places:[...origin.sites,...destination.map(s=>({...s,
       name:across(atlas.design,s.name)}))].map((s,i)=>({...s,
         en:/^[a-z]/i.test(s.name)?s.name:"Landmark "+(i+1)})),
-    actors:atlas.design.cloudSea?[]:[-1,1].map((sign,i)=>({kind:i?2:0,from:point(1.6*sign,4),to:point(1.6*sign,14),
+    actors:atlas.design.herd?pasture(atlas):atlas.design.cloudSea || atlas.design.wilderness?[]:atlas.design.promenade?
+      [-1,1].map((sign,i)=>{
+        const phase=seedFor(atlas.seed,i,58)%100/100;
+        const x=sign*(1.28+.46*phase),start=6+4*phase,end=15+3*phase;
+        return {kind:i?2:0,from:point(x,i?end:start),to:point(x,i?start:end),
+          speed:.8+.46*phase,size:1.8,radius:.37};
+      }):[-1,1].map((sign,i)=>({kind:i?2:0,from:point(1.6*sign,4),to:point(1.6*sign,14),
       speed:.75+.27*i,size:1.8,radius:.37})),
   };
   // A photo is independently checked against the actual rendered instances.
@@ -948,7 +1271,7 @@ export function horizon(map:string,atlas:Atlas) {
     for(const sector of live.values()) for(const {mesh,blocks} of sector.draws)
       if(mesh.visible && mesh.parent) byMesh.set(mesh,blocks);
     if(!Array.from(byMesh.values()).some(blocks=>blocks.some(b=>b.site?.x===place.x && b.site.y===place.y))) return;
-    const candidates=[...byMesh.keys(),ground,...actors.filter(a=>a.visible)];
+    const candidates=[...byMesh.keys(),ground,...(terrain?.live.values()??[]),...actors.filter(a=>a.visible)];
     const ray=new T.Raycaster();
     ray.far=camera.position.distanceTo(target)+place.distance+2;
     // A tilted shutter and a level body scanner do not measure the same
@@ -969,7 +1292,9 @@ export function horizon(map:string,atlas:Atlas) {
   }
   function dispose(){
     for(const id of live.keys()) drop(id);
-    bank.dispose();grass.dispose();imprint.dispose();solid.dispose();simple.dispose();
+    masks.stop();preparing=undefined;cached.clear();deferred.clear();
+    terrain?.dispose();bank.dispose();grass.dispose();imprint.dispose();solid.dispose();simple.dispose();
+    for(const item of Object.values(cloth??{}))item.value.dispose();
   }
   return {world,view:{scene,obstacles,stream:{bank,update,preview,framed,dispose,count:()=>live.size}}};
 }
