@@ -577,9 +577,10 @@ export class Session {
         this.say("机载画面里没有看清衣服颜色","No clear view of a shirt in the optical camera"));
       return true;
     }
-    if(challenge<0 && /^(?:你)?(?:看到什么了?|看到了什么|前面有什么|what (?:do you see|is ahead))[？?。]?$/i.test(words)){
+    if(challenge<0 && (/^(?:你)?(?:看到什么了?|看到了什么|前面有什么|what (?:do you see|is ahead))[？?。]?$/i.test(words) ||
+        (!this.pin && this.s.vision?.landmark && /^(?:这是什么|这是什么楼|前面是什么|what is (?:this|that)|which building)[？?。]?$/i.test(words)))){
       const v=this.s.vision;
-      this.notice(v && v.label!=="unknown" ? this.say("当前画面候选 · ","Likely subject · ")+visionName(v,p.config.zh):
+      this.notice(v && (v.landmark || v.label!=="unknown") ? this.say("当前画面候选 · ","Likely subject · ")+visionName(v,p.config.zh):
         this.say("暂时没有清晰的机载观察结果","No clear optical observation yet"));
       return true;
     }

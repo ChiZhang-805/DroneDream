@@ -266,7 +266,8 @@ export const landmarks=[
   ["钟楼","Clock tower"],["步行桥","Footbridge"],["灯塔","Beacon"],["风车","Windmill"],
 ] as const;
 export type Landmark=typeof landmarks[number][1];
-export const identifySite=(name?:string)=>landmarks.find(([zh,en])=>name===zh || name===en)?.[1];
+export const siteNames=(name?:string)=>landmarks.find(([zh,en])=>name===zh || name===en);
+export const identifySite=(name?:string)=>siteNames(name)?.[1];
 
 export type Stop = Point & {
   identify?:Landmark;

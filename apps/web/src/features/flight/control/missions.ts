@@ -3,6 +3,7 @@ import {
   nearPlace,
   placeName,
   identifySite,
+  siteNames,
   framing,
   occluded,
   surface,
@@ -112,7 +113,8 @@ export function bookmarkIndex(text: string) {
 }
 
 function landmarks(w: World, clauses: string[]) {
-  const names = w.places.flatMap(p => [...new Set([p.name, p.en])].filter(Boolean)
+  const aliases=(p:World["places"][number]) => w.field.atlas ? siteNames(p.name) ?? [] : [];
+  const names = w.places.flatMap(p => [...new Set([p.name, p.en, ...aliases(p)])].filter(Boolean)
     .map(x => ({ p, alias: x.toLowerCase() }))).sort((a,b) => b.alias.length - a.alias.length);
   const catalog: World["places"] = [];
   const instructions: string[] = [];
@@ -378,7 +380,8 @@ export function request(
   if (!targets) return unclear();
   const {catalog,instructions} = targets;
   if (catalog.length && withheld.some(x => catalog.some(p =>
-    [p.en,p.name].some(name => name && x.includes(name.toLowerCase()))))) return unclear();
+    [p.en,p.name,...(field.atlas ? siteNames(p.name) ?? [] : [])]
+      .some(name => name && x.includes(name.toLowerCase()))))) return unclear();
   if (catalog.length && !homeward && /降落|落地|\bland\b/.test(msg)) return unclear();
   const around = orbit.test(msg);
   const director = /宣传片|短片|自动运镜|cinematic|highlight reel/.test(msg);

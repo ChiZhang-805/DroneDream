@@ -245,10 +245,14 @@ def run(args):
             PX4_SYS_AUTOSTART=str(args.airframe),
             # ROS Jazzy exports only transport and message vendors. Resolve
             # the installed simulator first, as the production adapter does.
-            GZ_CONFIG_PATH=os.pathsep.join(dict.fromkeys(
-                ["/usr/share/gz",
-                 *filter(None, os.environ.get("GZ_CONFIG_PATH", "").split(os.pathsep))]
-            )),
+            GZ_CONFIG_PATH=os.pathsep.join(
+                dict.fromkeys(
+                    [
+                        "/usr/share/gz",
+                        *filter(None, os.environ.get("GZ_CONFIG_PATH", "").split(os.pathsep)),
+                    ]
+                )
+            ),
             GZ_SIM_SERVER_CONFIG_PATH=str(config),
             GZ_SIM_SYSTEM_PLUGIN_PATH=str(build / "src/modules/simulation/gz_plugins"),
             GZ_SIM_RESOURCE_PATH=os.pathsep.join(map(str, paths)),
@@ -263,10 +267,13 @@ def run(args):
             receipt["software_camera"] = {
                 k: env[k]
                 for k in (
-                    "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "GALLIVM_PERF",
+                    "LP_NUM_THREADS",
+                    "LP_NATIVE_VECTOR_WIDTH",
+                    "GALLIVM_PERF",
                     "MESA_SHADER_CACHE_DISABLE",
                 )
-                if k in env and (
+                if k in env
+                and (
                     (k.startswith("LP_") and env[k].isdecimal() and len(env[k]) <= 4)
                     or (k == "GALLIVM_PERF" and env[k] == "nopt")
                     or (
@@ -341,13 +348,28 @@ def run(args):
                 warmup = output / "render-warmup"
                 subprocess.run(  # noqa: S603
                     [
-                        sys.executable, "-m", "dronedream_agent_core.graphics.warmup",
-                        "--gz", "/usr/bin/gz", "--world", sitl.WORLD_NAME,
-                        "--flight-vehicle", vehicle_entity, "--camera", str(camera),
-                        "--source-sha256", digest, "--position", str(launch[0]),
-                        str(launch[1]), str(launch[2]+1), "--output", str(warmup),
+                        sys.executable,
+                        "-m",
+                        "dronedream_agent_core.graphics.warmup",
+                        "--gz",
+                        "/usr/bin/gz",
+                        "--world",
+                        sitl.WORLD_NAME,
+                        "--flight-vehicle",
+                        vehicle_entity,
+                        "--camera",
+                        str(camera),
+                        "--source-sha256",
+                        digest,
+                        "--position",
+                        str(launch[0]),
+                        str(launch[1]),
+                        str(launch[2] + 1),
+                        "--output",
+                        str(warmup),
                     ],
-                    check=True, timeout=120,
+                    check=True,
+                    timeout=120,
                     env={**env, "PYTHONPATH": os.pathsep.join(sys.path)},
                 )
                 info = json.loads((warmup / "receipt.json").read_text())

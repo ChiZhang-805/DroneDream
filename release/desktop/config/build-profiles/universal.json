@@ -112,7 +112,7 @@
   "integratedWorkspaceUiContract": {
     "contractId": "dronedream-universal-integrated-workspaces/v2",
     "manifest": "release/desktop/config/universal/workspaces.json",
-    "sha256": "5fee69a5eb9fd9caa142a371e2436eff1ee6b6e63dd5f9d07b2530a9c0883e1d",
+    "sha256": "47d3593cb11000a1d003ff4c6723987b4670bdf65f23296a9f84e52280b98c87",
     "sourceFileCount": 12,
     "workspaceModes": [
       "sim",

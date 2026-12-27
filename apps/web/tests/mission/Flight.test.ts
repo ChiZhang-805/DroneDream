@@ -75,6 +75,9 @@ describe("flight activities",()=>{
         const p=new Pilot(w,defaults);
         const {cmd}=request(w,p.s,p.c,"去识别钟楼，然后回来");
         expect(cmd).toMatchObject({kind:"go",stops:[{identify:"Clock tower"}]});
+        expect(request(w,p.s,p.c,"Identify the clock tower and return home").cmd).toMatchObject(cmd!);
+        expect(request(w,p.s,p.c,"别去识别钟楼，回来").cmd).toEqual({kind:"home"});
+        expect(request(w,p.s,p.c,"不要去钟楼，identify the clock tower").cmd).toBeUndefined();
         p.command(cmd!);
         let attempts=0;
         for(let i=0;i<120*80;i++){

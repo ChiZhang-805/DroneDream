@@ -129,7 +129,7 @@
     },
     {
       "path": "apps/web/src/router.tsx",
-      "sha256": "9b193be97c8d0f6ead082aead9762dd0c3c39f546613ee0264c4ab25140a95bc",
+      "sha256": "094bc88ff61b13bb713149c96c16e64adb2c1b62be13534e560c4a1e52794bbf",
       "donorEdition": "universal",
       "donorBlob": "307f4e0784ff125f883031daefe7d2c1cd4ea7dc",
       "integration": "semantic-universal-workspace-routing-and-shared-locale"
