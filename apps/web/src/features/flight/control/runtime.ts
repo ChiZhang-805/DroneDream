@@ -4,7 +4,7 @@ import { Clock, Pilot, type Command, type Config, type State, type World } from 
 type Receipt = {id:number; ok:boolean};
 export type Frame = { reuseScans?:boolean; receipt?: Receipt; s: State; seconds: number; wall: number; gaps: number; stamp?: number; epoch?: number };
 export type Init = { kind: "init"; world: World; config: Config; state?: State; epoch?: number; paused?: boolean };
-type Trial = { kind:"survey"; world:World; config:Config } | { kind:"trial"; world: World; config: Config; tuning: number[]; goal: string; route?:ReturnType<typeof course> };
+type Trial = { kind:"survey"; world:World; config:Config; formation?:boolean } | { kind:"trial"; world: World; config: Config; tuning: number[]; goal: string; route?:ReturnType<typeof course> };
 let pilot: Pilot | undefined;
 let clock = new Clock();
 let last = 0;
@@ -40,7 +40,7 @@ function update(now: number, force = false, receipt?:Receipt) {
 self.onmessage = ({ data }: MessageEvent<Init | (Command & {ticket?:number}) | Trial>) => {
   const now = performance.now();
   if(data.kind==="survey"){
-    if(!pilot) postMessage(survey(data.world,data.config));
+    if(!pilot) postMessage(survey(data.world,data.config,data.formation));
     return;
   }
   if (data.kind === "trial") {

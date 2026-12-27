@@ -3,6 +3,11 @@ import {elevation, limit, roof, type Atlas} from "./atlas";
 // Local metres, east / north / up. The renderer alone converts to Three axes.
 export type Point = { x: number; y: number; z: number };
 export type Place = Point & { name: string; en: string; distance: number; overview?:boolean; facing?:number };
+// Generated sites keep their stable English keys in saved trips and
+// photos, even when the only meaningful name is in the user's language.
+export function placeName(place:Pick<Place,"name"|"en">,zh:boolean) {
+  return (zh || /^Landmark [0-9]+$/.test(place.en)) && place.name ? place.name : place.en;
+}
 export type Field = { atlas?:Atlas; ceiling?:number; x: number; y: number; w: number; h: number; cells: Float32Array };
 export const point = (x = 0, y = 0, z = 0): Point => ({ x, y, z });
 export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -257,7 +262,16 @@ export type Viewpoint = {
   fov:number;
   body:boolean;
 };
+export const landmarks=[
+  ["钟楼","Clock tower"],["步行桥","Footbridge"],["灯塔","Beacon"],["风车","Windmill"],
+] as const;
+export type Landmark=typeof landmarks[number][1];
+export const identifySite=(name?:string)=>landmarks.find(([zh,en])=>name===zh || name===en)?.[1];
+
 export type Stop = Point & {
+  identify?:Landmark;
+  observed?:Landmark;
+  pace?:number;
   viewpoint?:Viewpoint;
   crop?:number;
   dwell?: number;
@@ -297,6 +311,12 @@ export function nearPlace(places: Place[], p: Point) {
   if (candidates.length>1 && candidates[1].score-candidates[0].score<.15) return;
   return candidates[0]?.place;
 }
+// Plan far enough back for the building's own outer wall to pass the
+// same identity check as small buildings, including one grid cell of error.
+const subjectFraction=.72;
+export function buildingDistance(radius:number) {
+  return Math.max(15,radius+7,Math.ceil((radius+1)/subjectFraction));
+}
 // Aim just outside the visible facade. An unrelated foreground wall
 // cannot stand in for a distant landmark.
 export function surface(f:Field, eye:Point, target:Point, radius:number) {
@@ -306,7 +326,7 @@ export function surface(f:Field, eye:Point, target:Point, radius:number) {
     const p=mix(eye,target,d/span);
     if (height(f,p.x,p.y,0,p.z)>=p.z) {
       const look=mix(eye,target,(d-.5)/span);
-      return flat(look,target)<=radius*.72 && d>=3.5 ? look : undefined;
+      return flat(look,target)<=radius*subjectFraction && d>=3.5 ? look : undefined;
     }
   }
   return target;
@@ -330,8 +350,16 @@ export function vantage(f: Field, start: Point, target: Point & Pick<Place,"over
       if (!look) continue;
       const score = q.z + Math.abs(delta) * 20 + extra + 0.12 * flat(q, start) + flat(look, target) * 0.15;
       if (score < cost) {
+        // The optical centre is above the vehicle origin. A single visible
+        // ray through railings is not enough to frame the requested subject.
+        const eye=point(q.x,q.y,q.z+.17);
+        if(!visible(f,eye,look))continue;
+        const coverage=framing(f,eye,look,[],[]);
+        if(coverage<45)continue;
+        const adjusted=score+Math.max(0,67-coverage)*.5;
+        if(adjusted>=cost)continue;
         best = { ...q, look };
-        cost = score;
+        cost = adjusted;
       }
     }
   }

@@ -1,15 +1,35 @@
+import {codebook,network} from "../models/infer";
+import layout from "../models/layout.json";
+import districts from "../models/districts.json";
+import infill from "../models/infill.json";
+
+const parcelWidth=12;
+export const planning={
+  saved:network(["存档布局","Saved layouts"],layout.original,8,1),
+  layout:network(["区域布局","District layout"],layout.spatial,8,1),
+  blocks:network(["街区结构","Block geometry"],districts.layers,parcelWidth,3*64,()=>
+    districts.grids?.length===64 && districts.grids.every(grid=>
+      grid?.length===16*16 && codebook(grid,parcelWidth))),
+  fill:network(["相邻地块补全","Neighbour infill"],infill.layers,4*parcelWidth,parcelWidth)
+};
+
 // Shared by the simulator worker and the renderer. All geometry is expressed
 // in east/north/up metres. No closures, Three objects or random state on the wire.
 export type Form="box"|"orb"|"drum"|"cone"|"gem"|"roof"|"hoop";
 export type Finish="matte"|"glass"|"light"|"metal"|"water"|"leaf"|"brick"|"wood";
 export type Part=[Form,number,number,number,number,number,number,string,number?,Finish?,number?,number?,number?,number?,number?,number?,number?];
 type Family="village"|"city"|"grove";
-export type Motif={name:string;family?:Family;neighbours?:Family;parts:Part[];asset?:string;spaced?:boolean;facing?:number;lift?:number;float?:number;rare?:boolean;anchor?:number;reach?:number;inverted?:boolean;island?:boolean;cascade?:1|-1};
+export type Motif={name:string;family?:Family;neighbours?:Family;parts:Part[];asset?:string;spaced?:boolean;facing?:number;lift?:number;float?:number;rare?:boolean;anchor?:number;reach?:number;inverted?:boolean;island?:boolean;cascade?:1|-1;dial?:boolean};
+// The minute hand carries the dial's twelve ticks. Count the rendered pieces
+// against the scene budget without serializing 24 individual coordinates.
+const dialTicks=(m:Motif,p:Part)=>m.dial && p[0]==="box" && p[9]==="metal" &&
+  p[3]===15.24 && p[6]===1.74 && Math.abs(p[2])===3.94 &&
+  !m.parts.some(q=>q?.[0]==="orb" && Math.abs(q[2])===3.865);
 export type Design={
   title:string; sky:string; horizon:string; ground:string; accent:string;
   ink:number; gloss:number; haze:number; water:number; cover:number; relief:number;
-  watershed?:boolean;habitat?:boolean;slope?:number;motifs:Motif[];foliage?:string;broadleaf?:boolean;
-  street?:number;cloudSea?:boolean;orbital?:boolean;aurora?:boolean;flock?:boolean;next?:Design;
+  districts?:boolean;spatial?:boolean;basins?:boolean;skyline?:number[];watershed?:boolean;habitat?:boolean;slope?:number;motifs:Motif[];foliage?:string;broadleaf?:boolean;
+  parcels?:boolean;infill?:boolean;street?:number;cloudSea?:boolean;orbital?:boolean;aurora?:boolean;flock?:boolean;next?:Design;
 };
 export type Atlas={seed:number;design:Design;density:number};
 export type Block={
@@ -20,6 +40,9 @@ export type Block={
   leaded?:boolean;
   crag?:boolean;
   arc?:number;
+  site?:{x:number;y:number};
+  crossing?:boolean;
+  hand?:number;
 };
 export const span=96;
 export const sector=(x:number)=>Math.floor((x+span/2)/span);
@@ -65,7 +88,7 @@ export function design(input:unknown):Design|undefined {
       seen.add(identity);
       const repeat=part[10]??1;
       if(p[3]+(repeat-1)*(p[13]??0)<0) return;
-      budget+=repeat*(p[0]==="hoop"?24:1);
+      budget+=repeat*(p[0]==="hoop"?24:dialTicks(m,part)?13:1);
       if(budget>384) return;
       parts.push(part);
     }
@@ -74,6 +97,7 @@ export function design(input:unknown):Design|undefined {
     if(m.asset!==undefined && (typeof m.asset!=="string" || !/^[a-f0-9]{64}$/.test(m.asset) ||
       parts.length!==1 || parts[0][0]!=="box" || parts[0].length!==8)) return;
     motifs.push({name:m.name,parts,...(m.asset?{asset:m.asset}:{}),
+      ...(m.dial===true && !m.asset?{dial:true}:{}),
       ...(m.asset && bounded(m.facing,-Math.PI,Math.PI)?{facing:m.facing}:{}),
       ...(m.cascade===1 || m.cascade===-1?{cascade:m.cascade}:{}),
       ...(m.inverted===true?{inverted:true}:{}),...(m.island===true?{island:true}:{}),
@@ -96,6 +120,13 @@ export function design(input:unknown):Design|undefined {
     ink:number(a.ink,0),gloss:number(a.gloss,.25),haze:number(a.haze,.32),
     water:number(a.water,0),cover:number(a.cover,.36),relief:number(a.relief,.42),
     ...(paint(a.foliage)?{foliage:a.foliage}:{}),
+    ...(a.districts===true?{districts:true}:{}),
+    ...(a.districts===true&&a.spatial===true?{spatial:true}:{}),
+    ...(a.districts===true&&a.spatial===true&&a.basins===true?{basins:true}:{}),
+    ...(a.parcels===true?{parcels:true}:{}),
+    ...(a.parcels===true && a.infill===true?{infill:true}:{}),
+    ...(Array.isArray(a.skyline) && a.skyline.length===8 && a.skyline.every(v=>bounded(v,0,1))?
+      {skyline:a.skyline.slice()}:{}),
     ...(a.broadleaf===true?{broadleaf:true}:{}),
     ...(a.watershed===true?{watershed:true}:{}),
     ...(a.habitat===true?{habitat:true}:{}),...(bounded(a.slope,.15,1.7)?{slope:a.slope}:{}),motifs,...(next?{next}:{})};
@@ -163,7 +194,8 @@ function mark(t:Tile,b:Block) {
 
 function assemble(m:Motif,group:number) {
   const out:Block[]=[];
-  for(const [form,x,y,z,w,d,h,color,yaw=0,finish="matte",count=1,dx=0,dy=0,dz=0,spin=0,bend=0,taper=1] of m.parts) {
+  for(const part of m.parts) {
+    const [form,x,y,z,w,d,h,color,yaw=0,finish="matte",count=1,dx=0,dy=0,dz=0,spin=0,bend=0,taper=1]=part;
     let east=x,north=y;
     for(let i=0;i<count;i++){
       const a=(yaw+i*spin)*Math.PI/180;
@@ -171,7 +203,14 @@ function assemble(m:Motif,group:number) {
       const base={form,...(m.family==="grove" && form==="drum" && z>0?{fork:true}:{}),...(m.asset?{asset:m.asset}:{}),x:east,y:north,z:z+i*dz,w:w*f,d:d*f,h:h*f,yaw:a,color,finish,wave:0,phase:0,group};
       east+=dx*Math.cos(angle)-dy*Math.sin(angle);
       north+=dx*Math.sin(angle)+dy*Math.cos(angle);
-      if(form!=="hoop") out.push(base);
+      if(m.dial && form==="box" && finish==="metal" && z===15.24 && (h===1.74 || h===1.28)){
+        out.push({...base,hand:Math.sign(y)*(h===1.74?1:12)});
+        if(dialTicks(m,part)) for(let hour=0;hour<12;hour++){
+          const theta=hour*Math.PI/6,size=hour%3===0?.22:.125;
+          out.push({...base,form:"orb",x:base.x+1.94*Math.sin(theta),y:Math.sign(y)*3.865,
+            z:base.z+1.94*Math.cos(theta)-size/2,w:size,d:.10,h:size});
+        }
+      } else if(form!=="hoop") out.push(base);
       else for(let j=0;j<24;j++) {
         const theta=j*Math.PI/12,along=Math.cos(theta)*base.w*.5;
         const thick=Math.max(base.d,Math.max(base.w,base.h)*.14);
@@ -244,9 +283,55 @@ export function spires(height:number,seed:number):Part[]{
   return parts;
 }
 
+// One code covers 32 metres, one neighbourhood covers 512. Generated
+// codes carry the street pattern. Coordinate noise varies each individual
+// parcel without depending on tile cache order, frame rate or camera pose.
+function neighbourhood(seed:number,east:number,north:number,urban:boolean){
+  const i=Math.floor(east/16),j=Math.floor(north/16);
+  const roll=seedFor(seed^0x29321,i,j);
+  const grid=districts.grids[(urban?32:0)+roll%32];
+  // Reflect both axes together with the parcel addresses. Keep the
+  // meaning of the facade width and depth intact under reflection.
+  const u=east-i*16,v=north-j*16;
+  return grid[(roll&32?15-v:v)*16+(roll&64?15-u:u)];
+}
+export function parcel(seed:number,x:number,y:number,urban:boolean,complete=false) {
+  const east=Math.floor(x/32),north=Math.floor(y/32);
+  const code=neighbourhood(seed,east,north,urban);
+  // Share a low-frequency component across edges, including the four
+  // corners. Never use the order in which the renderer requested tiles.
+  const neighbours=[[-1,0],[1,0],[0,1],[0,-1]].map(([dx,dy])=>
+    neighbourhood(seed,east+dx,north+dy,urban));
+  const jitter=randomAt(seed^0xd3fb,east,north);
+  const empty=code.every(c=>c===0);
+  // Infer from immutable source codes only. The network saw north-up
+  // rasters in training, so row +1 corresponds to south in ENU.
+  const [west,right,up,south]=neighbours;
+  const fill=complete && neighbours.some(row=>row.some(Boolean)) ?
+    planning.fill.predict([...west,...right,...south,...up].map(v=>v/32)):undefined;
+  const latent=code.map((c,k)=>{
+    const noise=jitter()+jitter()+jitter()-1.5;
+    if(fill) return (empty?fill[k]:.76*c/32+.24*fill[k])+noise*(empty?.88:.4);
+    return (.8*c+.05*neighbours.reduce((n,a)=>n+a[k],0))/32+noise*(empty?1.5:.4);
+  });
+  const field=planning.blocks.predict(latent);
+  let h=0,pitch=0,area=0,wide=0,deep=0;
+  for(let n=0;n<64;n++){
+    const w=Math.max(0,Math.min(1,(field[n]+1)*.5));
+    area+=w;
+    h+=w*101**Math.max(0,Math.min(1,(field[64+n]+1)*.5));
+    pitch+=w*Math.max(0,Math.min(1,(field[128+n]+1)*.5));
+    wide+=w*((n%8)-3.5)**2;
+    deep+=w*(Math.floor(n/8)-3.5)**2;
+  }
+  return {height:Math.max(3,h/Math.max(.01,area)-1),slope:pitch/Math.max(.01,area),
+    coverage:(empty?.25:1)*area/64,aspect:Math.max(.78,Math.min(1.27,Math.sqrt((1+wide)/(1+deep))))};
+}
+type Parcel=ReturnType<typeof parcel>;
+
 // Give each parcel its own random stream so the number of windows cannot
 // move neighbours or landing corridors. All trim goes through mark().
-function residence(m:Motif,x:number,y:number,phase:number,habitat=false):Part[]{
+function residence(m:Motif,x:number,y:number,phase:number,habitat=false,lot?:Parcel):Part[]{
   const rand=randomAt(Math.floor(phase*1e6),Math.floor(x),Math.floor(y));
   const pick=(colors:string[])=>colors[Math.floor(rand()*colors.length)];
   const urban=m.family==="city";
@@ -328,7 +413,7 @@ function residence(m:Motif,x:number,y:number,phase:number,habitat=false):Part[]{
       p.push(["box",a-w/2+.27,facade-.18,z,.19,.4,height,"#e2ded6",0,"metal",fins,(w-.54)/(fins-1)]);
       return top+.32;
     }
-    const pitch=1.35+rand()*1.46;
+    const pitch=lot?Math.max(.72,Math.min(3.35,(d+1.14)*.5*lot.slope*1.65)) : 1.35+rand()*1.46;
     box(a,b,top,w+.86,d+.89,.23,trim,"wood");
     p.push(["roof",a,b,top+.23,w+1.05,d+1.14,pitch,tiles]);
     if(rand()<.62){
@@ -338,8 +423,9 @@ function residence(m:Motif,x:number,y:number,phase:number,habitat=false):Part[]{
     }
     return top+pitch+.23;
   };
-  const width=8+rand()*6,depth=6.4+rand()*4.2;
-  const floors=urban?2+Math.floor(rand()*5):1+Math.floor(rand()*2.3);
+  const width=(8+rand()*6)*(lot?.aspect??1),depth=(6.4+rand()*4.2)/(lot?.aspect??1);
+  const floors=lot?Math.max(urban?2:1,Math.min(urban?7:3,Math.round(lot.height/3.35))):
+    urban?2+Math.floor(rand()*5):1+Math.floor(rand()*2.3);
   const high=wing(0,0,0,width,depth,floors,true);
   if(urban){
     const setback=rand()<.7?wing(width*.08,0,high,width*.73,depth*.76,2+Math.floor(rand()*5),false):high;
@@ -351,14 +437,14 @@ function residence(m:Motif,x:number,y:number,phase:number,habitat=false):Part[]{
   return p;
 }
 
-function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:number,phase:number,landmark:boolean,vary:boolean,habitat=false){
+function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:number,phase:number,landmark:boolean,vary:boolean,habitat=false,lot?:Parcel){
   const build=!landmark && m.family && !m.asset;
   if(build && m.family!=="grove") {
     const lane=.12*Math.sin(x/147+y/95);
     turn=Math.round(turn/(Math.PI/2))*Math.PI/2+lane;
   }
   const layout=m.family==="grove"?grove:residence;
-  const parts=assemble(build?{...m,parts:layout(m,x,y,phase,habitat)}:m,index);
+  const parts=assemble(build?{...m,parts:layout(m,x,y,phase,habitat,lot)}:m,index);
   // Vary the proportions of a whole residence, including its window bays,
   // instead of moving windows independently of their supports.
   if(!build && !landmark && !m.asset && vary && parts.some(b=>b.form==="roof") && parts.every(b=>!b.yaw)) {
@@ -389,6 +475,10 @@ function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:n
   const lift=Math.max((m.lift??0)+variation,wave+(m.inverted?5:m.island?14:0));
   if(m.island && m.inverted && landmark) scale=Math.min(scale,16/(top-z));
   scale=Math.min(scale,24/(r-l),24/(f-b),(roof-lift-wave-(m.island && m.inverted?4:0))/(top-z));
+  const deck=parts[0];
+  const bridge=!lift && !m.asset && deck.form==="box" && deck.w===26 && deck.d===5 &&
+    deck.h===.62 && /^(步行桥|Footbridge)$/.test(m.name);
+  if(bridge) deck.crossing=true;
   for(const a of parts) {
     a.x=x+(a.x-(l+r)/2)*scale;a.y=y+(a.y-(b+f)/2)*scale;
     a.z=lift+(m.inverted?top-a.z-a.h:a.z-z)*scale;
@@ -401,6 +491,7 @@ function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:n
     if(m.family==="city" && a.finish==="glass" && m.parts[0][0]==="drum")a.leaded=true;
     if(a.finish==="water" && a.h>2*Math.max(a.w,a.d) && m.cascade) a.flow=m.cascade;
     a.wave=wave;a.phase=phase;
+    if(landmark) a.site={x,y};
     t.blocks.push(a);mark(t,a);
   }
   // Grow the support from the envelope after fitting the building. The rim
@@ -449,8 +540,10 @@ function place(t:Tile,m:Motif,index:number,x:number,y:number,scale:number,turn:n
     }
   }
   t.sites.push({x,y,z:Math.max(.5,lift+(top-z)*scale*.54),name:m.name,
-    ...(m.asset && (m.facing!==undefined || top-z<.55*Math.max(r-l,f-b))?{overview:true}:{}),
+    ...((m.asset && m.facing!==undefined) || (m.asset || m.spaced) && top-z<.55*Math.max(r-l,f-b)
+      ?{overview:true}:{}),
     ...(m.asset && landmark && !m.inverted && m.facing!==undefined?{facing:m.facing}:{}),
+    ...(bridge && landmark?{facing:Math.PI-.35}:{}),
     distance:Math.max(10,Math.max(r-l,f-b)*scale*.64+7)});
 }
 
@@ -522,13 +615,27 @@ function create(a:Atlas,i:number,j:number):Tile {
     const siteX=x+east+(hero?0:rng()*5-2.5);
     const siteY=y+north+(hero||north===-36?0:rng()*2-1);
     const belt=.5+.27*Math.sin(siteX/147+a.seed%991)+.23*Math.cos(siteY/116+siteX/218);
+    // Sample continuous neighbourhoods in world coordinates. Feature order
+    // matches district() in guidance.py. Never re-roll a saved legacy tile.
+    const wet=a.design.water*(.55+.45*Math.cos(siteY/73+a.seed%91));
+    const grade=relief*(.5+.5*Math.sin(siteX/68+siteY/52));
+    const road=(a.design.street??.35)*(.6+.4*Math.cos(siteX/32));
     let n=anchors.get(k),score=-Infinity;
     if(!hero) for(const id of k===featured?spaced:common) {
       const bias=motifs[id].reach??(id+.5)/motifs.length;
-      const weight=rng()*.68-Math.abs(bias-belt);
+      const family=motifs[id].neighbours??motifs[id].family;
+      // Layout decisions affect collisions. Existing recipes retain the exact
+      // weights with which they were created, including the second district.
+      const preference=a.design.districts?(a.design.spatial?planning.layout:planning.saved).predict([belt,bias,wet,grade,road,cover,
+        Number(family==="grove"),Number(family==="city")])[0]:-Math.abs(bias-belt);
+      const weight=rng()*.68+preference;
       if(weight>score){score=weight;n=id;}
     }
-    if(n!==undefined && (hero || k===featured || (!centre && rng()<(.085+.14*belt)*a.density && (east!==0 || rng()<.3)))) {
+    const family=n===undefined?undefined:motifs[n].neighbours??motifs[n].family;
+    const lot=a.design.parcels && !hero && !centre && (family==="city" || family==="village")?
+      parcel(a.seed,siteX,siteY,family==="city",a.design.infill):undefined;
+    const density=lot ? .068+.065*belt+.31*lot.coverage : .085+.14*belt;
+    if(n!==undefined && (hero || k===featured || (!centre && rng()<density*a.density && (east!==0 || rng()<.3)))) {
       // Far districts grow related smaller structures, never another copy
       // of a unique landmark. Local changes do not advance another tile's RNG.
       // A generated inn remains a landmark. Ordinary parcels still produce
@@ -536,7 +643,11 @@ function create(a:Atlas,i:number,j:number):Tile {
       const source=motifs[n];
       const motif=source.neighbours && !hero && k!==featured ?
         {...source,asset:undefined,family:source.neighbours} : source;
-      place(t,motif,n,siteX,siteY,hero?1:.46+belt*.42+rng()*.43,hero?0:rng()*Math.PI*2,rng()*6.28,hero,a.design.slope!==undefined,a.design.habitat);
+      const profile=a.design.skyline;
+      const band=Math.min(7,Math.max(0,Math.floor((siteX-x+48)/12)));
+      const scale=hero?1:.46+belt*.42+rng()*.43;
+      const silhouette=profile ? Math.min(1.3,scale*(.68+.57*profile[band])) : scale;
+      place(t,motif,n,siteX,siteY,silhouette,hero?0:rng()*Math.PI*2,rng()*6.28,hero,a.design.slope!==undefined,a.design.habitat,lot);
     } else if(!centre && !common.length && !spaced.length && east && rng()<.16*a.density) {
       // A world made entirely of unique monuments still has a hinterland.
       // Carry a material and a silhouette outwards without cloning the subject.

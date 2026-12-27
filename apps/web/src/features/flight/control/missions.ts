@@ -1,6 +1,10 @@
 import {
   flat,
   nearPlace,
+  placeName,
+  identifySite,
+  framing,
+  occluded,
   surface,
   height,
   mix,
@@ -16,6 +20,49 @@ import {
 import {nearby,span} from "../world/atlas";
 import {device,offlineIntent,type Inference} from "../world/mind";
 import type { Command, Config, State, World } from "./pilot";
+import directions from "../models/directions.json";
+import {network} from "../models/infer";
+
+const phasesPerTrip=8;
+const actionCount=9;
+const vocabulary=new Map(directions.words.map((word,i)=>[word,i]));
+export const language={
+  pace:network(["指令与分段航速","Instruction pacing"],directions.layers,
+    directions.words.length*4,phasesPerTrip*actionCount,()=>
+      vocabulary.size===directions.words.length && directions.words[0]==="<pad>" &&
+      directions.words[1]==="<unknown>" && directions.words.every(word=>typeof word==="string" && !!word.trim()))
+};
+
+// Distilled from eight action distributions. Only suggest a cruise cap after
+// the mission parser has resolved the actual objects, exclusions and return.
+export function phrasing(text:string){
+  const lexicon:Record<string,string>={
+    起飞:"take off",飞向:"fly towards",前往:"go to",飞到:"fly to",去:"go to",
+    然后:"then",再:"then",接着:"then",最后:"then",沿着:"along",上方:"above",
+    看看:"facing",观察:"facing",环绕:"around",绕:"around",穿过:"through",
+    左转:"turn left",右转:"turn right",视点:"turn",角度:"turn",侧面:"side",
+    返航:"go back",回来:"go back",返回:"go back",降落:"land",落地:"land",
+    树林:"trees",湖:"water",河:"water",桥:"bridge",楼:"building",路:"road",
+  };
+  const normalized=text.toLowerCase().replace(new RegExp(Object.keys(lexicon).join("|"),"g"),
+    word=>" "+lexicon[word]+" ");
+  const tokens=normalized.match(/[a-z]+(?:'[a-z]+)?|[0-9]+|[\u4e00-\u9fff]|[.,!?]/g)?.slice(0,256);
+  if(!tokens)return;
+  const ids=tokens.map(word=>Math.max(1,vocabulary.get(word)??1));
+  if(ids.filter(i=>i>1).length<Math.max(3,ids.length*.33))return;
+  const input=Array<number>(directions.words.length*4).fill(0);
+  for(const [i,id] of ids.entries()){
+    const k=Math.floor(i*4/ids.length)*directions.words.length+id;
+    input[k]=Math.min(2,input[k]+1);
+  }
+  const logits=language.pace.predict(input);
+  return Array.from({length:phasesPerTrip},(_,i)=>{
+    const phase=logits.slice(actionCount*i,actionCount*(i+1));
+    const scores=phase.map(z=>Math.exp(z-Math.max(...phase)));
+    // Lower forward probability indicates more turning or altitude changes.
+    return .85+.15*scores[0]/scores.reduce((a,b)=>a+b);
+  });
+}
 export type Job = {
   cmd?: Command;
   notice?: string;
@@ -42,7 +89,7 @@ export function quantities(raw: string) {
     return String(total + n) + (fraction ? "." + Array.from(fraction, digit).join("") : "");
   });
 }
-const negative = /不准|不要|(?<!特)别|无需|不用|取消|停止|禁止|不再|不想|不能|不许|不必|暂不|先不|不(?:回|去|拍|降|升|返|飞|停|绕|转)|\b(?:no|not|never|don't|stop|cancel|avoid|without)\b/i;
+const negative = /不准|不要|(?<![特识])别|无需|不用|取消|停止|禁止|不再|不想|不能|不许|不必|暂不|先不|不(?:回|去|拍|降|升|返|飞|停|绕|转|识别)|\b(?:no|not|never|don't|stop|cancel|avoid|without)\b/i;
 const returning = /回家|回去|回来|返回|返航|回起点|\b(?:return|home)\b/;
 const repeatView = /换.{0,3}(视点|角度|位置)|重新观察|重观|another angle|recheck/;
 const orbit = /环绕|绕|一圈|\borbit\b/;
@@ -91,6 +138,11 @@ function landmarks(w: World, clauses: string[]) {
   return {catalog,instructions};
 }
 
+export const fieldCommands={
+  cross:/^(?:穿过云海|穿越云海|去云海彼岸|飞到彼岸|cross the clouds|cross the portal)[。!！.]?$/i,
+  frame:/^(?:寻找最佳机位|最佳机位拍照|find best shot|frame this)[。!！.]?$/i,
+  search:/^(?:搜寻未拍地标|巡检未拍地标|survey unphotographed landmarks)[。!！.]?$/i,
+};
 export function request(
   w: World,
   s: State,
@@ -102,7 +154,7 @@ export function request(
 ): Job {
   const field = w.field,
     home = s.armed ? s.origin : s.p;
-  const name = (a: World["places"][number]) => (c.zh ? a.name : a.en);
+  const name = (a: World["places"][number]) => placeName(a,c.zh);
   const fail = (zh: string, en: string) => ({ notice: c.zh ? zh : en });
   const no = fail("没有满足净空和视线要求的观察点", "No clear viewpoint for this target");
   const stops: Stop[] = [];
@@ -226,12 +278,52 @@ export function request(
     .replace(/^(?:请)?再?(低|高)一点$/, (_, word: string) => "飞"+word+"2米");
   const unclear = () => fail("请确认要执行的动作和目标，当前任务保持不变。", "Please clarify the action and target. The mission is unchanged.");
   if (!raw || raw.length > 1000) return unclear();
+  // A compound return still means landing at launch. Resolve the complete
+  // instruction before landmark matching or splitting the two actions.
+  if(!blind && /^(?:(?:please )?(?:return(?: home| to base)?|go home)(?:,\s*|\s+)(?:(?:and|then|and then) )?land(?: now)?|(?:请|现在|立即|马上)?(?:返航|返回起点|回家|回到起点)[，,\s]*(?:然后|并|再)?(?:降落|落地))[.。！!]*$/.test(raw))
+    return {cmd:{kind:"home"}};
+  // Deliberate commands only. In particular, a portal reference in a
+  // description or a cancellation is not authority to replace an active route.
+  if (fieldCommands.cross.test(raw)) {
+    if(!field.atlas?.design.next) return fail("当前世界没有彼岸","This world has no crossing");
+    const far=s.p.y>=span*1.5;
+    const destinations=w.places.filter(q=>far?q.y<span:q.y>=span*1.5);
+    for(const p of destinations.sort((a,b)=>flat(a,s.p)-flat(b,s.p))){
+      if(add(p,p.distance,name(p)))return go(false);
+    }
+    return no;
+  }
+  if(fieldCommands.frame.test(raw)){
+    if(!pin)return fail("先点选主体","Select a subject first");
+    const ranked=[];
+    for(let i=0;i<12;i++){
+      const q=vantage(field,s.p,pin,12,i*Math.PI/6);
+      if(!q?.look || occluded(q,q.look,w.actors,s.actors))continue;
+      const quality=framing(field,q,q.look,w.actors,s.actors);
+      if(quality<55 || !path(field,s.p,q,s.speedLimit))continue;
+      ranked.push({q,score:quality-.14*flat(q,s.p)-.25*Math.abs(q.z-pin.z-3)});
+    }
+    const best=ranked.sort((a,b)=>b.score-a.score)[0];
+    if(!best)return no;
+    stops.push({...best.q,shot:true});
+    return go(false);
+  }
+  if(fieldCommands.search.test(raw)){
+    const candidates=w.places.filter(p=>!visited.includes(p.en));
+    while(candidates.length && stops.length<4){
+      const from=stops.at(-1)??s.p;
+      candidates.sort((a,b)=>flat(from,a)-flat(from,b));
+      const site=candidates.shift()!;
+      if(add(site,site.distance,name(site)) && !path(field,from,stops.at(-1)!,s.speedLimit))stops.pop();
+    }
+    return stops.length?go():fail("没有尚未拍摄且可达的地标","No reachable unphotographed sites");
+  }
   if (w.map!=="haining" && /海宁|求真湖|启尔桥|\bhaining\b/.test(raw))
     return fail("当前地图不是海宁校区，请先切换地图。","Select the Haining campus map first.");
   if (/叫什么|什么楼|什么地方|这是什么|是哪|what (?:building|is)|which building/.test(raw)) {
     const selected = pin ?? s.lock ?? s.stops[0]?.look ?? s.done.at(-1)?.look;
     const place = selected && nearPlace(w.places,selected);
-    return place ? fail("地图标注附近为"+place.name+"，尚未做视觉确认。","Nearby map label · "+place.en+" (unconfirmed)")
+    return place ? fail("地图标注附近为"+place.name+"，尚未做视觉确认。","Nearby map label · "+placeName(place,false)+" (unconfirmed)")
       : fail("请点选建筑。无法根据当前地图确定名称。","Select a building. No unambiguous map label here.");
   }
   if (/^(?:回到|回去|刚才|上个|之前).*(?:视角|角度|机位|位置)|previous (?:view|angle)/.test(raw) && !negative.test(raw)) {
@@ -245,7 +337,9 @@ export function request(
   }
   if (/^(?:取消|停止)(?:当前|剩余|后面|全部)?(?:任务|飞行)$|^cancel mission$/.test(raw))
     return { cmd: { kind: "cancel" } };
-  const clauses = raw.split(/[,，。！!;；\n]|(?:然后|接着|最后|改为|但是|而是)|\b(?:then|instead|but)\b/).map(x => x.trim()).filter(Boolean);
+  // “换个角度再去乙” completes the observation at 甲. Keep the modifier
+  // with that stop, including when the speaker omits punctuation.
+  const clauses = raw.split(/[,，。！!;；\n]|(?:然后|接着|最后|改为|但是|而是)|(?<=角度|视点|位置|重观|观察|重拍)再(?=去|前往|飞到|飞向|飞往)|\b(?:then|instead|but)\b/).map(x => x.trim()).filter(Boolean);
   const withheld = clauses.filter(x => negative.test(x));
   const noShots = new Set<number>();
   let namedCount=0;
@@ -376,6 +470,12 @@ export function request(
     for (const stop of stops.slice(before)) {
       if (stop.review && /侧面|侧拍|side view/.test(clause)) stop.side=true;
       if (skipPhoto || transit) stop.shot = false;
+      if (/辨认|识别|认出|确认是不是|\b(?:identify|recognise|recognize)\b/i.test(clause)) {
+        const site=field.atlas && !w.indoor && identifySite(p.name);
+        if(!site || skipPhoto || transit)
+          return fail("此目标暂不支持独立看图识别，可改为拍照查看","Cannot identify this target visually. Try a photo instead.");
+        if(stop.shot)stop.identify=site;
+      }
       stop.pass = transit || (circleHere && !stop.shot);
       const hold = clause.match(/(?:停留|悬停|wait)\s*(\d+(?:\.\d+)?)\s*(?:秒|s)/);
       if (hold && !circleHere) stop.dwell = Math.min(90,Number(hold[1]));
@@ -384,6 +484,10 @@ export function request(
   }
   if (stops.length) {
     const video = !noPhoto && (director || /视频|video/.test(msg));
+    if(stops.length>1 && !slow && !fast && limit===undefined && !withheld.length){
+      const phases=phrasing(msg);
+      if(phases)stops.forEach((q,i)=>{q.pace=phases[Math.floor(phases.length*i/stops.length)];});
+    }
     return {
       ...(s.armed && !noHome && !homeward && /临时|顺路|插入|再继续原任务|detour|on the way/.test(msg)
         ? { cmd: {kind:"insert" as const, stops} }
@@ -606,7 +710,7 @@ export function itinerary(w: World, s: State, c: Config, trip: Itinerary): Job {
   for (const { place,action,dwell,count,side } of trip.steps) {
     const target = w.places.find(q => q.en === place);
     if (!target) return fail;
-    const name = c.zh ? target.name : target.en;
+    const name = placeName(target,c.zh);
     const clause = action === "orbit" ? "orbit "+place : action === "pass" ? "pass by "+place
       : action === "review" ? place+" recheck" : place;
     const job = request(w,{...s,p:start},c,clause+(count?" "+count+" photos":"")+(side?" side view":""));

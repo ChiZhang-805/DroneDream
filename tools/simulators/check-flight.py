@@ -131,6 +131,8 @@ def timing(pairs):
         "realtime_factor": ratio,
         "one_second_windows": rates,
         "max_wall_gap_s": max(gaps),
+        "max_gap_at_s": pairs[gaps.index(max(gaps))][0] - pairs[0][0],
+        "worst_window": max(range(len(rates)), key=lambda i: abs(rates[i] - 1), default=None),
         "duplicate_stamps": duplicates,
         "clock_reversals": reversals,
         "stable": len(rates) >= 5
@@ -142,6 +144,8 @@ def timing(pairs):
 
 
 def run(args):
+    if args.warmup and (not args.camera_source or args.camera_profile == "native"):
+        raise ValueError("Render warmup requires a source-bound camera profile")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     px4_root = Path("/opt/PX4-Autopilot")
@@ -211,7 +215,7 @@ def run(args):
 
             validate_camera_profile_choice(args.camera_profile, args.camera_source)
             overlay = root / "control"
-            prepare_camera_profile(
+            prepared = prepare_camera_profile(
                 source_models=models,
                 output=overlay,
                 expected_source_sha256=args.camera_source,
@@ -220,12 +224,31 @@ def run(args):
             paths.insert(0, overlay / "models")
         receipt["camera_profile"] = args.camera_profile
         receipt["camera_source"] = args.camera_source
+        if args.camera_profile == "responsive-control":
+            # This isolated check consumes Gazebo RGB/depth topics directly.
+            # Do not additionally encode and broadcast a second H.264 stream.
+            server = parse_xml(config)
+            streams = server.findall(".//plugin[@filename='libGstCameraSystem.so']")
+            for parent in server.findall(".//plugins"):
+                for plugin in streams:
+                    if plugin in parent:
+                        parent.remove(plugin)
+            if streams:
+                config = root / "server.config"
+                server.write(config, encoding="utf-8")
+            receipt["unused_video_encoders_removed"] = len(streams)
         env = dict(
             os.environ,
             HEADLESS="1",
             PX4_GZ_STANDALONE="1",
             PX4_GZ_MODEL_NAME=vehicle_entity,
             PX4_SYS_AUTOSTART=str(args.airframe),
+            # ROS Jazzy exports only transport and message vendors. Resolve
+            # the installed simulator first, as the production adapter does.
+            GZ_CONFIG_PATH=os.pathsep.join(dict.fromkeys(
+                ["/usr/share/gz",
+                 *filter(None, os.environ.get("GZ_CONFIG_PATH", "").split(os.pathsep))]
+            )),
             GZ_SIM_SERVER_CONFIG_PATH=str(config),
             GZ_SIM_SYSTEM_PLUGIN_PATH=str(build / "src/modules/simulation/gz_plugins"),
             GZ_SIM_RESOURCE_PATH=os.pathsep.join(map(str, paths)),
@@ -239,8 +262,18 @@ def run(args):
             pace_camera(env, os.environ, args.camera_profile)
             receipt["software_camera"] = {
                 k: env[k]
-                for k in ("LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "GALLIVM_PERF")
-                if k in env and k not in os.environ
+                for k in (
+                    "LP_NUM_THREADS", "LP_NATIVE_VECTOR_WIDTH", "GALLIVM_PERF",
+                    "MESA_SHADER_CACHE_DISABLE",
+                )
+                if k in env and (
+                    (k.startswith("LP_") and env[k].isdecimal() and len(env[k]) <= 4)
+                    or (k == "GALLIVM_PERF" and env[k] == "nopt")
+                    or (
+                        k == "MESA_SHADER_CACHE_DISABLE"
+                        and env[k].lower() in {"true", "false", "0", "1"}
+                    )
+                )
             }
         clock_start = time.monotonic()
 
@@ -280,17 +313,47 @@ def run(args):
 
         try:
             rootfs, executable = sitl._prepare_isolated_px4_rootfs(px4_root, root)
+            render_env = env
+            if env.get("GALLIUM_DRIVER") == "d3d12":
+                from dronedream_agent_core.graphics.lifetime import (
+                    prepare_render_process_environment,
+                )
+
+                # Keep D3D12 alive for Ogre without loading it into PX4's
+                # small-stack work queues or into the telemetry client.
+                render_env, receipt["renderer_lifetime"] = prepare_render_process_environment(env)
             processes.append(
                 subprocess.Popen(  # noqa: S603 - explicit tool argv; no shell.
                     ["/usr/bin/gz", "sim", "-s", "-r", "--headless-rendering", str(world_path)],
                     cwd=world_path.parent,
-                    env=env,
+                    env=render_env,
                     stdout=gzlog,
                     stderr=gzlog,
                     start_new_session=True,
                 )
             )
             sitl._wait_for_world("gz", env, 90)
+            if args.warmup:
+                from dronedream_agent_core.graphics.warmup import warmup_receipt_ready
+
+                camera = Path(prepared["model_resource_root"]) / "OakD-Lite/model.sdf"
+                digest = prepared["receipt"]["profiled_model_sha256"]
+                warmup = output / "render-warmup"
+                subprocess.run(  # noqa: S603
+                    [
+                        sys.executable, "-m", "dronedream_agent_core.graphics.warmup",
+                        "--gz", "/usr/bin/gz", "--world", sitl.WORLD_NAME,
+                        "--flight-vehicle", vehicle_entity, "--camera", str(camera),
+                        "--source-sha256", digest, "--position", str(launch[0]),
+                        str(launch[1]), str(launch[2]+1), "--output", str(warmup),
+                    ],
+                    check=True, timeout=120,
+                    env={**env, "PYTHONPATH": os.pathsep.join(sys.path)},
+                )
+                info = json.loads((warmup / "receipt.json").read_text())
+                if not warmup_receipt_ready(info, source_sha256=digest, include_depth=False):
+                    raise RuntimeError("Camera preparation could not be verified")
+                stages.append("render-warmup")
             node.subscribe(Pose_V, topic, observe)
             sitl._create_gazebo_entity(
                 "gz", env, sdf_filename=vehicle_path, entity_name=vehicle_entity, world_pose=launch
@@ -483,6 +546,7 @@ if __name__ == "__main__":
     parser.add_argument("--airframe", type=int, default=4001)
     parser.add_argument("--realtime", action="store_true", help="Require measured 1x during flight")
     parser.add_argument("--camera-profile", default="native")
+    parser.add_argument("--warmup", action="store_true", help="Prepare RGB before vehicle spawn")
     parser.add_argument("--camera-source", help="Expected SHA256 of the source OakD-Lite model")
     parser.add_argument("--short-track", action="store_true")
     parser.add_argument("--instance", type=int, default=7)

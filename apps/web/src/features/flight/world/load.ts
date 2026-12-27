@@ -4,7 +4,7 @@ import { loadGeometry, disposeScene, loadAircraft, type CatalogMapGeometry } fro
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { isDesktopRuntime } from "../../../desktop/bridge";
 import { observerWorld, terrain } from "../../autonomy/observer";
-import { open, point, raster, traffic, type Field, type Lane, type Place } from "./space";
+import { buildingDistance, open, point, raster, traffic, type Field, type Lane, type Place } from "./space";
 import { recipe, title } from "./mind";
 import { build } from "./dream";
 import type { World } from "../control/pilot";
@@ -24,7 +24,9 @@ if (import.meta.env.DEV && typeof __LOCAL_CAMPUS__ !== "undefined" && __LOCAL_CA
 const campus: Place[] = import.meta.env.DEV
   ? [
       { name: "钟楼", en: "Clock tower", x: -0.688, y: 1.07, z: 36, distance: 26 },
-      { name: "图书馆", en: "Library", x: -35.226, y: 37.444, z: 12, distance: 42 },
+      // The outside of the circular library is 33–37 m from its centre.
+      // Leave room to see the facade rather than aiming over the roof.
+      { name: "图书馆", en: "Library", x: -35.226, y: 37.444, z: 10, distance: 56 },
       { name: "北教学楼A", en: "North A", x: 36.981, y: 121.354, z: 10, distance: 43 },
       { name: "北教学楼B", en: "North B", x: 46.613, y: 68.08, z: 9, distance: 40 },
       { name: "求真湖", en: "Lake", x: -223.354, y: 17.58, z: 1, distance: 46 },
@@ -39,13 +41,35 @@ function validGeometry(value:Partial<CatalogMapGeometry>|null): value is Catalog
     Array.isArray(value.primitives) && Array.isArray(value.nodes) && Array.isArray(value.edges);
 }
 export const mapName=(id:string)=>maps.find(m=>m[0]===id)??title(id);
+// Display names never change world addresses, stored geometry or route IDs.
+// Resolve older saves first so creating another world cannot relabel them.
+export function mapLabels(worlds:string[],custom:Record<string,string>,zh:boolean) {
+  const labels=new Map<string,string>();
+  const used=new Set<string>();
+  const locale=zh?2:1;
+  for(const id of [...maps.map(m=>m[0]),...worlds.slice().reverse()]){
+    if(labels.has(id))continue;
+    const builtIn=mapName(id)?.[locale];
+    if(!builtIn)continue;
+    let base=custom[id] || builtIn;
+    if(!custom[id] && used.has(base)){
+      const site=recipe(id)?.design?.motifs.find(m=>m.name!==base);
+      if(site)base+=" · "+site.name;
+    }
+    let label=base;
+    for(let i=2;used.has(label);i++)label=base+" ("+i+")";
+    labels.set(id,label);
+    used.add(label);
+  }
+  return labels;
+}
 export async function loadWorld(map: string, signal: AbortSignal) {
   const spec=recipe(map);
   if (spec) {
     signal.throwIfAborted();
     if(spec.design && (spec.design.relief>.04 || (spec.design.next?.relief??0)>.04)) {
       const {prepareRelief}=await import("./landscape");
-      await prepareRelief(signal);
+      await prepareRelief(signal,spec.design.basins?"basins":spec.design.spatial);
     }
     const result=build(spec);
     if("stream" in result.view && result.view.stream){
@@ -117,7 +141,7 @@ export async function loadWorld(map: string, signal: AbortSignal) {
         x,
         y,
         z: b.height_m * 0.68,
-        distance: Math.max(15, ...b.points.map(([u, v]) => Math.hypot(x - u, y - v) + 7)),
+        distance: buildingDistance(Math.max(...b.points.map(([u, v]) => Math.hypot(x - u, y - v)))),
       });
     }
     for (let i = 0; i < geometry.nodes.length && places.length < 8; i += Math.ceil(geometry.nodes.length / 8)) {

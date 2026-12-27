@@ -9,6 +9,7 @@ Optionally pass --vision with local openai/clip-vit-large-patch14 safetensors
 to compare the subject to four views of each candidate before refinement.
 By default load a sibling surface/surface.safetensors trained by surface.py if
 present. Use --surface for a custom path or --no-surface to disable it.
+Use --detail to select a matching thin-object specialist without replacing the base.
 No weights are downloaded at runtime. CPU mode uses at most six inference threads.
 """
 
@@ -995,7 +996,7 @@ def accelerated(scheduler):
 
 
 def load(root: Path, translator: Path | None, cpu: bool = False, vision: Path | None = None,
-         surface: Path | None = None):
+         surface: Path | None = None, detail: Path | None = None):
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     import torch
@@ -1039,7 +1040,7 @@ def load(root: Path, translator: Path | None, cpu: bool = False, vision: Path | 
             from .surface import load_filter
         else:
             from surface import load_filter
-        denoise = load_filter(surface, device)
+        denoise = load_filter(surface, device, detail_path=detail)
     image_encoder = None
     if vision and not cpu:
         from transformers import CLIPVisionModelWithProjection
@@ -1173,6 +1174,7 @@ def main():
     filters = parser.add_mutually_exclusive_group()
     filters.add_argument("--surface", type=Path)
     filters.add_argument("--no-surface", action="store_true")
+    parser.add_argument("--detail", type=Path)
     parser.add_argument(
         "--cpu", action="store_true", help="Use the lighter CPU sampling schedule instead of CUDA",
     )
@@ -1187,7 +1189,10 @@ def main():
     local = args.weights.parent / "surface" / "surface.safetensors"
     if not args.no_surface and not args.surface and local.is_file():
         args.surface = local
-    generate = remember(load(args.weights, args.translator, args.cpu, args.vision, args.surface))
+    if args.detail and not args.surface:
+        parser.error("A detail specialist requires its base surface filter")
+    generate = remember(load(args.weights, args.translator, args.cpu, args.vision, args.surface,
+                             args.detail))
     lock = Lock()
     stopped = Event()
     last_use = monotonic()
@@ -1201,6 +1206,7 @@ def main():
                 "busy": lock.locked(),
                 "translator": bool(args.translator),
                 "surface": bool(args.surface),
+                "detail": bool(args.detail),
             }))
             return
         if socket.request.path != "/surface" or host != "127.0.0.1:17487":

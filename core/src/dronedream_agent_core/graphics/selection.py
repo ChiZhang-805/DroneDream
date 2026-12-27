@@ -25,6 +25,17 @@ def pace_camera(selected: dict[str, str], original: dict[str, str], profile: str
         # Avoid long first-use LLVM optimisation stalls during takeoff and
         # translation. This flag affects llvmpipe, never the PX4 clock.
         selected["GALLIVM_PERF"] = "nopt"
+    if (
+        active
+        and selected.get("GALLIUM_DRIVER") == "llvmpipe"
+        and selected.get("XDG_CACHE_HOME")
+        and selected["XDG_CACHE_HOME"] != original.get("XDG_CACHE_HOME")
+        and "MESA_SHADER_CACHE_DISABLE" not in original
+        and "MESA_SHADER_CACHE_DIR" not in selected
+    ):
+        # A per-flight cache is discarded on exit. Avoid cold shader writes
+        # while the software renderer is also servicing the two cameras.
+        selected.setdefault("MESA_SHADER_CACHE_DISABLE", "true")
 
 
 # 功能：

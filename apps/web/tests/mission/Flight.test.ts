@@ -1,24 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
+import {createElement} from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import {network,codebook,dense} from "../../src/features/flight/models/infer";
+import {Bundled} from "../../src/features/flight/Resources";
+import {FlightDetails} from "../../src/features/flight/Panels";
 import { Clock, defaults, Pilot, queueKey, equipment, interpolate, type World } from "../../src/features/flight/control/pilot";
 import { dist, point, height, path, visible, raster, opening, laneHeading, occluded, framing, nearPlace, surface, runner, sidestep } from "../../src/features/flight/world/space";
 import type { Lens } from "../../src/features/flight/view/camera";
 import { bind, bindPad, mapped, standard, stickValue, inputs, pilotAxes } from "../../src/features/flight/control/controls";
-import { changes, palette, sample, record, occupied } from "../../src/features/flight/library";
+import { changes, palette, sample, photoLabel, record, occupied } from "../../src/features/flight/library";
 import { compose, keyframe, Quality, reel, score, cuts } from "../../src/features/flight/view/replay";
-import { challengeReason, draft, planLocally, drawRoute, itinerary, readTrip, request, shareTrip, type Itinerary } from "../../src/features/flight/control/missions";
+import { challengeReason, draft, planLocally, drawRoute, itinerary, phrasing, readTrip, request, shareTrip, type Itinerary } from "../../src/features/flight/control/missions";
 import { survey, preference, train, course, demonstrations } from "../../src/features/flight/control/academy";
 
-import {address, canvasIntent, describeScene, localSubject, outline, climate, fabricColor, imagine, recipe, recognize, proximity, retina, shirt, suggest} from "../../src/features/flight/world/mind";
+import {address, canvasIntent, describeScene, localSubject, outline, climate, imagine, recipe, shirt, suggest} from "../../src/features/flight/world/mind";
+import {appearance, identify, fabricColor, recognize, proximity, retina} from "../../src/features/flight/view/vision";
 import {build} from "../../src/features/flight/world/dream";
-import {passage, design, elevation, limit, resident, sector, span, tile, windowGrid, type Atlas} from "../../src/features/flight/world/atlas";
-import {Vector3} from "three";
+import {mapLabels} from "../../src/features/flight/world/load";
+import {parcel, passage, design, elevation, limit, resident, sector, span, tile, windowGrid, type Atlas} from "../../src/features/flight/world/atlas";
+import {PerspectiveCamera, Vector3} from "three";
+import {horizon} from "../../src/features/flight/view/horizon";
 import {canopy, fork, gable, ridge, solar} from "../../src/features/flight/world/landscape";
 import {Genie, direction, describeWorld, swatch} from "../../src/features/flight/world/genie";
 import {remodel, revise, sketch} from "../../src/features/flight/world/art";
 import {Blob as NodeBlob} from "node:buffer";
 import {packWorld, unpackWorld, ahead, broadside, completeScene, decodeSurface, fit, footprint, regionAsset, reviseSubject, surfaceData, surfaces, variation, withSurface} from "../../src/features/flight/world/neural";
-import {Frontier, localize, odometry, navigate, register, Revisits, remember} from "../../src/features/flight/control/scout";
-import {lidar, optics} from "../../src/features/flight/control/pilot";
+import {Approach, Frontier, impactRisk, localize, odometry, navigate, register, Revisits, remember, similarity} from "../../src/features/flight/control/scout";
+import {schedule,cue} from "../../src/features/flight/world/mind";
+import {soundtrackBuffer} from "../../src/features/flight/library";
+import {crossedGate,documented,lidar, optics} from "../../src/features/flight/control/pilot";
+import {buildingDistance,vantage} from "../../src/features/flight/world/space";
 
 function world(): World {
   return {
@@ -37,6 +48,332 @@ const fly = (p: Pilot) => {
   expect(job.cmd?.kind).toBe("go");
   p.command(job.cmd!);
 };
+describe("flight activities",()=>{
+  it("checks all five local families, including the auxiliary weights",()=>{
+    const html=renderToStaticMarkup(createElement(Bundled,{zh:false}));
+    expect(html).toContain("Ready · 5/5");
+    for(const name of ["3D world · 7/7","Instructions · 1/1","Vision · 9/9","Landmark recognition",
+        "Localization · 3/3","Flight control · 5/5","Neighbour infill","Block geometry",
+        "Instruction pacing","Alignment confidence","Proximity · weather","Turning approaches"])
+      expect(html).toContain(name);
+    expect(html).not.toContain("Check failed");
+  });
+  it("aligns live and saved pixels and abstains on uniform or invalid frames",()=>{
+    const pixels=Uint8Array.from({length:96*54*4},(_,i)=>(i*37)%251);
+    const bottomUp=new Uint8Array(pixels.length);
+    for(let j=0;j<54;j++)bottomUp.set(pixels.subarray(j*384,(j+1)*384),(53-j)*384);
+    expect(appearance(bottomUp,true)).toEqual(appearance(pixels));
+    expect(identify(appearance(pixels.fill(128)))).toBeUndefined();
+    expect(identify(Array(540).fill(NaN))).toBeUndefined();
+    expect(identify([])).toBeUndefined();
+  });
+  it("keeps a clear but unrecognised named subject open for a second view",()=>{
+    const spec=outline("生成一个清晨的山谷小镇，红砖钟楼和白色石桥",1).spec;
+    const {world:w,view}=horizon("base",spec);
+    try{
+      for(const confirm of [false,true]) {
+        const p=new Pilot(w,defaults);
+        const {cmd}=request(w,p.s,p.c,"去识别钟楼，然后回来");
+        expect(cmd).toMatchObject({kind:"go",stops:[{identify:"Clock tower"}]});
+        p.command(cmd!);
+        let attempts=0;
+        for(let i=0;i<120*80;i++){
+          p.step();
+          if(p.s.capture){
+            const image=recognize(new Uint8Array(96*54*4),96,54,[]);
+            const name=confirm && attempts===1?"Clock tower" as const:"Windmill" as const;
+            p.command({kind:"capture",id:p.s.capture,ok:true,quality:95,
+              subject:{...image,landmark:{name,score:.98}}});
+            attempts++;
+          }
+          if(!p.s.armed)break;
+        }
+        expect(attempts).toBe(2);
+        expect(p.s.result).toBe(confirm?"complete":"incomplete");
+        expect(p.s.photos).toBe(confirm?1:0);
+      }
+    }finally{view.stream.dispose();}
+  });
+  it("rejects broken layers, missing codes and non-quantised weights",()=>{
+    const inspect=(layers:number[][][],codes=[[1,2]])=>
+      network(["测试","Test"],layers,1,1,()=>codebook(codes,2)).inspect();
+    expect(inspect([[[5,3]]])).toMatchObject({ok:true,count:2});
+    for(const layers of [[],[[]],[[[4]]],[[[5,3],[4,2]]],[[[NaN,0]]],[[[0.5,3]]]])
+      expect(inspect(layers).ok).toBe(false);
+    for(const codes of [[],[[1]],[[1,Infinity]]])
+      expect(inspect([[[5,3]]],codes).ok).toBe(false);
+  });
+  it("uses the same activation and bias in terrain buffers and flight inference",()=>{
+    const weights=[[[4096,-2048,1024]],[[8192,-1024]]];
+    const input=new Float32Array([1,.5,NaN]),hidden=new Float32Array(64);
+    hidden.fill(NaN);
+    dense(weights[0],input,2,hidden,false);
+    dense(weights[1],hidden,1,input,true);
+    const [expected]=network(["测试","Test"],weights,2,1).predict([1,.5]);
+    expect(expected).toBeCloseTo(2*Math.tanh(1)-.25,10);
+    expect(input[0]).toBeCloseTo(expected,6);
+  });
+  it("preserves a clock tower and footbridge instead of substituting similar silhouettes",()=>{
+    const spec=outline("生成一个清晨的山谷小镇，红砖钟楼、松林、小河和白色石桥",451).spec;
+    const scene=recipe(address(spec))?.design;
+    expect(scene?.title).toBe("钟楼");
+    expect(scene?.motifs[0].dial).toBe(true);
+    expect(scene?.motifs.map(m=>m.name)).toEqual(expect.arrayContaining(["步行桥","灯笼客栈","落光树"]));
+    expect(scene?.motifs.some(m=>/灯塔|拱门|意象/.test(m.name))).toBe(false);
+    expect(scene?.motifs[0].parts.some(p=>p[9]==="brick" && p[7]==="#af5141")).toBe(true);
+    expect(outline("a clock tower with a stone bridge").spec.design?.motifs.map(m=>m.name))
+      .toEqual(expect.arrayContaining(["Clock tower","Footbridge"]));
+  });
+  it("distinguishes similar worlds while preserving old addresses and custom names",()=>{
+    const ids=[1,2,3,4].map(seed=>address(outline("生成清晨的钟楼和白色石桥",seed).spec));
+    const older=mapLabels(ids.slice(0,3).reverse(),{},false);
+    const names=mapLabels([...ids].reverse(),{},false);
+    expect(new Set(ids.map(id=>names.get(id))).size).toBe(4);
+    for(const id of ids.slice(0,3))expect(names.get(id)).toBe(older.get(id));
+    expect(names.get(ids[1])).toContain("步行桥");
+    const custom=mapLabels(ids,{[ids[1]]:"Favourite"},true);
+    expect(custom.get(ids[1])).toBe("Favourite");
+    expect(custom.get("kumpula-campus")).toBe("昆普拉校区");
+  });
+  it("checks the shutter against the rendered landmark and rejects a reversed camera",()=>{
+    const spec=outline("生成一个清晨的山谷小镇，红砖钟楼、松林、小河和白色石桥",1).spec;
+    if(!spec.design) throw new Error("missing town");
+    const local=tile(spec,0,0);
+    expect(local.blocks.filter(b=>b.hand)).toHaveLength(4);
+    const deck=local.blocks.find(b=>b.crossing);
+    const bridge=local.sites.find(site=>site.name==="步行桥");
+    expect(deck?.site).toEqual({x:bridge?.x,y:bridge?.y});
+    expect(Math.abs(Math.cos(bridge!.facing!+deck!.yaw))).toBeGreaterThan(.8);
+    const {world:w,view}=horizon("base",spec);
+    try{
+      const p=new Pilot(w,defaults);
+      const {cmd}=request(w,p.s,p.c,"去钟楼看看，换个角度再去步行桥看看，最后回来");
+      expect(cmd).toMatchObject({kind:"go",stops:[
+        {place:"Landmark 1",name:"钟楼"},{place:"Landmark 1",name:"钟楼",review:true},
+        {place:"Landmark 2",name:"步行桥"}
+      ]});
+      const saved:Itinerary={steps:[{place:"Landmark 1",action:"review"}],home:true,
+        speed:6,view:0,weather:"clear",hour:14};
+      expect(itinerary(w,p.s,{...p.c,zh:false},saved).cmd).toMatchObject({
+        kind:"go",stops:[{name:"钟楼"},{name:"钟楼",review:true}]});
+      if(!cmd)throw new Error("no flight");
+      p.command(cmd);
+      for(let i=0;i<5000 && !p.s.capture;i++) p.step();
+      expect(p.s.capture).toBeTruthy();
+      const s=p.s,q=s.stops[0],cam=new PerspectiveCamera(51,16/9,.065,1200);
+      cam.position.set(s.p.x,s.p.z+.17,-s.p.y);
+      cam.lookAt(q.look!.x,q.look!.z,-q.look!.y);
+      cam.updateMatrixWorld();
+      view.stream.update(s,defaults);
+      view.scene.updateMatrixWorld(true);
+      const photo=view.stream.framed(cam,q.place!,[]);
+      expect(photo?.hits).toBeGreaterThan(0);
+      expect(photo?.depth).toHaveLength(7);
+      expect(photo?.depth[3]).toBeGreaterThan(0);
+      cam.rotateY(Math.PI);
+      cam.updateMatrixWorld();
+      expect(view.stream.framed(cam,q.place!,[])?.hits).toBe(0);
+    }finally{view.stream.dispose();}
+  });
+  it("only simplifies the spectator after sustained stalls and recovers without oscillation",()=>{
+    const q=new Quality(),l={quality:2,fps:60,adaptive:true} as Lens;
+    q.update(l,1,true);q.update(l,2,false);
+    expect(q.economy).toBe(false);
+    q.update(l,3,false);
+    expect(q.economy).toBe(true);
+    for(let i=0;i<15;i++)q.update(l,52,false);
+    expect(q.economy).toBe(false);
+  });
+  it("recreates the same district after crossing the origin and revisiting a block",()=>{
+    const lots=Array.from({length:64},(_,i)=>parcel(170,-32*i-.1,-513,true));
+    expect(new Set(lots.map(l=>l.height)).size).toBeGreaterThan(40);
+    for(const [i,l] of lots.entries()){
+      expect(l).toEqual(parcel(170,-32*i-31,-540,true));
+      expect(Object.values(l).every(Number.isFinite)).toBe(true);
+      expect(l.coverage).toBeGreaterThan(0);
+      expect(l.coverage).toBeLessThanOrEqual(1);
+    }
+  });
+  it("fills new parcels from the same four neighbours regardless of the order of flight",()=>{
+    const points=[-1025,-1024,-513,-512,-1,0,511,512,513,1024,1025];
+    const visit=(x:number)=>parcel(818,x,x+27,true,true);
+    const outbound=points.map(visit);
+    expect([...points].reverse().map(visit).reverse()).toEqual(outbound);
+    expect(outbound.some((lot,i)=>lot.height!==parcel(818,points[i],points[i]+27,true).height)).toBe(true);
+    for(const item of outbound) expect(Object.values(item).every(Number.isFinite)).toBe(true);
+  });
+  it("uses ordered language for multi-stop pacing only when no speed was specified",()=>{
+    const w=world(),p=new Pilot(w,defaults);
+    w.places.push({x:40,y:20,z:7,distance:14,en:"Library",name:"图书馆"});
+    const text="去礼堂看看，然后再去图书馆看看，最后回来";
+    const change=request(w,p.s,p.c,"去礼堂看看，换个角度再去图书馆看看，最后回来");
+    expect(change.cmd).toMatchObject({kind:"go",home:true,stops:[
+      {place:"Hall",review:false},{place:"Hall",review:true},{place:"Library",review:false},
+    ]});
+    expect(phrasing("xyz")).toBeUndefined();
+    expect(phrasing(text)).toHaveLength(8);
+    for(const limit of ["","，限速3米每秒"]){
+      const {cmd}=request(w,p.s,p.c,text+limit);
+      if(cmd?.kind!=="go")throw Error("No mission");
+      expect(cmd.stops).toHaveLength(2);
+      expect(cmd.home).toBe(true);
+      for(const q of cmd.stops){
+        if(limit)expect(q.pace).toBeUndefined();
+        else expect(q.pace).toBeGreaterThanOrEqual(.85);
+      }
+    }
+  });
+  it("counts a directional ring crossing once, never a near miss or an autonomous shortcut",()=>{
+    const a=point(),b=point(0,9,7),v=point(0,3,0);
+    expect(crossedGate(a,b,point(0,9.01,7),v,1/120)).toBe(true);
+    expect(crossedGate(a,b,point(0,9.04,7),v,1/120)).toBe(false);
+    expect(crossedGate(a,b,point(2,9.01,7),v,1/120)).toBe(false);
+    expect(crossedGate(a,b,point(0,9.01,7),point(0,-3),1/120)).toBe(false);
+    const p=new Pilot(world(),defaults);
+    expect(p.command({kind:"race",gates:[b,b]})).toBeUndefined();
+    expect(p.s.armed).toBe(false);
+    expect(p.command({kind:"race",gates:[b,point(0,30,7)]})).toBe(true);
+    expect(p.s.mode).toBe("assist");
+    p.command({kind:"home"});run(p,.2);
+    expect(p.s.race?.time).toBeUndefined();
+    run(p,10);
+    expect(p.s.result).toBe("incomplete");
+  });
+  it("uses paired range only for a continuous approach on one heading",()=>{
+    const model=new Approach(),beam=Array(25).fill(36);
+    beam.fill(7,11,14);
+    const baseline=impactRisk(beam,6);
+    for(let i=0;i<4;i++){
+      const prev=beam.map(d=>d<10?d+1.5:36);
+      expect(model.sample(prev,6,i*.05,0,1)).toBe(impactRisk(prev,6));
+    }
+    expect(model.sample(beam,6,.2,0,1)).not.toBeCloseTo(baseline,5);
+    expect(model.sample(beam,6,.2,0,1)).toBe(baseline);
+    expect(model.sample(beam,6,.4,0,1)).toBe(baseline);
+    for(let i=1;i<4;i++)model.sample(beam,6,.4+i*.05,0,1);
+    expect(model.sample(beam,6,.6,.12,1)).toBe(baseline);
+    for(let i=1;i<4;i++)model.sample(beam,6,.6+i*.05,.12,1);
+    expect(model.sample(beam,6,.8,.12,2)).toBe(baseline);
+    expect(model.sample([],6,.85,.12,2)).toBe(0);
+  });
+  it.each(["assist","manual"] as const)("warns %s only on fresh forward motion",(mode)=>{
+    const wall=Array(25).fill(5);
+    expect(impactRisk(wall,6)).toBeGreaterThan(.8);
+    expect(impactRisk(Array(25).fill(36),6)).toBeLessThan(.1);
+    expect(impactRisk([],6)).toBe(0);
+    const w=world();
+    for(let y=85;y<90;y++)w.field.cells.fill(12,160*y,160*y+160);
+    const p=new Pilot(w,defaults);
+    p.command({kind:"mode",mode});
+    p.command({kind:"launch"});
+    p.s.p.z=4;p.s.v.y=p.s.speed=6;p.s.yaw=0;p.sense();
+    expect(p.s.caution).toBeGreaterThan(.65);
+    if(mode==="manual") {
+      expect(p.s.v.y).toBe(6);
+      p.command({kind:"pause",value:true});
+      expect(p.s.caution).toBe(0);
+      p.command({kind:"pause",value:false});
+    }
+    p.s.dropoutUntil=p.s.t+1;
+    p.sense();
+    expect(p.s.caution).toBe(0);
+  });
+  it("reserves braking distance in short-range visibility and returns on actual odometry",()=>{
+    const p=new Pilot(world(),{...defaults,weather:"fog"});
+    p.command({kind:"scout",blind:true});
+    for(let i=0;i<120*150 && p.s.armed;i++){
+      p.step();
+      if(p.s.capture)p.command({kind:"capture",id:p.s.capture,ok:true,quality:35});
+    }
+    expect(p.s.scans.length).toBeGreaterThan(3);
+    expect(p.s.furthest).toBeGreaterThan(5);
+    expect(p.s.result).toBe("complete");
+  });
+  it("keeps cargo on board if an actor enters the drop zone after the shutter",()=>{
+    const w=world(),p=new Pilot(w,defaults);
+    const job=request(w,p.s,defaults,"",11);
+    expect(job.cmd?.kind).toBe("go");
+    p.command(job.cmd!);
+    for(let i=0;i<120*50 && !p.s.capture;i++)p.step();
+    expect(p.s.capture).toBeGreaterThan(0);
+    const at={...p.s.p,z:0};
+    w.actors.push({kind:0,from:at,to:at,speed:0,radius:.35,size:1.7});
+    p.s.actors=[at];
+    p.command({kind:"capture",id:p.s.capture,ok:true,quality:58});
+    expect(p.s.load).toBe(.32);
+    expect(p.s.failed).toBe(true);
+    expect(p.s.returning).toBe(true);
+  });
+  it("tracks one moving body and reacquires only after an occlusion clears",()=>{
+    const w=world();
+    w.actors.push({kind:0,speed:1.5,from:point(0,8),to:point(0,20),size:1.8,radius:.35});
+    const p=new Pilot(w,{...defaults,assist:"focus"});
+    p.command({kind:"focus",point:point(0,8),actor:0});
+    p.s.p.z=3;
+    p.sense();
+    const first=p.s.lock!.y;
+    p.s.t=3;p.sense();
+    expect(p.s.lock!.y).toBeGreaterThan(first);
+    w.actors.push({kind:0,speed:0,from:point(0,5),to:point(0,5),size:5,radius:1});
+    p.sense();expect(p.s.lock).toBeUndefined();
+    w.actors.pop();p.sense();
+    expect(p.s.subject).toBe(0);
+    expect(p.s.lock!.y).toBeGreaterThan(first);
+  });
+  it("chooses a visible shot and excludes previously photographed survey targets",()=>{
+    const w=world(),p=new Pilot(w,defaults);
+    const job=request(w,p.s,defaults,"最佳机位拍照",-1,point(0,23,5));
+    expect(job.cmd).toMatchObject({kind:"go",home:false,stops:[{shot:true}]});
+    expect(request(w,p.s,defaults,"巡检未拍地标",-1,undefined,["Hall"]).cmd).toBeUndefined();
+    w.places.push({...w.places[0],x:28,name:"湖",en:"Lake"});
+    const next=request(w,p.s,defaults,"巡检未拍地标",-1,undefined,["Hall"]);
+    expect(next.cmd).toMatchObject({kind:"go",home:true,stops:[{place:"Lake",shot:true}]});
+  });
+  it("retains reference silhouettes and plans a crossing both ways without teleporting",()=>{
+    const data=new Uint8ClampedArray(16*12*4).fill(255);
+    for(let y=2;y<12;y++) for(let x=0;x<8;x++)data[(16*y+x)*4]=0;
+    const prior=palette([data],16,12);
+    expect(prior.skyline[0]).toBeGreaterThan(prior.skyline[7]);
+    const spec=outline("竹林，穿过云海进入水晶之城",22).spec;
+    const d=design({...spec.design,...prior})!;
+    const id=address({...spec,design:d});
+    expect(recipe(id)?.design?.skyline).toEqual(prior.skyline);
+    const w=build(recipe(id)!).world;
+    const p=new Pilot(w,defaults);
+    for(const y of [0,192]){
+      p.s.p=point(0,y,7);
+      const cmd=request(w,p.s,defaults,"穿越云海").cmd;
+      expect(cmd?.kind).toBe("go");
+      if(cmd?.kind==="go")expect(cmd.stops[0].y>=144).toBe(y===0);
+      expect(p.s.p.y).toBe(y);
+    }
+  });
+  it("keeps scheduled effects bounded and never schedules a flight instruction",()=>{
+    expect(cue("30秒后下雪")).toMatchObject({seconds:30,update:{weather:"snow"}});
+    expect(cue("in 5 seconds dusk")?.update.hour).toBe(17.8);
+    for(const q of ["0秒后下雨","999秒后天黑","3秒后下雨并返航","2秒后不要下雪",
+      "in 3 seconds take off in rain","30秒后下雪并拍照"])expect(cue(q)).toBeUndefined();
+    expect(schedule([null,{at:4,update:{motor:1.7}},{at:Infinity,update:{hour:1}},
+      {at:3,update:{weather:"clear",motor:7}},{at:2,update:{hour:6,cycle:true}}]))
+      .toEqual([{at:2,update:{hour:6,cycle:false}},{at:3,update:{weather:"clear"}}]);
+  });
+  it("synthesizes an audible local score with a smooth ending",()=>{
+    const data=new Float32Array(16000);
+    const ctx={sampleRate:8000,createBuffer:()=>({getChannelData:()=>data})};
+    soundtrackBuffer(ctx as unknown as AudioContext,2);
+    const peak=data.reduce((v,n)=>Math.max(v,Math.abs(n)),0);
+    expect(peak).toBeGreaterThan(.05);
+    expect(peak).toBeLessThan(1);
+    expect(Math.abs(data.at(-1)!)).toBeLessThan(.001);
+  });
+  it("brings both members of a line abreast back to their own pads",()=>{
+    const run=survey(world(),defaults,true)!;
+    expect(run.formationError).toBeLessThan(2.5);
+    expect(run.separation).toBeGreaterThanOrEqual(3);
+    for(const path of run.tracks)expect(dist(path[0],path.at(-1)!)).toBeLessThan(.6);
+  });
+});
+
 describe("portable worlds",()=>{
   it("derives a scene from local frames and aligns repeat shots before comparing features",()=>{
     const w=96,h=54;
@@ -118,6 +455,10 @@ describe("portable worlds",()=>{
     });
     const sweep=(x:number,y:number,both=true)=>({p:point(),yaw:0,range:36,ranges:fan(x,y,both)});
     const d=register(sweep(0,0),sweep(.12,-.14))!;
+    const fog={...sweep(0,0),range:9};
+    const empty=(range:number)=>({...sweep(0,0),ranges:Array(25).fill(range),range});
+    expect(similarity(fog,empty(36))).toBe(similarity(fog,empty(55)));
+    expect(similarity(fog,sweep(0,0))).toBeGreaterThan(similarity(fog,empty(36)));
     expect(d.x).toBeCloseTo(.12,1);
     expect(d.y).toBeCloseTo(-.14,1);
     expect(register(sweep(0,0,false),sweep(0,.04,false))).toBeUndefined();
@@ -348,8 +689,9 @@ describe("open worlds",()=>{
   });
 
   it("keeps the ground projection of each ridge triangle facing up at both detail levels",()=>{
-    for(const far of [false,true]) for(let variant=0;variant<10;variant++){
-      const rock=ridge(far,variant),p=rock.getAttribute("position"),index=rock.getIndex()!.array;
+    for(const far of [false,true]) for(const spatial of [false,true,"basins"] as const) for(let i=0;i<10;i++){
+      const variant=spatial?96+i:i;
+      const rock=ridge(far,variant,false,false,spatial),p=rock.getAttribute("position"),index=rock.getIndex()!.array;
       let min=Infinity;
       for(let i=0;i<index.length;i+=3){
         const a=index[i],b=index[i+1],c=index[i+2];
@@ -358,6 +700,7 @@ describe("open worlds",()=>{
         min=Math.min(min,area);
       }
       expect(min).toBeGreaterThan(0);
+      expect(p.array.every(Number.isFinite)).toBe(true);
       rock.dispose();
     }
   });
@@ -851,6 +1194,10 @@ describe("open worlds",()=>{
     a.design.motifs[1].name="降落";
     const w=build(a).world,p=new Pilot(w,defaults);
     expect(request(w,p.s,p.c,"return home").cmd?.kind).toBe("home");
+    for(const words of ["return home and land","please return home, then land","现在返航并降落","回到起点，然后落地"])
+      expect(request(w,p.s,p.c,words).cmd?.kind).toBe("home");
+    for(const words of ["don't return home and land","return home and land near the gate","不要返航并降落"])
+      expect(request(w,p.s,p.c,words).cmd?.kind).not.toBe("home");
     expect(request(w,p.s,p.c,"降落").cmd?.kind).toBe("land");
     expect(climate("让雨往上飞")).toMatchObject({weather:"rain"});
     expect(canvasIntent("我应该去哪儿？")).toBe(true);
@@ -1122,6 +1469,18 @@ describe("local flight", () => {
     ])
       expect(interpolate(a, s, 0.01)).toBe(s);
   });
+  it("smooths acceleration between confirmed samples without adding altitude or overshooting",()=>{
+    const start=new Pilot(world(),defaults).s;
+    const a={...start,armed:true,t:0,p:point(0,0,4),v:point(0,8,-1)};
+    const b={...a,t:.1,p:point(.02,-.01,4),v:point(.4,-3,1)};
+    expect(interpolate(a,b,.05).p.x).toBeCloseTo(.005,7);
+    for(let i=0;i<=100;i++){
+      const {p}=interpolate(a,b,i/1000);
+      expect(p.y).toBeGreaterThanOrEqual(-.01);
+      expect(p.y).toBeLessThanOrEqual(0);
+      expect(p.z).toBe(4);
+    }
+  });
   it("resumes both landing commands near ground without a new climb", () => {
     for (const returning of [true, false]) {
       const p = new Pilot(world(), defaults);
@@ -1227,6 +1586,41 @@ describe("local flight", () => {
     expect(request(p.w, p.s, p.c, "距离 3 米").cmd).toBeUndefined();
     expect(request(p.w, p.s, p.c, "去礼堂看看，每秒 2.5 米").speed).toBe(2.5);
   });
+  it("applies the same queue and acknowledgement rules to single and multi-stop edits",()=>{
+    for(const kind of ["detour","insert"] as const) {
+      const p=new Pilot(world(),defaults);
+      fly(p);
+      run(p,4);
+      const stop=point(3,10,7);
+      const edit=kind==="detour"?{kind,stop}:{kind,stops:[stop]};
+      const pending=structuredClone(p.s.stops);
+      p.s.stops=Array.from({length:256},()=>point(12,18,8));
+      const before=queueKey(p.s);
+      expect(p.command(edit)).toBeUndefined();
+      expect(queueKey(p.s)).toBe(before);
+      p.s.stops=structuredClone(pending);
+      expect(p.command(edit)).toBe(true);
+      expect(p.s.stops).toEqual([stop,...pending]);
+      p.s.dropoutUntil=p.s.t+1;
+      expect(p.command(edit)).toBeUndefined();
+      expect(p.s.stops).toEqual([stop,...pending]);
+    }
+  });
+  it("acknowledges only accepted control changes and rejects invalid speed",()=>{
+    const p=new Pilot(world(),defaults);
+    expect(p.command({kind:"home"})).toBeUndefined();
+    fly(p);
+    run(p,4);
+    for(const mode of ["manual","assist","auto"] as const)
+      expect(p.command({kind:"mode",mode})).toBe(true);
+    expect(p.command({kind:"speed",value:5})).toBe(true);
+    expect(p.command({kind:"speed",value:NaN})).toBeUndefined();
+    expect(p.s.speedLimit).toBe(5);
+    expect(p.command({kind:"home"})).toBe(true);
+    run(p,30);
+    expect(p.s.armed).toBe(false);
+    expect(p.s.result).toBe("incomplete");
+  });
   it("resumes return after a detour without crediting an interrupted inspection", () => {
     const p = new Pilot(world(), defaults);
     fly(p);
@@ -1247,16 +1641,80 @@ describe("local flight", () => {
       p.step();
       if (p.s.capture) {
         const id = p.s.capture;
-        p.command({ kind: "capture", id: id + 1, ok: true });
+        p.command({ kind: "capture", id: id + 1, ok: true, quality:72 });
         expect(p.s.capture).toBe(id);
         spots.push({ ...p.s.p });
-        p.command({ kind: "capture", id, ok: true });
+        p.command({ kind: "capture", id, ok: true, quality:72 });
       }
     }
     expect(spots).toHaveLength(2);
     expect(dist(spots[0], spots[1])).toBeGreaterThan(2);
     expect(p.s.result).toBe("complete");
     expect(dist(p.s.p, p.w.home)).toBeLessThan(0.5);
+  });
+  it("keeps a second look across new orders and saves, without reusing it as mission credit",()=>{
+    const p=new Pilot(world(),defaults);
+    fly(p);
+    for(let i=0;i<120*80 && !p.s.reviews;i++){
+      p.step();
+      if(!p.s.capture)continue;
+      const id=p.s.capture;
+      p.command({kind:"capture",id,ok:true,quality:78});
+      p.command({kind:"capture",id,ok:true,quality:78});
+    }
+    expect(p.s.reviews).toBe(1);
+    const legacy=structuredClone(p.s);
+    Reflect.deleteProperty(legacy,"reviews");
+    expect(new Pilot(p.w,p.c,legacy).s.reviews).toBe(1);
+    expect(p.command({kind:"go",stops:[{...point(16,18,6),shot:true}],home:true})).toBe(true);
+    expect(p.s.done).toEqual([]);
+    expect(p.s.photos).toBe(0);
+    const save=record(p.w.map,p.s,p.c,{} as Lens,"save");
+    expect(save.activity).toBeUndefined();
+    const q=new Pilot(p.w,p.c,structuredClone(save.state));
+    for(let i=0;i<120*80 && q.s.armed;i++){
+      q.step();
+      if(q.s.capture)q.command({kind:"capture",id:q.s.capture,ok:false});
+    }
+    expect(q.s.result).toBe("incomplete");
+    const track=record(q.w.map,q.s,q.c,{} as Lens,"track");
+    expect(track.reviews).toBe(1);
+    expect(track.score).toBe(0);
+    expect(track.error).toBeLessThan(.6);
+    expect(track.activity?.flight).toBeGreaterThan(0);
+    const html=renderToStaticMarkup(createElement(FlightDetails,{entry:track,zh:false}));
+    expect(html).toContain("Flight details · Incomplete");
+    expect(html).toContain("Accepted second looks</dt><dd>1");
+    expect(renderToStaticMarkup(createElement(FlightDetails,{entry:{...track,activity:undefined},zh:true}))).toBe("");
+    fly(q);
+    expect(q.s.reviews).toBe(0);
+    expect(track.reviews).toBe(1);
+  });
+  it("counts only airborne interruptions and separates control changes from observations",()=>{
+    const p=new Pilot(world(),defaults),clock=new Clock();
+    clock.tick(0,p);
+    clock.tick(1050,p);
+    expect(p.s.clockGaps).toBe(0);
+    p.command({kind:"pause",value:false});
+    fly(p);
+    clock.tick(1090,p);
+    clock.tick(2090,p);
+    expect(p.s.clockGaps).toBe(1);
+    clock.tick(3900,p);
+    expect(p.s.clockGaps).toBe(1);
+    const q=new Pilot(p.w,p.c,structuredClone(p.s));
+    q.s.visionUpdates=3;
+    const track=record(q.w.map,q.s,q.c,{} as Lens,"track");
+    expect(track.error).toBeUndefined();
+    q.s.visualControl=1;
+    expect(track.activity).toMatchObject({visionUpdates:3,visualControl:0,clockGaps:1});
+    const photo=record(q.w.map,q.s,q.c,{} as Lens,"photo");
+    expect(photo.activity).toBeUndefined();
+    photo.label="Landmark 2";
+    expect(photoLabel(photo)).toBe("Landmark 2");
+    photo.rendered={name:"步行桥",hits:4};
+    expect(photoLabel(photo)).toBe("步行桥");
+    expect(photo.label).toBe("Landmark 2");
   });
   it("does not award success when the camera failed or there was no acknowledgement", () => {
     for (const failed of [true, false]) {
@@ -1269,6 +1727,29 @@ describe("local flight", () => {
       expect(p.s.result).toBe("incomplete");
       expect(p.s.photos).toBe(0);
     }
+  });
+  it("sees the outside wall of a wide landmark without accepting a foreground building",()=>{
+    const field=world().field;
+    const target=point(0,0,10), start=point(0,57,0);
+    raster(field,point(-36,35),point(36,35),point(0,35,17));
+    const r=buildingDistance(35);
+    const frame=vantage(field,start,target,r)!;
+    expect(frame.z).toBeLessThan(17);
+    expect(frame.look!.y).toBeGreaterThanOrEqual(35);
+    raster(field,point(-30,45),point(30,45),point(0,45,20));
+    expect(surface(field,point(0,r,12),target,r)).toBeUndefined();
+  });
+  it("does not unlock a named landmark with a weak photo even after a successful write",()=>{
+    const p=new Pilot(world(),defaults);
+    fly(p);
+    while (!p.s.capture && p.s.flight < 60) p.step();
+    const target=p.s.stops[0];
+    target.place="Library";
+    expect(documented({...target,shot:true,takenAt:1,quality:23})).toBe(false);
+    expect(documented({...target,shot:true,takenAt:1,quality:65})).toBe(true);
+    p.command({kind:"capture",id:p.s.capture,ok:true,quality:23});
+    expect(p.s.photos).toBe(0);
+    expect(p.s.stops[0].review).toBe(true);
   });
   it("uses a real quality rejection to request one new angle, never a stale acknowledgement", () => {
     const p = new Pilot(world(), defaults);
@@ -1763,10 +2244,19 @@ describe("Local worlds, perception and discovery",()=>{
     p.command({...frame,yaw:Math.PI});
     p.command({...frame,t:-1});
     p.command({...frame,yaw:NaN});
+    p.command({...frame,reading:{...reading,near:[.4,NaN,0]}});
+    p.command({...frame,reading:{...reading,near:[.2,.3]}});
     p.command({...frame,source:{...p.s.p,x:p.s.p.x+2.5}});
     p.command({...frame,source:{...p.s.p,z:p.s.p.z+1}});
     expect(p.s.vision).toBeUndefined();
     p.command(frame);
+    expect(p.s.vision?.label).toBe("unknown");
+    run(p,.05);
+    p.command({kind:"mode",mode:"manual"});
+    p.command(frame);
+    expect(p.s.vision).toBeUndefined();
+    expect(p.s.caution).toBe(0);
+    p.command({...frame,t:p.s.t});
     expect(p.s.vision?.label).toBe("unknown");
     run(p,1);
     expect(p.s.vision).toBeUndefined();
@@ -1814,6 +2304,24 @@ describe("Local worlds, perception and discovery",()=>{
     expect(advice.throttle).toBeLessThan(1);
     expect(navigate([Number.NaN],0,0)).toBeUndefined();
   });
+  it("blends through the opening threshold without a yaw step or double correction",()=>{
+    const wall=Array(25).fill(6).fill(22,20);
+    const advice=(yaw:number)=>navigate(wall,yaw,0,{near:[0,0,1]})!.turn;
+    expect(advice(-.34999)).toBeCloseTo(advice(-.35001),4);
+    const raw=navigate(wall,-.26,0)!;
+    expect(navigate(wall,-.26,0,{near:[0,0,0]})).toEqual(raw);
+  });
+  it("never biases an approach towards the closed side of a measured opening",()=>{
+    for(const opening of [16,20])for(const speed of [0,2,6,8,10])for(const closing of [0,5,10]){
+      const wall=Array(25).fill(3);
+      wall.fill(22,opening);
+      const a=navigate(wall,0,speed,{closing,near:[0,0,1]})!;
+      const b=navigate(wall.reverse(),0,speed,{closing,near:[1,0,0]})!;
+      expect(a.turn).toBeGreaterThan(0);
+      expect(b.turn).toBeCloseTo(-a.turn,7);
+      expect(b.throttle).toBeCloseTo(a.throttle,7);
+    }
+  });
   it("accumulates snow on the simulation clock and carries thaw water through launch",()=>{
     const p=new Pilot(world(),{...defaults,weather:"snow"});
     for(let i=0;i<1200;i++)p.step();
@@ -1860,6 +2368,12 @@ describe("Local worlds, perception and discovery",()=>{
     expect(next.q.y).toBeGreaterThan(4);
     expect(next.q.y).toBeLessThan(13);
     expect(map.count).toBeGreaterThan(100);
+    const upper=point(0,0,14);
+    expect(map.choose(upper,0,[],30)).toBeUndefined();
+    expect(map.corridor(p,upper)).toBe(false);
+    map.integrate({p:upper,hits:[],beams:[],shots:0});
+    expect(map.count).toBe(0);
+    expect(map.choose(p,0,[],30)).toBeUndefined();
   });
   it("stops at a newly blocked survey path and scans again without crediting a missed stop",()=>{
     const w=world(), p=new Pilot(w,defaults);
@@ -1894,6 +2408,23 @@ describe("Local worlds, perception and discovery",()=>{
     expect(flight.s.found).toBe(false);
     expect(flight.s.photos).toBe(1);
   });
+  it("takes one actual panorama when an optional survey view stays blocked",()=>{
+    const p=new Pilot(world(),defaults),s=p.s;
+    const blocked={...point(0,0,9),look:point(2,2,9),shot:true,review:true};
+    Object.assign(s,{armed:true,tracking:true,survey:1,stops:[blocked],scan:0,t:0,
+      p:point(0,0,9),range:Array(25).fill(24)});
+    expect(p.retry()).toBe(true);
+    expect(s.stops[0]).toMatchObject({shot:true,name:"Survey panorama"});
+    expect(s.stops[0].look).toBeUndefined();
+    expect(s.photos).toBe(0);
+    expect(s.done).toHaveLength(0);
+    s.survey=0;
+    expect(p.retry()).toBe(false);
+    s.stops=[blocked];s.seek=true;
+    expect(p.retry()).toBe(false);
+    s.seek=false;s.t=1;
+    expect(p.retry()).toBe(false);
+  });
   it("requires fresh matching depth before optical risk affects guidance",()=>{
     const rgba=new Uint8Array(96*54*4);
     for(let i=0;i<rgba.length;i++)rgba[i]=(i*37+Math.floor(i/384)*7)%256;
@@ -1902,6 +2433,10 @@ describe("Local worlds, perception and discovery",()=>{
     const reverse=Array.from({length:12},(_,i)=>cells.slice((11-i)*16,(12-i)*16));
     expect(scores).toHaveLength(3);
     expect(proximity(reverse.flat())).toEqual(scores.slice().reverse());
+    const generated=proximity(cells,true)!;
+    expect(generated).not.toEqual(scores);
+    expect(proximity(cells,false)).toEqual(scores);
+    expect(proximity(reverse.flat(),true)).toEqual(generated.slice().reverse());
     expect(proximity([NaN])).toBeUndefined();
     const wall=Array(25).fill(7),clear=Array(25).fill(35);
     const prior=navigate(wall,0,5)!;
@@ -1926,6 +2461,29 @@ describe("Local worlds, perception and discovery",()=>{
     const stops=p.s.stops;
     expect(p.command({kind:"go",stops:[point(5,0,5)],home:true})).toBeUndefined();
     expect(p.s.stops).toBe(stops);
+  });
+
+  it("restarts a blind survey after a pilot flies outside the mapped strip",()=>{
+    const p=new Pilot(world(),defaults),s=p.s;
+    p.command({kind:"scout",blind:true});
+    for(let i=0;i<250;i++)p.step();
+    p.command({kind:"mode",mode:"manual"});
+    p.command({kind:"input",axes:[1,0,0,0]});
+    for(let i=0;i<200;i++)p.step();
+    p.command({kind:"mode",mode:"assist"});
+    for(let i=0;i<240;i++)p.step();
+    expect(dist(s.origin,s.p)).toBeGreaterThan(3);
+    const done=s.done.length,scans=s.scans.length;
+    p.command({kind:"mode",mode:"auto"});
+    expect(s.mode).toBe("auto");
+    for(let i=0;i<400 && s.scans.length===scans;i++)p.step();
+    expect(s.scans.length).toBeGreaterThan(scans);
+    expect(s.done).toHaveLength(done);
+    expect(s.photos).toBe(0);
+    p.command({kind:"home"});
+    for(let i=0;i<120*50 && s.armed;i++)p.step();
+    expect(s.phase).toBe("landed");
+    expect(dist(s.p,s.origin)).toBeLessThan(.25);
   });
 
   it("maps, takes over, resumes and lands using only launch-relative odometry",()=>{

@@ -32,8 +32,18 @@ export function training(scene:T.Scene) {
     panel.rotation.x=-Math.PI/2;
     return panel;
   });
-  scene.add(beacon,...panels);
+  const gate=new T.Mesh(new T.TorusGeometry(1.55,.085,10,48),
+    new T.MeshBasicMaterial({color:0x32edce}));
+  gate.layers.set(1); // spectator only, never in the optical feed
+  scene.add(beacon,...panels,gate);
   return (s:State)=>{
+    const next=s.armed && s.race?s.race.gates[s.race.next]:undefined;
+    gate.visible=!!next;
+    if(next){
+      gate.position.copy(vec(next));
+      const prior=s.race!.gates[s.race!.next-1]??s.origin;
+      gate.lookAt(prior.x,next.z,-prior.y);
+    }
     beacon.visible=false;
     for (const p of panels) p.visible=false;
     let n=0;
@@ -266,6 +276,7 @@ export function environment(scene: T.Scene, w: World) {
   return {
     sun,
     fog,
+    subjects:actors.map(a=>a.group),
     update(s: State, c: Config, focus: T.Vector3, garage: boolean,quality:number) {
       const weather = w.indoor ? "clear":c.weather,
         cloud = weather === "clear" ? 0.15 : weather === "cloud" ? 0.68 : 1;

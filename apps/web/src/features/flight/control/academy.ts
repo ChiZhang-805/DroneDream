@@ -6,7 +6,7 @@ import { offset, dist, flat, height, angle, type Point } from "../world/space";
 // Run two independent aircraft on a common physics clock in a disposable
 // worker. Divide the survey by half-plane. Never count hidden/unsampled
 // ground as covered and never issue control commands to the live session.
-export function survey(world:World,c:Config) {
+export function survey(world:World,c:Config,formation=false) {
   if(world.indoor) return;
   const base=world.home;
   const pads=[-1,1].map(sign=>{
@@ -22,16 +22,19 @@ export function survey(world:World,c:Config) {
     if(!home)return;
     const sign=k?1:-1;
     const drone=new Pilot({...world,home},c);
-    for(const [x,y] of [[5,18],[16,24],[21,5]]){
+    const legs=formation?[[0,12],[0,24],[0,36]]:[[5,18],[16,24],[21,5]];
+    for(const [x,y] of legs){
       const q=offset(offset(home,0,y),sign*Math.PI/2,x);
-      const z=Math.max(9+k*5,height(world.field,q.x,q.y,2)+3);
+      const z=formation?Math.max(10,...pads.map(p=>height(world.field,p!.x,p!.y+y,2)+3)):
+        Math.max(9+k*5,height(world.field,q.x,q.y,2)+3);
       if(!Number.isFinite(z) || z>38 || z>(world.field.ceiling??110))continue;
       routes[k].push({...q,z});
     }
     if(routes[k].length<2 || !drone.command({kind:"go",home:true,stops:routes[k].map(q=>({...q,pass:true}))}))return;
     team.push(drone);
   }
-  let separation=Infinity;
+  let separation=Infinity,formationError=0;
+  const baseline=flat(team[0].s.p,team[1].s.p);
   const inspect=()=>{
     for(let k=0;k<2;k++){
       const s=team[k].s;
@@ -50,11 +53,16 @@ export function survey(world:World,c:Config) {
     for(const pilot of team)pilot.step();
     separation=Math.min(separation,dist(team[0].s.p,team[1].s.p));
     if(separation<3 || team.some(p=>p.s.crash))return;
+    if(formation) {
+      const a=team[0].s.p,b=team[1].s.p;
+      formationError=Math.max(formationError,Math.hypot(b.x-a.x-baseline,b.y-a.y,b.z-a.z));
+      if(formationError>2.5)return;
+    }
     if(step%24===0) inspect();
     if(team.every(p=>!p.s.armed)){
       if(team.some(p=>p.s.result!=="complete"))return;
       inspect();
-      return {tracks,seconds:step/120,separation,cells:cells.size,
+      return {tracks,seconds:step/120,separation,formationError:formation?formationError:undefined,cells:cells.size,
         distance:team.map(p=>p.s.length),charge:team.map(p=>p.s.energy)};
     }
   }
@@ -204,8 +212,12 @@ export function train(world: World, config: Config, tuning: number[], objective 
   const winner=candidates.filter(eligible).sort((a,b)=>a.score-b.score)[0]??baseline;
   // Bound inference work and reserve room for human demonstrations.
   const manual=route?.examples??[];
-  const step=Math.max(1,Math.ceil(winner.lessons.length/Math.max(64,160-manual.length)));
-  const policy=[...manual,...winner.lessons.filter((_,i)=>i%step===0)].slice(0,160);
+  // Keep coverage of earlier flights when fitting a new style. The pilot
+  // still applies the new policy only after a complete paired simulation.
+  const memory=config.style==="Custom"?config.lessons.slice(0,32):[];
+  const room=160-manual.length-memory.length;
+  const step=Math.max(1,Math.ceil(winner.lessons.length/Math.max(1,room)));
+  const policy=[...manual,...memory,...winner.lessons.filter((_,i)=>i%step===0)].slice(0,160);
   const trained=trial(world,{...settings,descent:winner.limit},winner.params,objective,false,route,policy);
   const useModel=policy.length>0 && eligible(trained) && trained.score<=winner.score &&
     (!Number.isFinite(baseline.score) || trained.score<baseline.score);

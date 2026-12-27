@@ -1,4 +1,4 @@
-"""Train and evaluate a small, local 3D surface filter using synthetic geometry.
+"""Train and evaluate a small, local 3D surface filter using synthetic or scanned geometry.
 
 python tools/maps/surface.py <output-directory> --steps 24000
 Add --resume to continue to an absolute step count, including after preemption.
@@ -43,7 +43,7 @@ def thin_weight(field):
     return ((2.35-depth)/.7).clamp(0, 1)
 
 
-def load_filter(path, device, *, ensemble=True, curves=True):
+def load_filter(path, device, *, ensemble=True, curves=True, detail_path=None):
     """Recover distances in voxel units without shifting the source grid."""
     from safetensors.torch import load_file
 
@@ -52,17 +52,26 @@ def load_filter(path, device, *, ensemble=True, curves=True):
     if not all(torch.isfinite(p).all() for p in model.parameters()):
         raise ValueError("Non-finite surface weights")
     model.to(device).eval()
-    specialist = None
-    extra = path.parent / "curves" / "surface.safetensors"
-    if curves and extra.is_file():
+    def specialist(name, override=None):
         from safetensors import safe_open
+
+        extra = override or path.parent / name / "surface.safetensors"
+        if not curves or not extra.is_file():
+            return None
         with safe_open(extra, framework="pt") as handle:
             parent = (handle.metadata() or {}).get("parent")
-        if parent == hashlib.sha256(path.read_bytes()).hexdigest():
-            detail = network()
-            detail.load_state_dict(load_file(extra), strict=True)
-            if all(torch.isfinite(p).all() for p in detail.parameters()):
-                specialist = detail.to(device).eval()
+        if parent != hashlib.sha256(path.read_bytes()).hexdigest():
+            return None
+        detail = network()
+        detail.load_state_dict(load_file(extra), strict=True)
+        if all(torch.isfinite(p).all() for p in detail.parameters()):
+            return detail.to(device).eval()
+        return None
+
+    regular = specialist("curves", detail_path)
+    if detail_path and regular is None:
+        raise ValueError("Detail weights are invalid or trained from a different base")
+    contour = specialist("contour")
 
     @torch.no_grad()
     def denoise(field, *, base=False):
@@ -109,8 +118,13 @@ def load_filter(path, device, *, ensemble=True, curves=True):
         pred = predict(model)
         # Skip the extra pass for solid objects. Single large solids still
         # use the original network when the detail model is installed.
-        if specialist is not None and not base and (calibrated > 2).sum() < .06 * inside.sum():
-            pred.lerp_(predict(specialist), thin_weight(full))
+        if not base and (regular is not None or contour is not None):
+            ratio = (calibrated > 2).sum() / inside.sum()
+            # Extremely thin shells have almost no deep interior. Run only
+            # one expert. Keep solid surfaces and the legacy fallback intact.
+            expert = contour if contour is not None and ratio < .001 else regular
+            if ratio < .06 and expert is not None:
+                pred.lerp_(predict(expert), thin_weight(full))
         pred = pred[0, 0, 3:-3, 3:-3, 3:-3]
         if not torch.isfinite(pred).all():
             return None
@@ -118,7 +132,7 @@ def load_filter(path, device, *, ensemble=True, curves=True):
         result[1:-1, 1:-1, 1:-1] = pred
         return result
 
-    if specialist is not None:
+    if regular is not None or contour is not None:
         denoise.solid = lambda field: denoise(field, base=True)
     return denoise
 
@@ -200,11 +214,15 @@ def samples(seed, device, count=12, size=24, unseen=False, detail=False, curved=
     return noisy, clean
 
 
-def loss_for(model, field, truth, rotation=0):
+def loss_for(model, field, truth, rotation=0, contour=False):
     predicted = restore(model, field)
     band = (truth.abs() < 1.6).float()
     residual = predicted - truth
     error = residual.square()
+    if contour:
+        # Weight near-surface zero crossings without hard occupancy labels
+        # at the sub-voxel boundary. Preserve distances farther from it.
+        error = error + .14 * (predicted.mul(2).tanh() - truth.mul(2).tanh()).square()
     # Match both the zero crossing and the normals. Avoid forcing the
     # direction of a crease to match a neighbouring flat surface.
     for axis in (-3, -2, -1):
@@ -274,7 +292,51 @@ def save(path, payload):
     os.replace(tmp, path)
 
 
-def train(root, steps, device, resume=False, adapt=None):
+def scan_batches(path, device):
+    """Disjoint categories. Never put the same scan or a rotation in two pools."""
+    import numpy as np
+
+    with np.load(path, allow_pickle=False) as data:
+        fields = data["field"]
+        tags = data["category"].tolist()
+        sources = data["sha256"].tolist()
+        if (len(tags) != len(sources) or len(sources) != len(set(sources))
+                or fields.shape != (len(tags), 32, 32, 32)
+                or not np.isfinite(fields).all() or (data["agreement"] < .85).any()):
+            raise ValueError("Invalid scan collection")
+    groups = {"fit": [], "validation": [], "test": []}
+    for i, name in enumerate(tags):
+        split = ("test" if name in {"Bag", "Bottles and Cans and Cups", "Headphones", "YCB"}
+                 else "validation" if name in {"Toys", "Keyboard", "Media Cases"} else "fit")
+        groups[split].append(i)
+    if any(len(rows) < 4 for rows in groups.values()):
+        raise ValueError("Insufficient independent categories")
+    print("Scans fit/validation/test", *map(len, groups.values()), flush=True)
+    pools = {k: torch.tensor(fields[v], device=device)[:, None] for k, v in groups.items()}
+
+    def batch(part, seed):
+        clean = pools[part]
+        rng = torch.Generator(device=device).manual_seed(seed)
+        if part == "fit":
+            idx = torch.randint(len(clean), (12,), device=device, generator=rng)
+            clean = clean[idx].rot90((seed // 4) % 4, (-2, -1))
+            if seed % 3:
+                clean = clean.transpose(-1, -3)
+            if seed % 5 < 2:
+                clean = clean.flip(-2)
+        def noise(n):
+            shape = (len(clean), 1, n, n, n)
+            return torch.randn(shape, generator=rng, device=device)
+        sigma = torch.rand((len(clean), 1, 1, 1, 1), generator=rng, device=device)
+        drift = F.interpolate(noise(10), size=32, mode="trilinear", align_corners=False)
+        scars = torch.rand(clean.shape, generator=rng, device=device) < .01
+        field = clean + noise(32)*(.03 + sigma*.36) + drift*.15 + scars*noise(32)*1.25
+        return field, clean
+    return batch
+
+
+def train(root, steps, device, resume=False, adapt=None, offset=0, contour=False, patience=0,
+          scans=None):
     from safetensors.torch import load_file, save_file
 
     root.mkdir(exist_ok=True, parents=True)
@@ -286,8 +348,16 @@ def train(root, steps, device, resume=False, adapt=None):
     model = network().to(device)
     torch.backends.cudnn.allow_tf32 = True
     optimizer = torch.optim.AdamW(model.parameters(), lr=.002)
-    start, best, chosen = 0, math.inf, None
+    start, best, chosen, stale = 0, math.inf, None, 0
     guard = parent = anchor = digest = None
+    scan_digest = hashlib.sha256(scans.read_bytes()).hexdigest() if scans else None
+    batch = scan_batches(scans, device) if scans else None
+    if batch:
+        validation, target = batch("validation", 9191)
+
+    @torch.no_grad()
+    def measured_scores():
+        return metrics(restore(model, validation), target)
     if adapt is not None and not resume:
         digest = hashlib.sha256(adapt.read_bytes()).hexdigest()
         chosen = load_file(adapt)
@@ -296,11 +366,21 @@ def train(root, steps, device, resume=False, adapt=None):
         guard = measure(model, device, 791)[1]
         best = measure(model, device, 791, curved=True)[1][0]
         print("initial solids", guard, "curved MAE", best, flush=True)
+        if batch:
+            best = measured_scores()[0]
+            print("initial scan validation", measured_scores(), flush=True)
     if resume:
         prior = torch.load(state, map_location="cpu", weights_only=True)
+        if prior.get("scans") != scan_digest or (scans and not prior.get("distill")):
+            raise ValueError("Resume with the exact same scan dataset")
         model.load_state_dict(prior["model"])
         optimizer.load_state_dict(prior["optimizer"])
         start, best = prior["step"], prior["best"]
+        offset = prior.get("offset", 0)
+        contour = prior.get("contour", False)
+        if prior.get("patience", 0) != patience:
+            raise ValueError("Resume the same early stopping schedule")
+        stale = prior.get("stale", 0)
         if start > steps:
             raise ValueError("The checkpoint already exceeds the requested training length")
         chosen = prior.get("chosen")
@@ -310,15 +390,24 @@ def train(root, steps, device, resume=False, adapt=None):
         if chosen is None and math.isfinite(best):
             chosen = load_file(weights)
 
+    teacher = None
     if guard is not None:
         if parent is None:
             raise ValueError("Missing reference weights for this training run")
-        anchor = network().to(device).eval()
-        anchor.load_state_dict(parent)
+        if batch:
+            teacher = network().to(device).eval().requires_grad_(False)
+            teacher.load_state_dict(parent)
+            scan_guard = metrics(restore(teacher, validation), target)
+        else:
+            anchor = network().to(device).eval()
+            anchor.load_state_dict(parent)
 
     def export():
         tmp = weights.with_suffix(".tmp")
-        save_file(chosen, tmp, metadata={"parent": digest} if digest else None)
+        metadata = {"parent": digest} if digest else {}
+        if scan_digest:
+            metadata.update(scans=scan_digest, distribution="local research")
+        save_file(chosen, tmp, metadata=metadata or None)
         os.replace(tmp, weights)
 
     # A single checkpoint includes the best inference weights as well as
@@ -327,16 +416,28 @@ def train(root, steps, device, resume=False, adapt=None):
         export()
     now = time.monotonic()
     for step in range(start, steps):
+        if patience and stale >= patience:
+            break
         if guard is not None:
             optimizer.param_groups[0]["lr"] = max(.00005, .00032 * .5**(step/3600))
         elif step >= 9600:
             optimizer.param_groups[0]["lr"] = max(.00015, .001 * .5**((step-9600)/5000))
-        source, clean = samples((10000 if guard is None else 2000000) + step, device,
-                                detail=(step >= 9600 or guard is not None) and step % 3 == 0,
-                                curved=guard is not None and step % 2 == 0)
+        paired = batch and step % 4 == 1
+        if paired:
+            source, clean = batch("fit", 3000000 + offset + step)
+        else:
+            source, clean = samples((10000 if guard is None else 2000000) + offset + step, device,
+                                    detail=(step >= 9600 or guard is not None) and step % 3 == 0,
+                                    curved=guard is not None and step % 2 == 0)
         optimizer.zero_grad(set_to_none=True)
         rotate = (step >= 2400 or guard is not None) and step % 2
-        loss = loss_for(model, source, clean, rotation=step+1 if rotate else 0)
+        loss = loss_for(model, source, clean, rotation=step+1 if rotate else 0, contour=contour)
+        if teacher is not None and not paired:
+            # Regularize on analytic solids to avoid learning the voxelizer's
+            # sampling pattern. No teacher or test categories in the scan loss.
+            mask = (clean.abs() < 1.6).float()
+            error = (restore(model, source) - restore(teacher, source)).square()
+            loss = loss + 2 * (error*mask).sum() / mask.sum().clamp_min(1)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
         optimizer.step()
@@ -349,13 +450,21 @@ def train(root, steps, device, resume=False, adapt=None):
             eligible = (scores[0] <= guard[0]*1.035 and scores[1] >= guard[1]-.002
                         and scores[2] >= guard[2]-.002)
             raw, scores = measure(model, device, 791, curved=True, anchor=anchor)
+        if batch:
+            raw, scores = metrics(validation, target), measured_scores()
+            if teacher is not None:
+                eligible &= all(scores[i] >= scan_guard[i]-.001 for i in (1, 2))
         print(f"step={step+1} seconds={time.monotonic()-now:.1f} "
               f"raw={raw} restored={scores}", flush=True)
         improved = scores[0] < min(best, raw[0]) and scores[1] >= raw[1] and scores[2] >= raw[2]
         if improved and eligible:
             chosen = {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()}
             best = scores[0]
-        save(state, {"step": step + 1, "best": best, "model": model.state_dict(),
+        stale = 0 if improved and eligible else stale + 1
+        save(state, {"offset": offset, "contour": contour, "step": step + 1, "best": best,
+                     "patience": patience, "stale": stale, "scans": scan_digest,
+                     "distill": teacher is not None or bool(batch),
+                     "model": model.state_dict(),
                      "chosen": chosen, "guard": guard, "parent": parent, "digest": digest,
                      "optimizer": optimizer.state_dict()})
         if improved and eligible:
@@ -363,6 +472,15 @@ def train(root, steps, device, resume=False, adapt=None):
     if chosen is None:
         raise RuntimeError("No model improved the held-out surface and silhouettes")
     model.load_state_dict(load_file(weights))
+    if batch:
+        with torch.no_grad():
+            test, truth = batch("test", 7271)
+            print("Unseen scan categories noisy/filtered", metrics(test, truth),
+                  metrics(restore(model, test), truth), flush=True)
+            if parent:
+                print("Same scans before adaptation", metrics(restore(teacher, test), truth))
+                if all(torch.equal(parent[k], v) for k, v in chosen.items()):
+                    print("No accepted scan update. Retained the reference weights.")
     print("independent test (distance MAE, volume IoU, projection IoU):",
           measure(model, device, 4853, anchor=anchor), flush=True)
     if guard is not None:
@@ -377,10 +495,18 @@ if __name__ == "__main__":
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--evaluate", action="store_true", help="Compare existing weights")
     parser.add_argument("--adapt", type=Path, help="Fine-tune in a separate output directory")
+    parser.add_argument("--scans", type=Path, help="Locally prepared scan fields from records.py")
     parser.add_argument("--curved", action="store_true", help="Evaluate thin, curved objects")
     parser.add_argument("--base-only", action="store_true", help="Evaluate without the specialist")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
+    parser.add_argument("--patience", type=int, default=0, help="Stop after stale validations")
+    parser.add_argument("--offset", type=int, default=0, help="Start a new sample stream")
+    parser.add_argument("--contour", action="store_true", help="Supervise sub-voxel zero crossings")
     args = parser.parse_args()
+    if not 0 <= args.patience <= 1000:
+        parser.error("Invalid patience")
+    if args.offset < 0 or args.offset > 10**9 or (args.offset and (args.resume or args.evaluate)):
+        parser.error("Set sample offset only for a fresh training run")
     if not 1 <= args.steps <= 1000000:
         parser.error("Specify a positive, bounded training length")
     if args.adapt and (args.resume or args.evaluate):
@@ -388,4 +514,5 @@ if __name__ == "__main__":
     if args.evaluate:
         evaluate(args.output, args.device, args.curved, args.base_only)
     else:
-        train(args.output, args.steps, args.device, args.resume, args.adapt)
+        train(args.output, args.steps, args.device, args.resume, args.adapt, args.offset,
+              args.contour, args.patience, args.scans)

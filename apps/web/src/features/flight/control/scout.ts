@@ -1,5 +1,26 @@
+import {network} from "../models/infer";
+import revisit from "../models/revisit.json";
+import corners from "../models/corners.json";
+import braking from "../models/braking.json";
+import clearance from "../models/clearance.json";
+import motion from "../models/motion.json";
+import alignmentWeights from "../models/alignment.json";
+import bends from "../models/bends.json";
 import weights from "../models/guidance.json";
 import {angle, clamp, flat, offset, point, towards, type Point} from "../world/space";
+
+export const driving={
+  steering:network(["转向","Steering"],weights,10,2),
+  braking:network(["制动预警","Braking risk"],braking,6,1),
+  obstacles:network(["复杂障碍","Mixed obstacles"],clearance,6,1),
+  approach:network(["连续测距","Approach motion"],motion,12,1),
+  turns:network(["弯道接近","Turning approaches"],bends,12,1)
+};
+export const location={
+  revisit:network(["重定位","Relocalization"],revisit,7,1),
+  corners:network(["遮挡地标","Occluded landmarks"],corners,16,1),
+  alignment:network(["匹配置信度","Alignment confidence"],alignmentWeights.layers,10,1)
+};
 
 export type Scan = {p:Point; hits:Point[]; shots:number; beams?:Point[]; yaw?:number; reach?:number};
 export type Fix = {p:Point; t:number; error:number; confidence:number; matches?:number};
@@ -79,7 +100,33 @@ export function register(a:Sweep,b:Sweep){
   if(count<8 || det<.09*(xx+yy)**2 || det<3) return;
   const x=(mx*yy-my*xy)/det,y=(my*xx-mx*xy)/det;
   if(!Number.isFinite(x+y) || Math.hypot(x,y)>.32) return;
-  return {x,y,count};
+  return {x,y,count,conditioning:det/(xx+yy)**2};
+}
+
+// A correction that improves the local fix must also agree with the
+// inertial displacement. No ground-truth pose or scene IDs enter the model.
+export function alignment(a:Sweep,b:Sweep,m:NonNullable<ReturnType<typeof register>>){
+  const dx=b.p.x-a.p.x,dy=b.p.y-a.p.y;
+  let pairs=0,clipped=0,jump=0,change=0;
+  for(let i=0;i<25;i++){
+    const before=a.ranges[i],after=b.ranges[i];
+    if(before>=a.range-.1 || after>=b.range-.1){clipped++;continue;}
+    const dir=b.yaw+(i-12)*.105;
+    const residual=before-after-dx*Math.sin(dir)-dy*Math.cos(dir);
+    pairs++;
+    change+=Math.min(1,Math.abs(residual));
+    if(Math.abs(residual)>.6)jump++;
+  }
+  const scale=Math.max(.02,Math.hypot(dx,dy));
+  return [m.count/25,m.conditioning*4,Math.hypot(m.x,m.y)/.32,
+    Math.abs(angle(b.yaw-a.yaw))/.22,scale/2.6,Math.abs(m.x*dx+m.y*dy)/(.32*scale),
+    clipped/25,jump/(pairs||1),change/(pairs||1),Math.abs(b.p.z-a.p.z)/.28];
+}
+
+export function trustMatch(a:Sweep,b:Sweep,m:NonNullable<ReturnType<typeof register>>){
+  const values=alignment(a,b,m);
+  if(!values.every(Number.isFinite))return 0;
+  return 1/(1+Math.exp(-location.alignment.predict(values)[0]));
 }
 
 
@@ -87,6 +134,26 @@ export function register(a:Sweep,b:Sweep){
 // must agree with independent walls and with successive sensor timestamps.
 // This is intentionally local: a similar building across a street cannot
 // pull the craft across an unmeasured gap or recover a completely lost fix.
+export function similarity(a:Sweep,b:Sweep){
+  const x=[0,0,0,0,0,Math.abs(angle(a.yaw-b.yaw))/.12,0];
+  const joint=Array<number>(15).fill(0),limit=Math.min(a.range,b.range)-.1;
+  for(let i=0;i<25;i++){
+    const sector=Math.floor(i/5),delta=Math.min(1,Math.abs(a.ranges[i]-b.ranges[i])/3)/5;
+    x[sector]+=delta;
+    if(a.ranges[i]<a.range-.1 && b.ranges[i]<b.range-.1)x[6]+=1/25;
+    const first=a.ranges[i]<limit,second=b.ranges[i]<limit;
+    if(first && second){
+      joint[sector]+=delta;
+      joint[sector+5]+=.2;
+    }else if(first!==second)joint[sector+10]+=.2;
+  }
+  // The open-room model lacks a missing-return channel. Do not let it
+  // interpret the fog boundary of a shorter sweep as a new wall.
+  const clutter=1/(1+Math.exp(-location.corners.predict([...joint,x[5]])[0]));
+  if(Math.abs(a.range-b.range)>.1)return clutter;
+  return (clutter+1/(1+Math.exp(-location.revisit.predict(x)[0])))/2;
+}
+
 export class Revisits {
   private frames:Sweep[]=[];
   private previous?:{anchor:Sweep; x:number; y:number; t:number; count:number};
@@ -98,6 +165,10 @@ export class Revisits {
       this.previous=undefined;
       return;
     }
+    if(returning && ranges.filter(d=>d<range-.1).length<14){
+      this.previous=undefined;
+      return;
+    }
     if(!returning){
       this.previous=undefined;
       if(ranges.filter(d=>d<range-.1).length<14 ||
@@ -105,12 +176,17 @@ export class Revisits {
       if(this.frames.length<160) this.frames.push({p:{...p},yaw,range,ranges:ranges.slice()});
       return;
     }
-    const anchor=this.frames.filter(a=>!this.used.has(a) && flat(a.p,p)<.72 &&
+    const candidates=this.frames.filter(a=>!this.used.has(a) && flat(a.p,p)<.72 &&
       Math.abs(a.p.z-p.z)<.2 && Math.abs(angle(a.yaw-yaw))<.12)
-      .sort((a,b)=>flat(a.p,p)-flat(b.p,p))[0];
+      .map(anchor=>({anchor,score:similarity(anchor,current)}))
+      .sort((a,b)=>b.score-a.score);
     const last=this.previous;
     this.previous=undefined;
-    if(!anchor)return;
+    // A learned score can reduce correction authority. Never accept a
+    // geometrically ambiguous match, even with high model confidence.
+    const candidate=candidates[0];
+    if(!candidate)return;
+    const {anchor,score}=candidate;
     const match=register(anchor,current);
     if(!match || match.count<14)return;
     // Demand reciprocal agreement, excluding a partial occlusion or a moving foreground.
@@ -122,7 +198,7 @@ export class Revisits {
     this.previous={anchor,x,y,t,count};
     if(count<3 || Math.hypot(x,y)<.025)return;
     this.used.add(anchor);
-    const k=Math.min(.55,.08/Math.hypot(x,y));
+    const k=Math.min(.55,.08/Math.hypot(x,y))*(.55+.45*score);
     return {x:x*k,y:y*k};
   }
 }
@@ -158,20 +234,65 @@ export function localize(last:Fix | undefined, t:number, position:Point, v:Point
   return {p,t,error,confidence:valid ? clamp(1-error,0,1):0};
 }
 
+// Counterfactual risk of holding forward stick for another 1.2 seconds.
+// Never use a low score as evidence that a route is clear.
+function features(depth:number[],speed:number){
+  if(depth.length!==25 || !depth.every(d=>Number.isFinite(d)&&d>0) ||
+    !Number.isFinite(speed) || speed<0)return;
+  const bands=[0,5,10,15,20].map(i=>Math.min(1,...depth.slice(i,i+5).map(d=>d/20)));
+  return [...bands,Math.min(1,speed/10)];
+}
+
+function warning(x:number[]){
+  const straight=1/(1+Math.exp(-driving.braking.predict(x)[0]));
+  const mixed=1/(1+Math.exp(-driving.obstacles.predict(x)[0]));
+  // Keep the wider model's warning on thin posts and diagonal openings.
+  // Where it is less certain, also use the straight corridor specialist.
+  return Math.max(mixed,(straight+mixed)/2);
+}
+
+export function impactRisk(depth:number[],speed:number){
+  const x=features(depth,speed);
+  return x?warning(x):0;
+}
+
+// Two measured sweeps 24 physics ticks apart. Drop the entire window on a
+// sensor gap or a turn so a disappearing obstacle cannot look like an exit.
+export class Approach {
+  private history:{t:number;yaw:number;sequence:number;x:number[]}[]=[];
+  clear(){this.history.length=0;}
+  sample(depth:number[],speed:number,t:number,yaw:number,sequence:number){
+    const x=features(depth,speed);
+    if(!x || !Number.isFinite(t+yaw+sequence)){this.clear();return 0;}
+    const last=this.history.at(-1);
+    if(last && (last.sequence!==sequence || t<=last.t || t-last.t>.075 ||
+        this.history.some(p=>Math.abs(angle(p.yaw-yaw))>.07)))this.clear();
+    while(this.history.length && t-this.history[0].t>.218)this.history.shift();
+    const prior=this.history[0];
+    this.history.push({t,yaw,sequence,x});
+    if(this.history.length>6)this.history.shift();
+    const single=warning(x);
+    if(!prior || t-prior.t<.182)return single;
+    const mirror=(v:number[])=>[v[4],v[3],v[2],v[1],v[0],v[5]];
+    const timed=(net:typeof driving.approach)=>{
+      const forward=net.predict([...x,...prior.x])[0];
+      const reflected=net.predict([...mirror(x),...mirror(prior.x)])[0];
+      return 1/(1+Math.exp(-.5*(forward+reflected)));
+    };
+    const established=timed(driving.approach);
+    // Blend both temporal estimates. Taking their maximum biases clear paths toward braking.
+    const combined=.7*(.35*established+.65*timed(driving.turns))+.3*single;
+    // Conservative log-odds correction selected on held-out approaches.
+    const gain=Math.exp(.4);
+    return gain*combined/(1+(gain-1)*combined);
+  }
+}
+
 type Evidence={near?:number[];closing?:number; detail?:number; balance?:number; confidence?:number};
 
 // Distilled in core/training/control/guidance.py. Run once per fresh range
 // sample, never on the actuator clock. Symmetry removes left/right bias.
-function infer(x:number[]) {
-  for(const layer of weights) {
-    x=layer.map(row=>{
-      let v=row[x.length];
-      for(let j=0;j<x.length;j++) v+=row[j]*x[j];
-      return layer.length===2?v/4096:Math.tanh(v/4096);
-    });
-  }
-  return x;
-}
+const infer=driving.steering.predict;
 
 export function navigate(depth:number[], error:number, speed:number, evidence:Evidence={}) {
   if (depth.length!==25 || !depth.every(v=>Number.isFinite(v)&&v>0) ||
@@ -184,9 +305,23 @@ export function navigate(depth:number[], error:number, speed:number, evidence:Ev
   const balance=clamp((evidence.balance??0)*2,-1,1)*support;
   if(![closing,support,balance].every(Number.isFinite)) return;
   const a=infer([...ranges,yaw,v,closing,support,balance]);
-  const b=infer([...ranges.reverse(),-yaw,v,closing,support,-balance]);
+  const b=infer([...ranges.slice().reverse(),-yaw,v,closing,support,-balance]);
   const clear=bands[2]>=Math.max(10,5+speed*1.8) && closing<.05 && Math.abs(error)<.12;
-  const turn=clamp((a[0]-b[0])*.16,-.32,.32);
+  // A new observation can precede the first closing-rate estimate. A
+  // measured one-sided opening must still win over a contradictory yaw
+  // suggestion, including after optical adjustment. A band covers five rays.
+  const leftGap=Math.max(ranges[0],ranges[1]), rightGap=Math.max(ranges[3],ranges[4]);
+  const gap=rightGap-leftGap;
+  const opening=clamp((Math.max(leftGap,rightGap)-.8)*5,0,1)*
+    clamp((Math.abs(gap)-.08)*2,0,1)*clamp((.94-ranges[2])*2,0,1)*
+    clamp((.35-Math.abs(yaw))*5,0,1);
+  // Fade in the constraint as a marginal gap becomes observable. A hard
+  // switch here causes a yaw step when range or heading straddles the limit.
+  const side=Math.sign(gap);
+  const constrain=(value:number)=>value+side*clamp(opening*2,0,1)*
+    Math.max(0,.10*opening-side*value);
+  const rawTurn=clamp((a[0]-b[0])*.16,-.32,.32);
+  const turn=constrain(rawTurn);
   const throttle=clamp((a[1]+b[1])/2,.2,1);
   // RGB is advisory. Require measured support on the same bearings, with
   // smooth authority around the classifier threshold. Never relax braking.
@@ -196,7 +331,7 @@ export function navigate(depth:number[], error:number, speed:number, evidence:Ev
       const d=Math.min(...depth.slice(8+i*3,11+i*3));
       return clamp((x-.55)/.35,0,1)*clamp((14-d)/5,0,1);
     });
-    const adjusted=clamp(turn+.075*(left-right),-.32,.32);
+    const adjusted=constrain(clamp(rawTurn+.075*(left-right),-.32,.32));
     const limit=throttle*(1-.16*front-.045*Math.max(left,right));
     if(adjusted!==turn || limit!==throttle)
       return {turn:adjusted,throttle:limit,visual:{turn,throttle}};
@@ -209,26 +344,41 @@ export function navigate(depth:number[], error:number, speed:number, evidence:Ev
 export class Frontier {
   private free=new Set<number>();
   private solid=new Map<number,Point>();
+  private level?:number;
+  private sameLevel(p:Point){return this.level!==undefined && Math.abs(p.z-this.level)<.4;}
   private cell(p:Point) { return Math.floor(p.x)*131072+Math.floor(p.y); }
   integrate(scan:Scan) {
+    // Range sweeps only certify the horizontal slice they were taken in.
+    if(!Number.isFinite(scan.p.z))return;
+    if(!this.sameLevel(scan.p)){
+      this.level=scan.p.z;
+      this.free.clear();
+      this.solid.clear();
+    }
     for (const q of scan.beams??[]) {
       const yaw=towards(scan.p,q), end=flat(scan.p,q);
+      if(!this.sameLevel(q) || !Number.isFinite(end) || end>64)continue;
       for (let d=0;d<end-.45;d+=.55) {
         const key=this.cell(offset(scan.p,yaw,d));
         if(!this.solid.has(key)) this.free.add(key);
       }
     }
     for (const q of scan.hits) {
+      if(!this.sameLevel(q) || !(flat(scan.p,q)<=64))continue;
       const key=this.cell(q);
       this.free.delete(key); this.solid.set(key,q);
     }
   }
   get count() { return this.free.size; }
   corridor(a:Point,b:Point) {
+    if(!this.sameLevel(a) || !this.sameLevel(b))return false;
     const dir=towards(a,b);
-    for(let d=0;d<=flat(a,b);d+=.4) {
-      const q=offset(a,dir,d);
-      if(![0,-.8,.8].every(k=>{
+    const length=flat(a,b),steps=Math.max(1,Math.ceil(length/.35));
+    if(!Number.isFinite(length) || length>64)return false;
+    // Include the exact end cell and both shoulders, including on oblique legs.
+    for(let i=0;i<=steps;i++) {
+      const q=offset(a,dir,i*length/steps);
+      if(![0,-.45,.45,-.9,.9].every(k=>{
         const cell=this.cell(offset(q,dir+Math.PI/2,k));
         return this.free.has(cell) && !this.solid.has(cell);
       })) return false;
@@ -237,27 +387,48 @@ export class Frontier {
   }
   choose(p:Point,yaw:number,visited:Point[],sight:number,objects:{p:Point;label:string}[]=[],
       permitted?:(q:Point)=>boolean,history:Point[]=[],seek=false) {
+    if(!this.sameLevel(p))return;
     const hits=[...this.solid.values()].filter(q=>flat(q,p)<32);
     let best:{q:Point;score:number;look?:Point}|undefined;
     for(let i=-18;i<18;i++) {
       const heading=yaw+i*Math.PI/18;
       let end=0;
-      for(let d=.5;d<=15;d+=.5) {
+      for(let d=.4;d<=15;d+=.4) {
         const q=offset(p,heading,d);
-        if (![0,-.9,.9].every(side=>{
+        const margin=d<1.8?.9:1.15;
+        if (![0,-.55,.55,-margin,margin].every(side=>{
           const key=this.cell(offset(q,heading+Math.PI/2,side));
           return this.free.has(key) && !this.solid.has(key);
         })) break;
-        end=d;
+        end=Math.round(d*10)/10;
       }
+      // Integer occupancy can miss a corner on the opposite traversal.
+      // Keep continuous clearance from measured surfaces, allowing for
+      // the depth step, rotor footprint and drift in the estimated pose.
+      const east=Math.sin(heading),north=Math.cos(heading);
+      for(const hit of hits){
+        // This entry represents an entire occupied metre. The last ray
+        // to update it need not be the one closest to the proposed leg.
+        const dx=Math.floor(hit.x)+.5-p.x,dy=Math.floor(hit.y)+.5-p.y;
+        const along=dx*east+dy*north,side=Math.abs(dx*north-dy*east);
+        const margin=Math.SQRT1_2+Math.SQRT2*.58+.55;
+        if(along<=0 || side>=margin)continue;
+        end=Math.min(end,along-Math.sqrt(margin**2-side**2));
+      }
+      // The last measured cell is rarely a safe stopping point in fog.
+      // Retreat along the measured strip until the braking envelope fits.
+      // Keep the same minimum progress and clearance requirements.
+      while(end>=4 && permitted && !permitted(offset(p,heading,end)))end-=.5;
       if(end<4) continue;
       const q=offset(p,heading,end);
       const novelty=Math.min(16,...visited.map(v=>flat(q,v)));
       if(novelty<4) continue;
       let gain=0;
-      for(let j=-5;j<=5;j++) for(const d of [4,10,18,24]) {
+      // Reward observable space, never the unseen side of a measured wall.
+      for(let j=-5;j<=5;j++) for(let d=.5;d<=Math.min(sight,24);d+=.5) {
         const key=this.cell(offset(q,heading+j*.22,d));
-        if(!this.free.has(key)&&!this.solid.has(key)) gain++;
+        if(this.solid.has(key))break;
+        if((d===4 || d===10 || d===18 || d===24) && !this.free.has(key))gain++;
       }
       let look:Point|undefined, interest=0;
       for (const hit of hits) {
@@ -271,6 +442,14 @@ export class Frontier {
           if(this.solid.has(this.cell(test))) support++;
         }
         if(support<2) continue;
+        const target=this.cell(hit);
+        let occluded=false;
+        for(let t=.5;t<d;t+=.5){
+          const key=this.cell(offset(q,direction+Math.PI,t));
+          if(key===target)break;
+          if(this.solid.has(key)){occluded=true;break;}
+        }
+        if(occluded)continue;
         const known=objects.find(o=>flat(o.p,hit)<3);
         const value=2*support-Math.abs(d-11)*.3+(known?.label==="facade"?5:known?.label==="canopy"?-5:0)
           +(seek && support>=3 && known?.label!=="canopy"?9:0);
@@ -279,7 +458,7 @@ export class Frontier {
       // Previous flights break ties only. They cannot prove safe passage.
       const fresh=Math.min(12,...history.filter(h=>Math.abs(h.z-q.z)<1).map(h=>flat(q,h)));
       const score=novelty+.65*gain+interest-2*Math.abs(angle(heading-yaw))+.65*fresh;
-      if((!best || score>best.score) && (!permitted || permitted(q))) best={q,score,look};
+      if(!best || score>best.score) best={q,score,look};
     }
     return best;
   }

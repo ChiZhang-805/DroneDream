@@ -4,7 +4,7 @@ import { disposeScene } from "../../autonomy/scene";
 import { watchSurface } from "../../autonomy/observer";
 import { angle, clamp, flat, height, offset, point, visible, towards, type Viewpoint } from "../world/space";
 import { environment, vec, training } from "./environment";
-import { recognize, fabricColor, retina } from "../world/mind";
+import { recognize, fabricColor, retina } from "./vision";
 import { optics, type State, type Config } from "../control/pilot";
 import { span, type Design } from "../world/atlas";
 import { aircraft, type loadWorld } from "../world/load";
@@ -284,6 +284,7 @@ export async function camera(
   });
   const dark = new T.Color(0x1b2731);
   const eye = controlsCamera;
+  eye.layers.enable(1);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const photoEye = eye.clone();
   // A separate low resolution optical pass. No HUD, chase rig, helper
@@ -333,7 +334,7 @@ export async function camera(
       const depth=s.range[12]<s.sight-.01?s.range:[];
       return render.readRenderTargetPixelsAsync(feed,0,0,96,54,pixels).then(()=>{
         sample?.(retina(pixels,96,54));
-        const observation=recognize(pixels,96,54,depth);
+        const observation=recognize(pixels,96,54,depth,!!w.field.atlas && !w.indoor,true);
         if(optics(c)!==51) delete observation.near;
         if(candidate) {
           // WebGL readback starts in the lower left. Only use the pixels,
@@ -369,8 +370,19 @@ export async function camera(
   let arrow = "",
     width = 0,
     high = 0,
+    economy = false,
     quality = -1,
     scale = 0;
+  const pickActor=(x:number,y:number)=>{
+    const ray=new T.Raycaster();
+    ray.setFromCamera(new T.Vector2(x*2-1,1-y*2),eye);
+    const hit=ray.intersectObjects(env.subjects.filter(a=>a.visible),true)[0];
+    if(!hit)return;
+    ray.far=hit.distance;
+    if(ray.intersectObjects(view.obstacles,false).length)return;
+    const index=env.subjects.findIndex(a=>a.getObjectById(hit.object.id));
+    if(index>=0)return {index,point:from(hit.point)};
+  };
   const pointOnScreen = (x: number, y: number) => {
     const ray = new T.Raycaster();
     ray.setFromCamera(new T.Vector2(x * 2 - 1, 1 - y * 2), eye);
@@ -392,7 +404,7 @@ export async function camera(
     }
     return q;
   }
-  function draw(s: State, c: Config, l: Lens, garage = false, photo = false, replay = false) {
+  function draw(s: State, c: Config, l: Lens, garage = false, photo = false, replay = false, compact=false) {
     const cam = photo ? photoEye : eye;
     const reduced = motion.matches || l.comfort;
     const scan = l.view === 7 && !photo && !garage;
@@ -423,6 +435,7 @@ export async function camera(
       if (
         width !== canvas.clientWidth ||
         high !== canvas.clientHeight ||
+        economy !== compact ||
         quality !== l.quality ||
         scale !== l.scale
       ) {
@@ -430,7 +443,9 @@ export async function camera(
         high = Math.max(1, canvas.clientHeight);
         quality = l.quality;
         scale = l.scale;
-        render.setPixelRatio([0.58, 0.8, 1, Math.min(1.6, devicePixelRatio), scale][quality]);
+        economy=compact;
+        const ratio=[0.58, 0.8, 1, Math.min(1.6, devicePixelRatio), scale][quality];
+        render.setPixelRatio(economy?Math.min(ratio,Math.sqrt(330000/(width*high))):ratio);
         render.setSize(width, high, false);
         const shadowSize=quality>=3?2048:1024;
         const shadow=env.sun.shadow;
@@ -670,6 +685,13 @@ export async function camera(
     scene.background = scan ? dark : null;
     const density=env.fog.density;
     if(scan) env.fog.density=.013;
+    // The campus spans hundreds of metres. At cruise altitude the default
+    // extinction hid the opposite shore even on clear afternoons. Limit this
+    // correction to external viewing and preserve dawn mist and sensor frames.
+    if(external && w.map==="haining" && c.weather==="clear"){
+      const noon=clamp((Math.sin((s.day-6)*Math.PI/12)-.12)*3,0,1);
+      env.fog.density*=1-.39*noon*clamp((s.p.z-8)/30,0,1);
+    }
     if(sensorFrame){
       const before=render.getRenderTarget();
       try {
@@ -686,7 +708,12 @@ export async function camera(
       }
     }
     const pair=l.stereo && !garage && !scan && l.view!==8;
+    const preview=compact && !photo && !pair && !scan && stream;
     try {
+      if(preview){
+        preview.preview(true);
+        env.fog.density=Math.max(density,.019);
+      }
       if(pair){
         // Headset / side-by-side display. Only split the spectator view.
         // Flight sensors and shutter frames retain their own monoscopic lens.
@@ -703,6 +730,7 @@ export async function camera(
         render.render(scene,stereo.cameraR);
       } else render.render(scene,cam);
     } finally {
+      if(preview)preview.preview(false);
       if(pair){render.setScissorTest(false);render.setViewport(0,0,width,high);}
       env.fog.density=density;
     }
@@ -722,8 +750,9 @@ export async function camera(
     surfaces:stream?.bank,
     draw,
     observe,
-    pointOnScreen,
+    pointOnScreen,pickActor,
     viewpoint,
+    framed:(name:string)=>stream?.framed(photoEye,name,env.subjects),
     eye,
     restore() {
       last = -1;

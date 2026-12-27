@@ -1,27 +1,33 @@
 import {Genie} from "./world/genie";
+import {keepWorld} from "./world/neural";
 import {revise} from "./world/art";
 import { camera, lens, type Lens } from "./view/camera";
 import { controller, inputs, readControls, saveControls, stickValue, type Controls } from "./control/controls";
 import { sound } from "./view/audio";
 import { compose, keyframe, cuts, score, Quality } from "./view/replay";
-import { defaults, presets, initial, interpolate, type Command, type Config, type Mode, type State } from "./control/pilot";
-import { item, picture, record, sample, video, write, type Entry, type RecordData, type Sample } from "./library";
+import { defaults, documented, minimumPhoto, presets, restore, interpolate, trace, type Command, type Config, type Mode, type State } from "./control/pilot";
+import { item, photoLabel, picture, record, sample, video, write, type Entry, type RecordData, type Sample } from "./library";
 import type { Frame } from "./control/runtime";
-import { climate, colorName, visionName, offlineIntent, shirt, imagine, canvasIntent, describeScene, localSubject, inspiration, outline, address, recipe, type Concept } from "./world/mind";
-import { maps, mapName, loadWorld } from "./world/load";
+import { cue, schedule, climate, colorName, offlineIntent, shirt, imagine, canvasIntent, describeScene, localSubject, inspiration, outline, address, recipe, type Concept } from "./world/mind";
+import {visionName} from "./view/vision";
+import { maps, mapLabels, mapName, loadWorld } from "./world/load";
 import { preference } from "./control/academy";
 import { remember, type SurveyMemory } from "./control/scout";
-import { bookmarkIndex, request, type Itinerary } from "./control/missions";
-import { clamp, flat, mix, angle, visible, towards, measured, type Stop, type Point } from "./world/space";
+import { fieldCommands, quantities, bookmarkIndex, request, type Itinerary } from "./control/missions";
+import { clamp, flat, angle, visible, towards, measured, type Stop, type Point } from "./world/space";
 
 export const fresh = () => ({
   config: { ...defaults },
   lens: { ...lens },
   map: maps[0][0],
   worlds: [] as string[],
+  expanding: [] as string[],
   labels: {} as Record<string,string>,
   climates: {} as Record<string,Pick<Config,"hour"|"weather"|"cycle"|"art"|"regions">>,
   outfits: {} as Record<string,Config["shirts"]>,
+  cues:{} as Record<string,{at:number;update:ReturnType<typeof climate>}[]>,
+  discoveries:{} as Record<string,string[]>,
+  circuits:{} as Record<string,{gates:Point[];best?:number}>,
   time: 0,
   distance: 0,
   furthest: 0,
@@ -46,6 +52,7 @@ export const fresh = () => ({
   service: [] as string[],
   guide: false,
   autoshot: false,
+  scoreMusic: true,
   voice: false,
 });
 export type Profile = ReturnType<typeof fresh>;
@@ -59,7 +66,14 @@ export function profile(zh: boolean) {
     /* Continue in memory when persistence is unavailable. */
   }
   p.config = { ...defaults, ...p.config, zh };
+  p.worlds=Array.isArray(p.worlds)?[...new Set(p.worlds.filter(w=>typeof w==="string" && w.startsWith("dream.")))]:[];
+  p.labels=Object.fromEntries(Object.entries(p.labels??{}).filter(([,v])=>typeof v==="string" && v.trim()));
   p.lens = { ...lens, ...p.lens };
+  p.cues=Object.fromEntries(Object.entries(p.cues??{}).map(([map,q])=>[map,schedule(q)]));
+  p.circuits=Object.fromEntries(Object.entries(p.circuits??{}).filter(([,course])=>
+    Array.isArray(course?.gates) && course.gates.length>=2 && course.gates.length<=32 &&
+    course.gates.every(q=>[q?.x,q?.y,q?.z].every(Number.isFinite))));
+  p.discoveries=Object.fromEntries(Object.entries(p.discoveries??{}).filter(([,seen])=>Array.isArray(seen)));
   return p;
 }
 const save = (p: Profile) => {
@@ -111,9 +125,10 @@ export class Session {
   private sortie: string = crypto.randomUUID();
   private clip?: {plan:ReturnType<typeof cuts>; elapsed:number};
   quality = new Quality();
-  summary?: {key:string; saved:boolean; score:number; session:string};
+  summary?: Pick<Entry,"key"|"label"|"reviews"|"error"|"score"|"session"> & {saved:boolean};
   full = false;
   drawn: Stop[] = [];
+  pickedActor?:number;
   latency = 0;
   private poses: State[] = [];
   private lost = false;
@@ -161,7 +176,7 @@ export class Session {
   private ticket = 0;
   private pending = new Map<number,()=>void>();
   lastCommand?: Command;
-  lastRequest = "";
+  private names:Map<string,string>;
   album: Entry[] = [];
   lesson = "";
   teach?: () => void;
@@ -181,14 +196,14 @@ export class Session {
     resume?: RecordData,
   ) {
     const world = data.world;
-    this.frame = { s: resume?.state ? {...initial(world.home),...resume.state} : initial(world.home), wall: 0, seconds: 0, gaps: 0 };
+    this.frame = { s: restore(world.home,resume?.state), wall: 0, seconds: 0, gaps: 0 };
     if (resume?.track) this.track = this.expand(resume.track);
     if (resume?.session) this.sortie = resume.session;
     this.nextSave = this.s.t+15;
     if(world.map.startsWith("dream.") && !prefs.worlds.includes(world.map)) {
       prefs.worlds.unshift(world.map);
-      this.persist();
     }
+    this.names=mapLabels(prefs.worlds,prefs.labels,prefs.config.zh);
     prefs.templates[world.map] ??= [];
     prefs.tiles[world.map] ??= [];
     prefs.visited[world.map] ??= [];
@@ -290,10 +305,51 @@ export class Session {
     const {map,config}=this.prefs;
     if(map===this.w.map) this.prefs.climates[map]={hour:config.hour,weather:config.weather,cycle:config.cycle,art:config.art,regions:config.regions};
     if (!save(this.prefs)) this.notice(this.say("本机空间不足", "Local storage full"));
+    if(map===this.w.map && map.startsWith("dream.") && !this.replay) this.checkpoint();
+  }
+  private saving?:Promise<void>;
+  private previous="";
+  worldSaved=false;
+  private queued=false;
+  checkpoint(force=false){
+    if(this.saving){this.queued=true;return this.saving;}
+    const map=this.w.map;
+    if(!map.startsWith("dream.")||this.replay)return Promise.resolve();
+    const write=async()=>{
+      do{
+        this.queued=false;
+        const climate=this.prefs.climates[map];
+        if(!climate)return;
+        const hour=this.s.day??climate.hour;
+        const signature=JSON.stringify([climate,Math.floor(hour*60),this.generated,this.prefs.tiles[map]?.length]);
+        if(!force&&signature===this.previous)continue;
+        try{
+          await keepWorld(map,hour,climate.weather,climate);
+          this.worldSaved=true;
+          this.previous=signature;
+        }catch{
+          this.worldSaved=false;
+          if(!this.aborted)this.notice(this.say("世界未写入本机，请检查存储并导出","World not saved. Check storage and export."));
+        }
+      }while(this.queued);
+    };
+    this.saving=write().finally(()=>{this.saving=undefined;});
+    return this.saving;
+  }
+  mapLabel(id:string) {
+    return this.names.get(id) ?? mapName(id)?.[this.prefs.config.zh?2:1];
+  }
+  renameWorld(value:string) {
+    const p=this.prefs;
+    p.labels[this.w.map]=value.trim();
+    this.names=mapLabels(p.worlds,p.labels,p.config.zh);
+    this.persist();
+    this.sync({...this.frame});
   }
   config(update: Partial<Config>) {
     const p = this.prefs;
     p.config = { ...p.config, ...update };
+    if(update.zh!==undefined)this.names=mapLabels(p.worlds,p.labels,p.config.zh);
     if(!this.replay) this.sync({...this.frame});
     this.persist();
     this.worker.postMessage({ kind: "config", settings: p.config });
@@ -320,7 +376,8 @@ export class Session {
     this.worker.postMessage({ kind: "input", axes: [0, 0, 0, 0] });
   }
   send(cmd: Command, accepted?:()=>void) {
-    this.returnRequest=undefined;
+    // An automatic shutter acknowledgement must not cancel a pending return.
+    if (cmd.kind!=="capture") this.returnRequest=undefined;
     if (this.replay) return;
     if (this.offline) {
       this.notice(this.say("请重新打开场景","Reopen the scene"));
@@ -372,10 +429,11 @@ export class Session {
       this.track = [];
       this.nextShot = 0;
     }
-    if (cmd.kind==="go" || cmd.kind==="insert" || cmd.kind==="launch" || cmd.kind==="scout") {
+    const repeatable=cmd.kind==="race" || cmd.kind==="go" || cmd.kind==="launch" || cmd.kind==="scout";
+    if (repeatable || accepted) {
       const ticket=++this.ticket;
       this.pending.set(ticket,()=>{
-        if (cmd.kind!=="insert") {
+        if (repeatable) {
           this.lastCommand=structuredClone(cmd);
           this.summary=undefined;
         }
@@ -384,6 +442,15 @@ export class Session {
       const history=cmd.kind==="scout" && !cmd.blind?this.prefs.surveys[this.w.map]?.stations.map(a=>a.p):undefined;
       this.worker.postMessage(history?{...cmd,ticket,history}:{...cmd,ticket});
     } else this.worker.postMessage(cmd);
+  }
+  race(gates:Point[]) {
+    const points=gates.map(({x,y,z})=>({x,y,z}));
+    this.send({kind:"race",gates:points},()=>{
+      const p=this.prefs;
+      if(JSON.stringify(p.circuits[p.map]?.gates)!==JSON.stringify(points))
+        p.circuits[p.map]={gates:points};
+      this.persist();
+    });
   }
   switch(mode: Mode) {
     if(mode===this.s.mode) return;
@@ -395,9 +462,14 @@ export class Session {
   local:{model?:import("../../desktop/bridge").FlightModel;expand?:string}={};
   private nextExpansion=0;
   private retries=0;
+  private coolDown=0;
   get generated(){return this.view.surfaces?.generated()??0;}
   allowExpansion(enabled:boolean){
     this.local.expand=enabled?this.w.map:undefined;
+    const maps=this.prefs.expanding.filter(id=>id!==this.w.map);
+    if(enabled)maps.push(this.w.map);
+    this.prefs.expanding=maps;
+    this.persist();
     this.nextExpansion=this.retries=0;
     if(!enabled) this.view.surfaces?.cancel();
   }
@@ -412,9 +484,11 @@ export class Session {
       return;
     }
     const now=performance.now();
+    if(now<this.coolDown)return;
     if(now<this.nextExpansion){bank.steer(s);return;}
     this.nextExpansion=Infinity;
     void bank.advance(s).then(added=>{
+      if(added&&!this.aborted)void this.checkpoint(true);
       this.retries=0;
       this.nextExpansion=performance.now()+(added?300:1200);
     }).catch(error=>{
@@ -477,6 +551,25 @@ export class Session {
     const started = performance.now();
     const scene=this.w.field.atlas?.design,bank=this.view.surfaces;
     const words = scene && bank && challenge<0 ? localSubject(text.trim(),scene,bank.subject) : text.trim();
+    if(challenge<0){
+      const fresh=/^(?:直接创建世界|立即生成世界|create world now)[ ：:，,]+(.{2,600})$/i.exec(words);
+      if(fresh)return this.create(fresh[1]);
+      if(/^(?:取消天气计划|clear weather schedule)$/i.test(words)){
+        delete p.cues[p.map];this.persist();this.notice(this.say("已取消天气计划","Weather schedule cleared"));return true;
+      }
+      const event=cue(quantities(words));
+      if(event){
+        const queue=p.cues[p.map]??=[];
+        if(queue.length>=12){this.notice(this.say("最多安排 12 次变化","Up to 12 changes per world"));return;}
+        queue.push({at:(p.airtime[p.map]??0)+(this.s.armed?this.s.flight:0)+event.seconds,update:event.update});
+        queue.sort((a,b)=>a.at-b.at);
+        this.persist();this.notice(this.say("按飞行时间安排场景变化","Scene change scheduled in flight time"));
+        return true;
+      }
+      if(/^(?:再过|飞行)?\d+秒后|^in \d+ seconds?/i.test(quantities(words))){
+        this.notice(this.say("定时只支持 1 到 600 秒内的光照和天气","Schedule light or weather 1–600 seconds ahead"));return;
+      }
+    }
     if(challenge<0 && /衣服.*(?:什么颜色|啥颜色)|(?:what|which) colou?r.*(?:shirt|coat)/i.test(words)) {
       const person=this.s.vision?.person;
       if(person) this.person=person.index;
@@ -490,7 +583,7 @@ export class Session {
         this.say("暂时没有清晰的机载观察结果","No clear optical observation yet"));
       return true;
     }
-    if (challenge<0 && words.length<=256 && !/不要|别|取消|never|don.t|(?:不|没)要/i.test(words)) {
+    if (challenge<0 && words.length<=256 && !Object.values(fieldCommands).some(pattern=>pattern.test(words)) && !/不要|别|取消|never|don.t|(?:不|没)要/i.test(words)) {
       const climateUpdate=climate(words);
       const samePerson=this.person!==undefined && /^(?:再|把他|把她|给他|给她|那个人|改成|换成|now |change it)/i.test(words);
       const newColor=shirt(samePerson?"衣服"+words:words);
@@ -572,7 +665,7 @@ export class Session {
         return;
       }
       const stop = {...photo.p,z:Math.max(3,photo.p.z),heading:photo.yaw,look:photo.look,
-        name:photo.label,place:photo.place,shot:compare || /再拍|重拍|reshoot/i.test(words),
+        name:photoLabel(photo),place:photo.place,shot:compare || /再拍|重拍|reshoot/i.test(words),
         compareWith:compare ? photo.key : undefined};
       this.send(this.s.armed ? {kind:"detour",stop} : {kind:"go",stops:[stop],home:compare || /回来|返航|return/i.test(words)});
       return true;
@@ -597,7 +690,8 @@ export class Session {
     const lake=this.w.places.find(q=>q.en==="Lake");
     const explicit=/^(?:go |take me )?home[.!]?$/i.test(words)?"return home":lake && /沿着湖边飞一圈/.test(words)
       ? words.replace(/^后面的任务取消[，, ]*(?:带我)?/,"").replace(/沿着湖边飞一圈/,"环绕"+lake.name):words;
-    let job = request(this.w, this.s, p.config, explicit, challenge, target, p.visited[p.map]);
+    let job = request(this.w, this.s, p.config, explicit, challenge, target,
+      fieldCommands.search.test(words)?p.observed[p.map]:p.visited[p.map]);
     if(challenge<0 && job.notice && !/什么|哪|为何|为什么|\?|？|what|why|which|去|前往|飞往|visit|go to/i.test(words) &&
         !this.w.places.some(q=>words.includes(q.name) || words.toLowerCase().includes(q.en.toLowerCase()))) {
       const suggestion=offlineIntent(words);
@@ -618,15 +712,18 @@ export class Session {
       this.notice(job.notice);
       return;
     }
-    if (job.remember && job.cmd?.kind === "speed") {
-      const tune=p.config.style==="Custom" ? p.config.tuning : presets[p.config.style];
-      p.undo={style:p.config.style,tuning:p.config.tuning,lessons:p.config.lessons,descent:p.config.descent};
-      this.config({style:"Custom",tuning:[job.cmd.value,...tune.slice(1)]});
-    }
+    const cmd=job.cmd;
+    // Preferences, focus, speed and recording belong to the accepted job.
+    // Do not apply them to the previous route if the pilot refuses an edit.
     const apply = () => {
-      if (job.cmd) this.lastRequest = text;
-      if (job.cmd?.kind==="go" || job.cmd?.kind==="insert") {
-        this.subject=job.cmd.stops.find(q=>q.look)?.look ?? this.subject;
+      if (job.remember && cmd?.kind==="speed") {
+        const tune=p.config.style==="Custom" ? p.config.tuning : presets[p.config.style];
+        p.undo={style:p.config.style,tuning:p.config.tuning,lessons:p.config.lessons,descent:p.config.descent};
+        this.config({style:"Custom",tuning:[cmd.value,...tune.slice(1)]});
+      }
+      if (cmd?.kind==="go" || cmd?.kind==="insert" || cmd?.kind==="detour") {
+        const stops=cmd.kind==="detour"?[cmd.stop]:cmd.stops;
+        this.subject=stops.find(q=>q.look)?.look ?? this.subject;
         this.pin=undefined;
       }
       if (job.sunset) this.config({hour:17.5,cycle:false});
@@ -635,15 +732,13 @@ export class Session {
         this.camera({view:2,shot:0,director:!!job.director});
         this.film();
       }
-      if (job.speed && job.cmd?.kind!=="go") this.send({kind:"speed",value:job.speed});
+      if (job.speed && cmd?.kind!=="go" && cmd?.kind!=="speed")
+        this.send({kind:"speed",value:job.speed});
     };
-    if (job.cmd?.kind==="go") this.send({...job.cmd,limit:job.speed ?? job.cmd.limit},apply);
-    else if(job.cmd?.kind==="scout") this.send({...job.cmd,seek:/建筑|楼|facade|building/i.test(words)},apply);
-    else if (job.cmd?.kind==="insert" || job.cmd?.kind==="launch") this.send(job.cmd,apply);
-    else {
-      if (job.cmd) this.send(job.cmd);
-      apply();
-    }
+    if (!cmd) apply();
+    else if (cmd.kind==="go") this.send({...cmd,limit:job.speed ?? cmd.limit},apply);
+    else if (cmd.kind==="scout") this.send({...cmd,seek:/建筑|楼|facade|building/i.test(words)},apply);
+    else this.send(cmd,apply);
     return true;
   }
   sameFlight(key?:string) { return key === this.sortie; }
@@ -679,7 +774,6 @@ export class Session {
     // The first checkpoint in a trimmed resume window always has its own settings.
     if (e.track) e.track = this.compact(e.track);
     e.session = this.sortie;
-    if (kind === "track") e.score = score(s);
     if (auto) e.key = "resume/" + e.map;
     e.size = new Blob([JSON.stringify(e)]).size;
     void write(e)
@@ -709,7 +803,7 @@ export class Session {
       this.notice(this.say("请选有存档的时间点，并使用原机型", "Select a saved point and the original aircraft"));
       return;
     }
-    const state = {...initial(this.w.home), ...structuredClone(pick.checkpoint)};
+    const state = restore(this.w.home,structuredClone(pick.checkpoint));
     if (!this.replay && this.s.armed) this.archive("save",this.s);
     if (this.replay) {
       this.resumePaused=true;
@@ -729,7 +823,6 @@ export class Session {
     this.nextSave = state.t + 15;
     this.nextPoint = state.t + 1;
     this.lastCommand = undefined;
-    this.lastRequest = "";
     state.sequence = this.s.sequence + 1;
     state.paused = true;
     state.wait = 0;
@@ -835,7 +928,7 @@ export class Session {
       }
       const movie = (this.rec = video(this.canvas, () =>
         this.notice(this.say("无法导出，检查素材或移除配乐后重试", "Check recording and soundtrack, then retry.")),
-        this.prefs.lens.aspect, this.replay ? this.music : undefined,
+        this.prefs.lens.aspect, this.replay ? this.music??(this.clip && this.prefs.scoreMusic?this.clip.plan.duration:undefined) : undefined,
       ));
       this.encoding = !!this.replay;
       movie.addEventListener(
@@ -918,6 +1011,33 @@ export class Session {
       this.notice(s.message);
     if (s.armed !== old.armed) this.garage = false;
     if(this.w.field.atlas) this.extendWorld(s);
+    if(s.armed && !s.paused && !this.replay && this.w.map===p.map && !this.lost){
+      const queue=p.cues[p.map];
+      const now=(p.airtime[p.map]??0)+s.flight;
+      if(queue?.length && queue[0].at<=now) {
+        const update:Partial<Config>={};
+        while(queue.length && queue[0].at<=now)Object.assign(update,queue.shift()!.update);
+        this.config(update);
+        this.notice(this.say("场景按计划变化","Scheduled scene change"));
+      }
+      if(s.done.length>old.done.length && this.w.field.atlas){
+        const seen=p.discoveries[p.map]??=[];
+        const observed=s.done.slice(old.done.length).filter(q=>documented(q) && q.place);
+        if(observed.length){
+          const unlock=(key:string,title:string)=>{
+            if(seen.includes(key))return;
+            seen.push(key);
+            this.notice(this.say("发现隐藏景观 · ","Secret unlocked · ")+title);
+          };
+          const prior=seen.length;
+          if(this.w.field.atlas.design.next && observed.some(q=>q.y>=144))
+            unlock("crossing",this.say("云海彼岸","Across the mist"));
+          if(s.snow>.25)unlock("snow",this.say("初雪","First snow"));
+          if(Math.abs(s.day-6)<1 || Math.abs(s.day-18)<1)unlock("twilight",this.say("暮光","Twilight"));
+          if(seen.length!==prior)this.persist();
+        }
+      }
+    }
     if (!this.replay && p.config.vibration && !document.hidden && document.hasFocus() &&
         (s.armed !== old.armed || (s.reason && s.reason !== old.reason)) &&
         performance.now() > this.rumbleAt) {
@@ -965,7 +1085,7 @@ export class Session {
       for (const x of this.w.places) if (flat(x, s.p) < x.distance + 5) unique(p.visited[p.map], x.en);
       if (s.done.length>old.done.length) {
         for (const goal of s.done.slice(old.done.length)) {
-          if (goal.place && goal.shot && goal.takenAt!==undefined && (goal.quality ?? 0)>=10)
+          if (goal.place && documented(goal))
             unique(p.observed[p.map],goal.place);
         }
         if (this.w.places.length && this.w.places.every(a=>p.observed[p.map].includes(a.en))) unique(p.badges,4);
@@ -989,6 +1109,11 @@ export class Session {
         p.surveys[p.map]=remember(p.surveys[p.map],s.scans);
       }
       if (s.result === "complete") {
+        const course=p.circuits[p.map];
+        if(course && s.race?.time && JSON.stringify(course.gates)===JSON.stringify(s.race.gates)){
+          course.best=Math.min(course.best??Infinity,s.race.time);
+        }
+        p.guide=false;
         p.success++;
         unique(p.badges, 1);
         if (s.autonomous) {
@@ -1003,10 +1128,11 @@ export class Session {
           p.best[key] = Math.max(p.best[key] ?? 0,score(s));
         }
       }
-      if (s.done.some((x) => x.review)) unique(p.badges, 3);
+      if (s.reviews>0) unique(p.badges, 3);
       this.persist();
       const e = this.archive("track", s);
-      this.summary = { key:e.key, saved:true, score:score(s), session:this.sortie };
+      const {key,label,score:rating,session,reviews,error}=e;
+      this.summary = {key,label,score:rating,session,reviews,error,saved:true};
       if (p.autosave && !this.full && !s.crash) this.archive("save",s,true);
     }
     if (!this.replay && s.message && s.message !== this.lastSpoken && p.voice && window.speechSynthesis) {
@@ -1073,11 +1199,13 @@ export class Session {
     const epoch = this.epoch;
     e.session = this.sortie;
     e.viewpoint=this.view.viewpoint();
+    if(token && frame && e.place && !s.stops[0]?.reshoot) e.rendered=this.view.framed(e.place);
     if (token && !s.stops[0]?.reshoot) {
       e.lens = { ...lens, view: 1 };
     }
     e.lens={...e.lens,aspect:frame?16/9:(token && s.stops[0]?.crop) || e.lens.aspect || this.canvas.width/Math.max(1,this.canvas.height)};
-    const save=(canvas:HTMLCanvasElement)=>picture(canvas,e,s,token?10:automatic?50:0);
+    const generated=!!this.w.field.atlas && !this.w.indoor;
+    const save=(canvas:HTMLCanvasElement)=>picture(canvas,e,s,token?minimumPhoto(s.stops[0]):automatic?50:0,generated);
     void (frame?frame.then(save):save(this.canvas))
       .then((created) => {
         if (this.aborted || this.epoch !== epoch) return;
@@ -1133,9 +1261,16 @@ export class Session {
       frames++;
       if (now - stamp >= 1000) {
         this.fps = (frames * 1000) / (now - stamp);
-        const busy=document.hidden || (!document.hasFocus() && frames<=2) || !!this.rec || !!this.s.capture || now-stamp > 1500;
+        const busy=document.hidden || (!document.hasFocus() && frames<=2) || !!this.rec || !!this.s.capture;
         this.quality.measure(l,this.fps,busy);
         this.quality.update(l,this.fps,busy);
+        if(this.local.expand===this.w.map && !busy){
+          const rate=l.fps||60;
+          if(this.fps<Math.min(42,rate*.75)){
+            this.coolDown=now+6000;
+            this.view.surfaces?.cancel();
+          }
+        }
         frames = 0;
         stamp = now;
       }
@@ -1170,7 +1305,7 @@ export class Session {
           crash: false,
           capture: 0,
           t,
-          p: mix(a.p, b.p, frac),
+          p: trace(a,b,frac),
           yaw: a.yaw + angle(b.yaw - a.yaw) * frac,
           paused: !this.playback,
         };
@@ -1189,8 +1324,9 @@ export class Session {
           pose = i ? interpolate(this.poses[i - 1], b, t) : b;
         }
       }
-      let view = this.replay && this.customFrame && !this.rec ? l : compose(l,pose,this.replay?.frames ?? [],this.cursor);
-      if(view.director && !track && pose.armed && !l.comfort) {
+      const director=this.clip && !this.replay?.frames?.length ? {...l,director:true}:l;
+      let view = this.replay && this.customFrame && !this.rec ? l : compose(director,pose,this.replay?.frames ?? [],this.cursor);
+      if(view.director && (!track || (this.clip && !this.replay?.frames?.length)) && pose.armed && !l.comfort) {
         const prev=this.directed;
         if(prev && pose.phase===prev.phase && pose.t>=prev.t && pose.t-prev.t<2.6) {
           // A passing tree should not cause back-to-back cuts.
@@ -1198,7 +1334,8 @@ export class Session {
         } else this.directed={view,t:pose.t,phase:pose.phase};
       } else this.directed=undefined;
       const display = { ...view, quality:this.quality.current(l), hide:!!track && l.hide };
-      this.view.draw(pose, cfg, display, this.garage && !s.armed, false, !!track);
+      this.view.draw(pose, cfg, display, this.garage && !s.armed, false, !!track,
+        this.quality.economy && !this.rec);
       if(this.genie.running) this.genie.update(s,this.canvas,
         !!this.w.field.atlas && !this.replay && !this.offline && !this.lost && !this.garage);
       this.rec?.frame(now,finished);
@@ -1231,7 +1368,8 @@ export class Session {
       }
       if (!track && !s.paused && (!this.garage || s.armed)) {
         const auto =
-          p.autoshot && s.armed && s.t >= this.nextShot && (!this.lastShot || flat(this.lastShot, s.p) > 15);
+          p.autoshot && s.armed && !s.reason && Math.abs(s.rate)<.45 && s.t >= this.nextShot &&
+          (!s.vision || (s.t-s.vision.t<.65 && s.vision.detail>.015 && Math.abs(s.vision.balance)<.75)) && (!this.lastShot || flat(this.lastShot, s.p) > 15);
         if (s.capture && s.capture !== this.capture) {
           // A mission receipt always comes from the optical camera. An
           // explicit album reshoot can instead reproduce the viewer's lens.

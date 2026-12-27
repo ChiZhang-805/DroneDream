@@ -122,7 +122,7 @@ export function composition(words:string,seed:number,surprise=false) {
     else pot.push(["drum",0,0,7.54,5.84,5.84,.06,"#694337",0,"water"]);
     feature("陶艺馆","Porcelain",pot);
   }
-  const structures=[/灯塔|钟楼|观景塔|light ?house|bell tower/i,/风车|风磨|windmill/i];
+  const structures=[/灯塔|观景塔|light ?house/i,/风车|风磨|windmill/i,/钟楼|钟塔|(?:bell|clock)[ -]?tower/i];
   for(const pattern of structures.filter(re=>re.test(words)).sort((a,b)=>words.search(a)-words.search(b))){
     const mill=pattern===structures[1];
     const {skin,finish,phrase}=surface(pattern);
@@ -130,6 +130,31 @@ export function composition(words:string,seed:number,surprise=false) {
     const cap=tint(phrase.match(/(?:红|蓝|金|白|黑|绿)色?(?=屋?顶)|(?:red|blue|gold|white|black|green)(?=[ -]roof)/i)?.[0]??"")[0];
     const wall=paint.find(c=>c!==cap)??(cap?"#fff9ec":skin);
     const roof=cap??paint[0]??palette;
+    if(pattern===structures[2]){
+      const bricks=/红砖|red brick/i.test(phrase)?"#af5141":wall;
+      const edge="#ebd5af",bronze="#604129";
+      const belfry:Part[]=[
+        ["box",0,0,0,8.1,8.1,1.4,edge,0,"brick"],
+        ["box",0,0,1.4,7,7,17.6,bricks,0,"brick"],
+        ["box",0,0,11.4,7.55,7.55,.44,edge,0,"brick",2,0,0,7.25],
+        ["box",0,0,19,5.6,5.6,2.4,bronze,0,"wood"],
+        ["roof",0,0,21.4,8.1,8.1,4,cap??"#366969",0,"metal"],
+        ["box",0,-3.55,0,2.45,.22,3.7,bronze,0,"wood"]];
+      for(const sign of [-1,1]){
+        belfry.push(["box",sign*3.25,-3.28,1.4,.75,.75,17.6,edge,0,"brick",2,0,6.56],
+          ["box",sign*1.32,-3.53,5,1.22,.16,2.2,glass,0,"glass",2,0,0,3.1],
+          ["orb",0,sign*3.55,12.8,4.88,.48,4.88,bronze,0,"metal"],
+          ["orb",0,sign*3.74,13.03,4.42,.31,4.42,"#ffe9be",0,"light"],
+          ["box",0,sign*3.94,15.24,.14,.10,1.74,bronze,0,"metal"],
+          ["box",0,sign*4.02,15.24,.21,.10,1.28,bronze,0,"metal"],
+          ["orb",0,sign*4.08,15.08,.32,.12,.32,bronze,0,"metal"]);
+      }
+      descriptions.set(pick("钟楼","Clock tower"),phrase);
+      feature("钟楼","Clock tower",belfry);
+      const clock=motifs.find(m=>m.parts===belfry);
+      if(clock) clock.dial=true;
+      continue;
+    }
     descriptions.set(pick(mill?"风车":"灯塔",mill?"Windmill":"Beacon"),phrase);
     const tower:Part[]=[
       ["drum",0,0,0,9,9,2.1,wall,0,finish,9,0,0,2.05,0,0,.52],
@@ -226,7 +251,27 @@ export function composition(words:string,seed:number,surprise=false) {
       ["orb",-10,4.34,2.27,.32,.32,.32,palette,0,"light",17,1.25,0,.4],
       ["box",-10,-4.43,.55,1.21,.16,.068,"#f0be68",0,"metal",17,1.25,0,.4]],flying?6:0);
   }
-  if(/门|拱|桥|portal|arch|bridge/i.test(words)) {
+  const bridge=/桥|\bbridges?\b/i;
+  if(bridge.test(words)){
+    const {skin,phrase}=surface(bridge,"#cbbba4");
+    const wood=/木桥|wooden bridge/i.test(phrase);
+    const finish=wood?"wood":"brick";
+    const deck:Part[]=[
+      ["box",0,0,4.2,26,5,.62,skin,0,finish],
+      ["box",-10,0,0,3.4,5.1,4.2,skin,0,finish,2,20],
+      ["box",-12,-2.27,4.82,.36,.36,1.28,skin,0,finish,13,2],
+      ["box",-12,2.27,4.82,.36,.36,1.28,skin,0,finish,13,2],
+      ["box",0,-2.27,5.92,25,.43,.23,skin,0,finish,2,0,4.54]];
+    for(const sign of [-1,1])for(let i=0;i<6;i++){
+      const h=4.82*(i+1)/7;
+      deck.push(["box",sign*(18.5-i),0,0,1,5,h,skin,0,finish]);
+      const span=8.3-Math.sqrt(1-((i+.5)/6)**2)*8.15;
+      deck.push(["box",sign*(8.3-span/2),0,4.2-(i+1)*.58,span,5,.58,skin,0,finish]);
+    }
+    descriptions.set(pick("步行桥","Footbridge"),phrase);
+    feature("步行桥","Footbridge",deck);
+  }
+  if(/门|portal|\bgate\b/i.test(words) || (!bridge.test(words) && /拱|arch/i.test(words))) {
     add(pick("星环拱门","Halo gate"),[
       ["hoop",0,0,0,17,2.6,16,stone,0,"metal"],["hoop",0,-1.18,.5,16,.5,15,palette,0,"light"],
       ["drum",-8,0,0,4.8,5.4,.48,stone,0,"brick",2,16],
@@ -343,7 +388,7 @@ export function composition(words:string,seed:number,surprise=false) {
     const setting=/瀑布|飞瀑|\b(?:waterfalls?|cascades?)\b|世界|梦境|云海|浮岛|极光|晴天|晚霞|天空|清晨|落日|暮色|夕阳|夜晚|黄昏|日落|海边|山谷|河谷|下雨|下雪|光照|雾气|地面|远景|无人机|河流|海洋|发光的河|溪流|河边|^飞|^带我去|^想象|\b(?:world|sky|islands?|aurora|night|morning|dusk|sunset|valley|coast|lighting|weather|rain|snow|river|clouds?|ocean)\b/i;
     for(const phrase of new Set(phrases.slice(0,8))){
       if(motifs.length===8) break;
-      if((mixed && (setting.test(phrase) || phrase.length<2)) ||
+      if((mixed && (setting.test(phrase) || /^(?:小河|湖泊|松林|午后阳光|阳光)$/.test(phrase) || phrase.length<2)) ||
          (phrases.length>1 && /^(?:生成|构建|创造|想象|请生成|带我去|我想去).*(?:场景|世界|梦境|浮岛|河谷|山谷)$/.test(phrase))) continue;
       const label=pick("意象 ","Form ")+String.fromCharCode(65+motifs.length);
       const shape=sketch(phrase,seed).motifs[0];
@@ -391,14 +436,14 @@ export function composition(words:string,seed:number,surprise=false) {
     [/云顶宫|Citadel/,/城堡|宫殿|城池|castle|palace/i],[/云端街区|Sky district/,/城市|街区|楼宇|都市|city|downtown/i],
     [/灯笼客栈|Lantern inn/,/村|小镇|小屋|民居|客栈|town|village|cottage|house/i],
     [/落光树|Canopy/,/树林|森林|树|松林|林地|forest|tree|grove/i],
-    [/星环拱门|Halo gate/,/门|拱|桥|gate|portal|arch|bridge/i],
+    [/星环拱门|Halo gate/,/门|拱|gate|portal|arch/i],[/步行桥|Footbridge/,bridge],[/钟楼|Clock tower/,structures[2]],
     [/陶艺馆|Porcelain/,/壶|杯|teapot|cup|mug/i],[/菌伞|Mushroom/,/菌|蘑菇|mushroom/i],
     [/书页山谷|Folio valley/,/书|book|library/i],[/灯塔|Beacon/,structures[0]],[/风车|Windmill/,structures[1]]
   ];
   const unscoped=phrases.some(s=>inverted.test(s) && !upright.test(s) && !labels.some(([,pattern])=>pattern.test(s)));
   for(const m of motifs){
     const match=labels.find(([label])=>label.test(m.name))?.[1];
-    if(!m.family && !m.rare && /^(陶艺馆|Porcelain|风车|Windmill|灯塔|Beacon|热气球|Balloon|飞艇|Airship|意象 .|Form .)$/.test(m.name))
+    if(!m.family && !m.rare && /^(陶艺馆|Porcelain|风车|Windmill|灯塔|Beacon|钟楼|Clock tower|步行桥|Footbridge|热气球|Balloon|飞艇|Airship|意象 .|Form .)$/.test(m.name))
       m.spaced=true;
     const clause=phrases.find(s=>match?.test(s) || s.toLowerCase().includes(m.name.toLowerCase()))??descriptions.get(m.name)??"";
     if((inverted.test(clause) || unscoped) && !upright.test(clause)){
@@ -430,6 +475,11 @@ export function composition(words:string,seed:number,surprise=false) {
     slope:/陡|悬崖|峭壁|喀斯特|karst|steep|cliff/i.test(words)?1.45:
       /丘陵|缓坡|rolling|foothill/i.test(words)?.33:forest?.68:.88,
     relief:/山|峡谷|valley|mountain/i.test(words)?.91:cloudSea?0:field||urban||sea?.03:.36,motifs};
+  // Sub-millimetre noise in procedural dimensions can push entire named
+  // landmarks out of the saved recipe. Compact only newly authored scenes.
+  if(!design(data)) for(const m of motifs) for(const p of m.parts){
+    for(const i of [1,2,3,4,5,6] as const) p[i]=Math.round(p[i]*1000)/1000;
+  }
   // If the prompt combines many intricate features, keep the leading subjects
   // and stay below the same geometric budget enforced for device models.
   while(motifs.length>1 && !design(data)) motifs.pop();

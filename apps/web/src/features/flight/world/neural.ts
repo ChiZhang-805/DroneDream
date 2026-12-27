@@ -1,4 +1,5 @@
 import * as T from "three";
+import {isDesktopRuntime,worldStore} from "../../../desktop/bridge";
 import type { Art } from "./art";
 import { design, motifsOf, withMotifs, limit, sector, seedFor, span, tile, type Atlas, type Block } from "./atlas";
 import { recipe, type Concept } from "./mind";
@@ -126,10 +127,10 @@ let storage:Promise<IDBDatabase>|undefined;
 function database(){
   return storage??=new Promise<IDBDatabase>((resolve,reject)=>{
     let blocked=false;
-    const req=indexedDB.open("DroneDream Surfaces",2);
+    const req=indexedDB.open("DroneDream Surfaces",3);
     req.onupgradeneeded=()=>{
       const db=req.result;
-      for(const name of ["shapes","sites","silhouettes"])
+      for(const name of ["shapes","sites","silhouettes","worlds"])
         if(!db.objectStoreNames.contains(name)) db.createObjectStore(name);
     };
     req.onblocked=()=>{blocked=true;reject(Error("blocked"));};
@@ -163,7 +164,7 @@ async function read(id:string){
 // Probing the loopback helper must not load weights, initiate a generation
 // or transmit the current draft. Older helpers may lack the status endpoint.
 export function sculptorStatus() {
-  return new Promise<{device:"cuda"|"cpu";busy:boolean;translator:boolean;surface:boolean}|undefined>(resolve=>{
+  return new Promise<{device:"cuda"|"cpu";busy:boolean;translator:boolean;surface:boolean;detail?:boolean}|undefined>(resolve=>{
     let socket:WebSocket;
     try {socket=new WebSocket("ws://127.0.0.1:17487/status");} catch {resolve(undefined);return;}
     const stop=()=>{
@@ -178,6 +179,7 @@ export function sculptorStatus() {
         if(typeof event.data!=="string" || event.data.length>512)return;
         const data=JSON.parse(event.data);
         if((data?.device==="cuda" || data?.device==="cpu") &&
+          (data.detail===undefined || data.detail===false || (data.detail===true && data.surface===true)) &&
           [data.busy,data.translator,data.surface].every(value=>typeof value==="boolean"))resolve(data);
       } catch { /* A non-conforming process is not a local model. */ }
       finally {stop();}
@@ -465,7 +467,7 @@ function validArt(art:Art,count:number){
   });
 }
 
-export async function packWorld(map:string,hour:number,weather:string,{art,regions=[],cycle=false}:SceneSettings={}) {
+async function snapshot(map:string,hour:number,weather:string,{art,regions=[],cycle=false}:SceneSettings={},archive=false) {
   const spec=recipe(map);
   if(!spec) throw Error("invalid");
   const sites:District[]=[],shapes:Bundle["shapes"]=[],payload:ArrayBuffer[]=[];
@@ -492,20 +494,72 @@ export async function packWorld(map:string,hour:number,weather:string,{art,regio
   }
   let total=0;
   for(const id of assets){
-    const {bytes,subject}=await read(id);
-    if((total+=bytes.byteLength)>maxBytes) throw Error("large");
-    shapes.push([id,bytes.byteLength,finishOf(subject)]);
-    payload.push(bytes);
+    let info=archive?known.get(id):undefined;
+    if(!info){
+      const {bytes,subject}=await read(id);
+      info=[id,bytes.byteLength,finishOf(subject)];
+      if(archive)known.set(id,info);
+      else payload.push(bytes);
+    }
+    if((total+=info[1])>maxBytes&&!archive) throw Error("large");
+    shapes.push(info);
   }
-  const json=new TextEncoder().encode(JSON.stringify({map,hour,weather,sites,shapes,art,regions,cycle}));
-  if(json.length>4194304 || total+json.length+8>maxBytes) throw Error("large");
+  if(shapes.length>8192)throw Error("large");
+  const text=JSON.stringify({map,hour,weather,sites,shapes,art,regions,cycle});
+  const length=new TextEncoder().encode(text).length;
+  if(length>4194304 || (!archive&&total+length+8>maxBytes)) throw Error("large");
+  return {text,payload};
+}
+function bundle(text:string,payload:ArrayBuffer[]){
+  const json=new TextEncoder().encode(text);
   const header=new DataView(new ArrayBuffer(8));
   header.setUint32(0,magic);
   header.setUint32(4,json.length);
   return new Blob([header.buffer,json,...payload],{type:"application/octet-stream"});
 }
 
-export async function unpackWorld(file:Blob) {
+export async function packWorld(map:string,hour:number,weather:string,settings:SceneSettings={}) {
+  const {text,payload}=await snapshot(map,hour,weather,settings);
+  return bundle(text,payload);
+}
+
+const known=new Map<string,Bundle["shapes"][number]>();
+const worldKey=(map:string)=>fingerprint(new TextEncoder().encode(map).buffer);
+function encode(bytes:ArrayBuffer){
+  const a=new Uint8Array(bytes);
+  let raw="";
+  for(let i=0;i<a.length;i+=8192)raw+=String.fromCharCode(...a.subarray(i,i+8192));
+  return btoa(raw);
+}
+async function index(action:"save"|"list"|"open",map="",text=""){
+  const db=await database();
+  return new Promise<string[]>((resolve,reject)=>{
+    const tx=db.transaction("worlds",action==="save"?"readwrite":"readonly");
+    const table=tx.objectStore("worlds");
+    const req=action==="list"?table.getAllKeys():action==="save"?table.put(text,map):table.get(map);
+    tx.oncomplete=()=>resolve(action==="list"?req.result as string[]:[String(req.result)]);
+    tx.onabort=()=>reject(tx.error??Error("storage"));
+  });
+}
+export async function savedWorlds(){
+  return (await (isDesktopRuntime()?worldStore("list"):index("list"))).filter(map=>!!recipe(map));
+}
+export async function keepWorld(map:string,hour:number,weather:string,settings:SceneSettings={}){
+  const {text}=await snapshot(map,hour,weather,settings,true);
+  if(!isDesktopRuntime()){await index("save",map,text);return;}
+  const key=await worldKey(map);
+  const missing=await worldStore("save",key,text);
+  for(const id of missing)await worldStore("put",id,encode((await read(id)).bytes));
+  if(missing.length&&(await worldStore("save",key,text)).length)throw Error("storage");
+}
+export async function restoreWorld(map:string){
+  const desktop=isDesktopRuntime();
+  const [text]=await (desktop?worldStore("open",await worldKey(map)):index("open",map));
+  if(JSON.parse(text).map!==map)throw Error("invalid");
+  return unpack(bundle(text,[]),true);
+}
+export function unpackWorld(file:Blob){return unpack(file,false);}
+async function unpack(file:Blob,localCopy:boolean) {
   if(file.size>maxBytes || file.size<9) throw Error("invalid");
   const head=new DataView(await file.slice(0,8).arrayBuffer());
   let offset=8+head.getUint32(4);
@@ -541,9 +595,12 @@ export async function unpackWorld(file:Blob) {
   const packets=new Map<string,Packet>(),profiles=new Set<string>();
   for(const [id,size,finish] of shapes){
     if(!names.has(id) || packets.has(id) || !Number.isInteger(size) || size<=0 || size>3200000 ||
-        offset+size>file.size || ![0,1,2].includes(finish)) throw Error("invalid");
-    const bytes=await file.slice(offset,offset+size).arrayBuffer();
-    offset+=size;
+        (!localCopy && offset+size>file.size) || ![0,1,2].includes(finish)) throw Error("invalid");
+    const bytes=localCopy ? (isDesktopRuntime() ?
+      Uint8Array.from(atob((await worldStore("read",id))[0]),c=>c.charCodeAt(0)).buffer:(await read(id)).bytes)
+      :await file.slice(offset,offset+size).arrayBuffer();
+    if(!localCopy)offset+=size;
+    if(bytes.byteLength!==size) throw Error("invalid");
     if(await fingerprint(bytes)!==id) throw Error("invalid");
     const {vertices}=surfaceData(bytes);
     profiles.add(await silhouette(vertices));

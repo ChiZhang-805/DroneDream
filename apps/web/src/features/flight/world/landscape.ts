@@ -1,6 +1,9 @@
 import * as T from "three";
 import {randomAt} from "./atlas";
+import {codebook,dense,network,scale} from "../models/infer";
 import terrain from "../models/terrain.json";
+import basins from "../models/basins.json";
+import peaks from "../models/peaks.json";
 
 // The sun disc, direct light, distant shadows and the specular path across
 // water must move together. Use a continuous orbit through noon and midnight.
@@ -221,11 +224,14 @@ export function highlands(seed:number,relief:number,sky:Record<string,T.IUniform
         vec3 stone=mix(base,mix(vec3(.27,.225,.18),vec3(.104,.166,.253),layer*.37)*(.96+.10*strata),bare);
         vec3 side=stone*(.55+.24*canopy+incidence*vec3(1.36,1.13,.78))*(1.-.36*ravine);
         side+=vec3(.36,.21,.093)*sunward;
-        float air=smoothstep(0.,10.+layer*17.,spot.y);
+        // Match fog at the foot of the hills. A dark distant wall behind
+        // fully fogged trees makes the trees look like white silhouettes.
+        float breeze=.5+.5*sin(spot.x*.019+spot.z*.023+ravine);
+        float air=smoothstep(1.,22.+layer*24.+6.*breeze,spot.y);
         // Preserve cool shadow detail through the warm aerial perspective.
         float skylight=clamp(.25+.75*n.y,0.,1.);
         side+=vec3(.023,.052,.086)*skylight*(1.-incidence)*(.72+.28*canopy);
-        float depth=.96-.12*layer;
+        float depth=.69-.14*layer;
         vec3 haze=mix(low,low*vec3(.58,.78,1.04),.59*air*(1.-cloud));
         vec3 color=mix(haze,day*side,air*depth*(1.-cloud*.94)*smoothstep(.055,.43,relief));
         gl_FragColor=vec4(color,1.);
@@ -241,24 +247,47 @@ export function highlands(seed:number,relief:number,sky:Record<string,T.IUniform
 // sample one analytic surface inside the tile's original collision ellipse.
 // The latent code selects a drainage pattern. Sample the same implicit
 // surface at nested grid coordinates for each level of detail.
-const relief=terrain.codes.map(()=>new Float32Array(24*64).fill(-1));
-const input=new Float32Array(48),hidden=new Float32Array(48);
-function eroded(variant:number,t:number,v:number,offset:number) {
-  const id=Math.abs(variant)%relief.length;
-  const cache=relief[id];
+function reliefBank(label:[string,string],model:typeof terrain) {
+  const decoder=network(label,model.layers,13+8,1,()=>codebook(model.codes,8) &&
+    model.codes.length>1 && model.layers.length>1 &&
+    model.layers.slice(0,-1).every(layer=>layer.length>1 && layer.length<=64));
+  return {...model,decoder,cache:model.codes.map(()=>new Float32Array(24*64).fill(-1))};
+}
+const original=reliefBank(["地形","Terrain"],terrain);
+const measured=reliefBank(["山体地貌","Mountain relief"],peaks);
+const expanded=reliefBank(["侵蚀地形","Eroded terrain"],basins);
+export const relief={terrain:original.decoder,peaks:measured.decoder,basins:expanded.decoder};
+const input=new Float32Array(64),hidden=new Float32Array(64);
+// Split the first affine transform into a shared angular/radial part and a
+// per-basin code. Keep old world addresses on the original evaluation path.
+const basis=new Array<Float64Array>(24*64);
+const offsets=basins.codes.map(code=>Float64Array.from(basins.layers[0],row=>
+  code.reduce((sum,c,i)=>sum+c*row[13+i],0)/(scale*scale)));
+function eroded(bank:typeof original,variant:number,t:number,v:number,offset:number) {
+  const id=Math.abs(variant)%bank.codes.length;
+  const cache=bank.cache[id];
   if(cache[offset]>=0) return cache[offset];
   let x=input,y=hidden;
-  x[0]=v*2-1;x[1]=Math.sin(v*6);x[2]=Math.cos(v*12);
-  let n=3;
-  for(const m of [1,2,3,5,8]) {x[n++]=Math.cos(m*t);x[n++]=Math.sin(m*t);}
-  for(const code of terrain.codes[id]) x[n++]=code/4096;
-  for(const layer of terrain.layers){
-    for(let i=0;i<layer.length;i++){
-      const row=layer[i];
-      let sum=row[n];
-      for(let j=0;j<n;j++) sum+=row[j]*x[j];
-      y[i]=layer.length===1?sum/4096:Math.tanh(sum/4096);
-    }
+  let n=0,start=0;
+  if(bank!==expanded || !basis[offset]){
+    x[n++]=v*2-1;x[n++]=Math.sin(v*6);x[n++]=Math.cos(v*12);
+    for(const m of [1,2,3,5,8]) {x[n++]=Math.cos(m*t);x[n++]=Math.sin(m*t);}
+    if(bank===expanded)basis[offset]=Float64Array.from(bank.layers[0],row=>{
+      let sum=row[21];
+      for(let j=0;j<13;j++)sum+=row[j]*x[j];
+      return sum/scale;
+    });
+    else for(const code of bank.codes[id]) x[n++]=code/scale;
+  }
+  if(bank===expanded){
+    const base=basis[offset],code=offsets[id];
+    n=base.length;
+    for(let j=0;j<n;j++)x[j]=Math.tanh(base[j]+code[j]);
+    start=1;
+  }
+  for(let k=start;k<bank.layers.length;k++){
+    const layer=bank.layers[k];
+    dense(layer,x,n,y,k===bank.layers.length-1);
     const temp=x;x=y;y=temp;n=layer.length;
   }
   return cache[offset]=Math.max(0,Math.min(1,x[0]));
@@ -266,12 +295,13 @@ function eroded(variant:number,t:number,v:number,offset:number) {
 
 // Decode away from the animation loop. Share the cache across worlds,
 // yielding between rows so the Back button stays responsive.
-export async function prepareRelief(signal:AbortSignal) {
+export async function prepareRelief(signal:AbortSignal,spatial:boolean|"basins"=false) {
+  const bank=spatial==="basins"?expanded:spatial?measured:original;
   let start=performance.now();
-  for(let id=0;id<relief.length;id++){
+  for(let id=0;id<bank.codes.length;id++){
     for(let j=1;j<24;j++){
       signal.throwIfAborted();
-      for(let k=0;k<64;k++) eroded(id,k/32*Math.PI,j/24,j*64+k);
+      for(let k=0;k<64;k++) eroded(bank,id,k/32*Math.PI,j/24,j*64+k);
       if(performance.now()-start>9) {
         await new Promise(resolve=>setTimeout(resolve,0));
         start=performance.now();
@@ -280,7 +310,9 @@ export async function prepareRelief(signal:AbortSignal) {
   }
 }
 
-export function ridge(distant:boolean,variant=0,compact=false,closed=false){
+export function ridge(distant:boolean,variant=0,compact=false,closed=false,spatial:boolean|"basins"=false){
+  const bank=spatial==="basins"?expanded:spatial?measured:original;
+  const relief=bank.codes;
   const xyz:number[]=[],faces:number[]=[];
   const columns=compact?16:distant?32:64,rows=compact?6:distant?12:24;
   // World coordinates choose a continuous mixture of two drainage basins.
@@ -317,7 +349,7 @@ export function ridge(distant:boolean,variant=0,compact=false,closed=false){
       const top=(.62+.15*Math.sin(phase+1)+.095*fold*shoulders);
       const strata=lip*top+shoulders*(ridge+.045-(.07+.096*exposure)*gully)+shelf;
       const sample=(j*24/rows)*64+k*64/columns;
-      const erosion=j?(1-weight)*eroded(variant,t,v,sample)+weight*eroded(secondary,t,v,sample):0;
+      const erosion=j?(1-weight)*eroded(bank,variant,t,v,sample)+weight*eroded(bank,secondary,t,v,sample):0;
       const cap=Math.max(0,(v-.72)/.28);
       const h=.36*strata+.64*erosion;
       const riseToCrest=h+(1-h)*cap*cap*(3-2*cap);

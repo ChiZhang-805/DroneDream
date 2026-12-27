@@ -24,11 +24,13 @@ import {
   type Place,
   type Point,
   type Stop,
+  identifySite,
 } from "../world/space";
 
 import {elevation} from "../world/atlas";
-import {colorName, type Vision} from "../world/mind";
-import { Frontier, localize, odometry, navigate, register, Revisits, type Fix, type Scan } from "./scout";
+import {colorName} from "../world/mind";
+import type {Vision} from "../view/vision";
+import { Approach, Frontier, localize, odometry, navigate, register, trustMatch, Revisits, type Fix, type Scan } from "./scout";
 
 export const modes = ["manual", "assist", "auto"] as const;
 export type Mode = (typeof modes)[number];
@@ -146,7 +148,8 @@ export type Command =
   | { kind: "cancel" | "cancelReturn" }
   | { kind:"scout"; blind?:boolean; seek?:boolean; history?:Point[] }
   | { kind: "turn"; degrees: number }
-  | { kind: "focus"; point?: Point }
+  | { kind: "focus"; point?: Point; actor?:number }
+  | { kind:"race"; gates:Point[] }
   | { kind: "insert"; stops: Stop[] }
   | { kind: "input"; axes: number[] }
   | { kind: "pause"; value: boolean }
@@ -174,6 +177,8 @@ export const initial = (home: Point) => ({
   reason: "",
   heading: undefined as number | undefined,
   lock: undefined as Point | undefined,
+  subject: undefined as number|undefined,
+  race: undefined as {gates:Point[];next:number;time?:number}|undefined,
   course: 0,
   survey: 0,
   outfit: undefined as {index:number; t:number; color:string; stable?:string; changed?:number}|undefined,
@@ -185,8 +190,17 @@ export const initial = (home: Point) => ({
   scans: [] as Scan[],
   history: [] as Point[],
   fix: undefined as Fix|undefined,
+  // Sortie totals survive command replacement, manual takeover and saves.
+  // Mission-local photos and done are deliberately reset by a new order.
+  reviews:0,
+  clockGaps:0,
   visionUpdates:0,
   visualControl:0,
+  alignments:0,
+  riskSamples:0,
+  riskAdjustments:0,
+  languageAdjustments:0,
+  lastRisk:-1,
   visualStamp:-1,
   policy: undefined as ReturnType<typeof navigate>,
   mapped: 0,
@@ -201,6 +215,7 @@ export const initial = (home: Point) => ({
   best: undefined as (Stop & {rank:number}) | undefined,
   lane: undefined as number|undefined,
   bypass: 0,
+  caution: 0,
   lastEnergy: 100,
   lastQuality: -1,
   learned: Infinity,
@@ -222,6 +237,7 @@ export const initial = (home: Point) => ({
   speed: 0,
   mission: -1,
   returning: false,
+  recalled: false,
   landHere: false,
   goHome: false,
   wait: 0,
@@ -246,7 +262,25 @@ export const initial = (home: Point) => ({
 });
 export type State = ReturnType<typeof initial>;
 
-// Presentation only. Never extrapolate a flight state past a confirmed pose.
+// Presentation only. Use both recorded velocities for smooth acceleration.
+// Limit Hermite tangents to twice the secant, so no axis can overshoot.
+type Pose = Pick<State, "p" | "v" | "t" | "armed">;
+export function trace(a: Pose, b: Pose, fraction: number) {
+  const dt=b.t-a.t, f=clamp(fraction,0,1);
+  if(!(dt>0 && dt<=.15) || a.armed!==b.armed || !a.v || !b.v)
+    return mix(a.p,b.p,f);
+  const axis=(key:"x"|"y"|"z")=>{
+    const start=a.p[key], d=b.p[key]-start;
+    const u=a.v[key]*dt, v=b.v[key]*dt;
+    const line=start+d*f;
+    if(!Number.isFinite(u+v) || !d || (!u && !v))return line;
+    const limit=(step:number)=>clamp(step/d,0,2)*d;
+    return line+f*(1-f)*((1-f)*(limit(u)-d)-f*(limit(v)-d));
+  };
+  return point(axis("x"),axis("y"),axis("z"));
+}
+
+// Never extrapolate a flight state past a confirmed pose.
 export function interpolate(a: State, b: State, t: number): State {
   if (
     b.paused ||
@@ -264,7 +298,7 @@ export function interpolate(a: State, b: State, t: number): State {
   return {
     ...b,
     t: Math.max(a.t, t),
-    p: mix(a.p, b.p, f),
+    p: trace(a,b,f),
     a: mix(a.a, b.a, f),
     v: mix(a.v, b.v, f),
     speed: a.speed + (b.speed - a.speed) * f,
@@ -292,6 +326,28 @@ export function equipment(c: Config) {
   };
 }
 const dt = 1 / 120;
+// Measure a forward crossing in the same vertical plane as the visible ring.
+export function crossedGate(origin:Point,gate:Point,p:Point,v:Point,dt:number) {
+  const dx=gate.x-origin.x,dy=gate.y-origin.y;
+  const past=(p.x-gate.x)*dx+(p.y-gate.y)*dy,rate=v.x*dx+v.y*dy;
+  if(!(rate>0 && past>=0 && past<rate*dt))return false;
+  const t=past/rate;
+  return Math.hypot(p.x-v.x*t-gate.x,p.y-v.y*t-gate.y,p.z-v.z*t-gate.z)<=1.55;
+}
+
+// Reject a merely exposed thumbnail for a named landmark. Keep ordinary
+// survey frames separate, since they can still carry range information.
+export const minimumPhoto = (stop?:Stop) => stop?.place && stop.look ? 30 : 10;
+export const documented = (stop:Stop) => !!stop.shot && stop.takenAt!==undefined &&
+  Number.isFinite(stop.quality) && stop.quality!>=minimumPhoto(stop);
+
+export function restore(home:Point,saved?:State) {
+  const state=initial(home);
+  if(!saved)return state;
+  return {...state,...saved,reviews:saved.reviews??
+    saved.done.filter(stop=>stop.review && documented(stop)).length};
+}
+
 export class Pilot {
   s: State;
   private frontier=new Frontier();
@@ -302,7 +358,7 @@ export class Pilot {
     public c: Config,
     state?: State,
   ) {
-    this.s = state ? { ...initial(w.home), ...state } : initial(w.home);
+    this.s = restore(w.home,state);
     this.s.paused = false;
     this.s.speedLimit ??= Infinity;
     for(const scan of this.s.scans) this.frontier.integrate(scan);
@@ -329,6 +385,14 @@ export class Pilot {
     }
     return !home || !!path(this.w.field,start,{...(s.armed ? s.origin : s.p),z:4},speed,4,margin);
   }
+  private cameraSince=-1;
+  private clearAdvice() {
+    this.approach.clear();
+    this.sweep=undefined;
+    this.s.policy=this.s.vision=undefined;
+    this.s.caution=0;
+    this.cameraSince=this.s.t;
+  }
   command(cmd: Command): true | void {
     const s = this.s;
     if(cmd.kind==="vision") {
@@ -336,6 +400,10 @@ export class Pilot {
       // facade from the newer control position, or fuse it after a fly-by.
       const currentPose=s.fix?.p??s.p;
       const source=cmd.source??currentPose;
+      const {near:channels,confidence,range,detail,balance}=cmd.reading;
+      if(cmd.t<this.cameraSince || ![confidence,range,detail,balance].every(Number.isFinite) ||
+         confidence<0 || confidence>1 || range<0 ||
+         (channels && (channels.length!==3 || !Array.from(channels).every(x=>x>=0 && x<=1))))return;
       if(![source.x,source.y,source.z,cmd.t,cmd.yaw].every(Number.isFinite) ||
          dist(source,currentPose)>2 || Math.abs(source.z-currentPose.z)>.85)return;
       if(!s.armed || s.paused || s.crash || s.dropoutUntil || s.sequence!==cmd.sequence ||
@@ -367,18 +435,21 @@ export class Pilot {
       return;
     }
     if (cmd.kind === "pause") {
+      this.clearAdvice();
       s.paused = cmd.value;
       this.axes = [0, 0, 0, 0];
       return;
     }
     if (cmd.kind === "config") {
+      this.clearAdvice();
       this.c = cmd.settings;
-      this.match=this.sweep=undefined;
-      s.vision=undefined;
+      this.match=undefined;
       this.sense();
       return;
     }
     if (cmd.kind === "reset" || cmd.kind === "repair") {
+      this.cameraSince=-1;
+      this.approach.clear();
       this.s = { ...initial(this.w.home), sequence: s.sequence };
       this.axes = [0, 0, 0, 0];
       this.sense();
@@ -393,13 +464,29 @@ export class Pilot {
       if (s.capture !== cmd.id || !cmd.id) return;
       s.capture = 0;
       if (cmd.quality !== undefined) s.lastQuality = cmd.quality;
-      if (!cmd.ok && cmd.quality !== undefined && this.retry()) return;
-      if (cmd.ok) {
+      const goal=s.stops[0];
+      const usable=cmd.ok && (cmd.quality===undefined ? !goal?.place :
+        Number.isFinite(cmd.quality) && cmd.quality>=minimumPhoto(goal));
+      const detected=cmd.subject?.landmark;
+      const observed=detected && Number.isFinite(detected.score) && detected.score>=.88 &&
+        detected.score<=1 ? identifySite(detected.name) : undefined;
+      const expected=goal?.identify ?? (this.w.field.atlas && goal?.place && identifySite(goal.name));
+      const mismatch=usable && expected && observed!==expected && (!!goal?.identify || !!observed);
+      if (mismatch) {
+        if(this.retry())return;
+        s.failed=true;
+        this.home();
+        this.say("Landmark unconfirmed · returning","未能从画面确认地标，正在返航");
+        return;
+      }
+      if (!usable && cmd.quality !== undefined && this.retry()) return;
+      if (usable) {
         s.photos++;
-        const goal = s.stops[0];
         if (goal) {
           goal.quality = cmd.quality;
+          if (observed) goal.observed=observed;
           goal.takenAt = s.t;
+          if(goal.review && documented(goal))s.reviews++;
           if(s.tracking) {
             const facade=cmd.subject?.label==="facade" && cmd.subject.confidence>=.65 &&
               cmd.subject.range>0 && cmd.subject.range<Math.min(29,s.sight);
@@ -421,12 +508,13 @@ export class Pilot {
     }
     if (cmd.kind === "focus") {
       s.lock = cmd.point;
+      s.subject = cmd.point && cmd.actor!==undefined && this.w.actors[cmd.actor]?cmd.actor:undefined;
       return;
     }
     if (cmd.kind === "cancelReturn" && !s.returning) {
       s.goHome = false;
       this.say("Hold after the last objective", "完成目标后悬停");
-      return;
+      return true;
     }
     if (cmd.kind === "cancel" || cmd.kind === "cancelReturn") {
       if (!s.armed || s.energy < 10 || s.phase === "landing") {
@@ -439,13 +527,13 @@ export class Pilot {
       s.survey = 0;
       this.command({kind:"hold"});
       this.say("Cancelled · holding", "已取消，原地悬停");
-      return;
+      return true;
     }
     if (cmd.kind === "turn") {
       if (!s.armed || s.phase === "landing") return;
       this.command({kind:"hold"});
       s.heading = angle(s.yaw + cmd.degrees * Math.PI/180);
-      return;
+      return true;
     }
     if (s.blind && s.armed && ["insert","detour","go","reorder"].includes(cmd.kind)){
       this.say("No prior map · finish the survey before loading a mapped route","无图探索中，落地后可加载地图航线");
@@ -471,13 +559,18 @@ export class Pilot {
       this.say("Replanned from here", "已从当前位置重新规划");
       return true;
     }
-    if (cmd.kind === "insert") {
-      if (s.dropoutUntil || s.energy<10 || !s.armed || s.phase === "landing" || !cmd.stops.length || s.stops.length + cmd.stops.length > 256) return;
-      if (!this.reachable([...cmd.stops,...s.stops],s.goHome || s.returning)) {
+    if (cmd.kind==="insert" || cmd.kind==="detour") {
+      const stops=cmd.kind==="insert"?cmd.stops:[cmd.stop];
+      if (s.dropoutUntil || s.energy<10 || !s.armed || s.phase==="landing" ||
+          !stops.length || s.stops.length+stops.length>256) {
+        this.say("Cannot add stops · route unchanged","暂时无法插入航点，保留原航线");
+        return;
+      }
+      if (!this.reachable([...stops,...s.stops],s.goHome || s.returning)) {
         this.say("No clear route · mission unchanged","航点不可达，保留原任务");
         return;
       }
-      this.prepend(cmd.stops);
+      this.prepend(stops);
       if (s.mode === "auto") return true;
       return;
     }
@@ -518,15 +611,17 @@ export class Pilot {
       return;
     }
     if (cmd.kind === "speed") {
+      if(!Number.isFinite(cmd.value))return;
       s.speedLimit = clamp(cmd.value, 1, 14);
       this.say("Speed limit updated", "已调整限速");
-      return;
+      return true;
     }
     if (cmd.kind === "mode" || cmd.kind === "hold") {
       const next = cmd.kind === "mode" ? cmd.mode : "assist";
-      if (next === s.mode && cmd.kind !== "hold") return;
+      if (next === s.mode && cmd.kind !== "hold") return true;
       this.axes = [0, 0, 0, 0];
       s.mode = next;
+      this.clearAdvice();
       s.course = s.yaw;
       s.heading = undefined;
       s.capture = 0;
@@ -534,7 +629,7 @@ export class Pilot {
       s.settled = 0;
       s.route = [];
       s.reason = "";
-      s.avoid = 0;
+      s.avoid = s.caution = 0;
       s.learned = Infinity;
       if (next === "auto" && s.armed) {
         if (s.landHere) {
@@ -548,14 +643,29 @@ export class Pilot {
         } else if(s.blind) {
           const anchor=s.fix?.p;
           const resume=s.stops[0];
-          if(s.returning || !resume) this.home();
-          else if(anchor && (flat(anchor,resume)<.25 || this.frontier.corridor(anchor,resume))) {
+          const fresh=anchor && s.fix && s.fix.confidence>=.65 && !s.dropoutUntil &&
+            s.t>=s.scan && s.t-s.scan<.14;
+          if(!fresh) {
+            s.mode="assist";s.phase="hold";
+            this.say("Waiting for fresh local measurements","等待新的定位和测距数据");
+          } else if(s.returning || !resume) this.home();
+          else if(dist(anchor,resume)<.25 ||
+                  (Math.abs(anchor.z-resume.z)<.4 && this.frontier.corridor(anchor,resume))) {
             s.route=[resume];s.phase="cruise";
+          } else if(s.tracking && !resume.review && !resume.action && s.stops.length===1 &&
+                    anchor.z>1.5 && (s.survey || resume.shot)) {
+            // A survey point can be replaced, but an unobserved one cannot be
+            // credited. Stop, then measure a new sector at the takeover height.
+            if(resume.shot) s.survey=Math.min(8,s.survey+1);
+            s.stops=[];s.phase="hold";s.sweeps=0;
+            this.frontier=new Frontier();
+            s.mapped=0;
+            this.say("Rescanning from here","正在从当前位置重新测量");
           } else {
             s.mode="assist";s.phase="hold";
             this.say("Outside measured corridor · holding","已离开实测走廊，保持悬停");
           }
-          return;
+          return s.mode==="auto" ? true : undefined;
         } else if (s.returning && flat(s.p, s.origin) < 0.6 && s.p.z < 4) {
           s.phase = "landing";
         } else {
@@ -573,7 +683,7 @@ export class Pilot {
         s.phase = next === "manual" ? "manual" : "hold";
       }
       this.say("Control · " + next, "控制权已切换 · " + { manual: "手动", assist: "辅助", auto: "自主" }[next]);
-      return;
+      return true;
     }
     if (cmd.kind==="go" && s.armed && (s.phase==="landing" || s.dropoutUntil || s.energy<10)) {
       this.say("Still landing, recovering or low on energy · route unchanged","正在降落、等待测距或电量不足，保留原航线");
@@ -584,16 +694,21 @@ export class Pilot {
       this.say("No clear route · mission unchanged", "航点不可达，保留原任务");
       return;
     }
-    if (cmd.kind === "launch" && s.armed) return;
-    if (cmd.kind === "detour") {
-      if (s.dropoutUntil || s.energy<10 || !s.armed || s.phase === "landing") return;
-      if (!this.reachable([cmd.stop,...s.stops],s.goHome || s.returning)) {
-        this.say("No clear route · mission unchanged","临时目标不可达，保留原任务");
+    if(cmd.kind==="race"){
+      if(s.armed || s.crash || s.paused || s.energy<20 || cmd.gates.length<2 || cmd.gates.length>32 ||
+         cmd.gates.some((q,i)=>![q.x,q.y,q.z].every(Number.isFinite) ||
+           q.z<3 || q.z>Math.min(100,this.w.field.ceiling??110)-1 ||
+           height(this.w.field,q.x,q.y,1.8)>q.z-2 || flat(q,cmd.gates[i-1]??s.p)<3) ||
+         !this.reachable(cmd.gates,true)){
+        this.say("Redraw with clear, separated gates","请在开阔处重画赛道，间隔至少 3 米");
         return;
       }
-      this.prepend([cmd.stop]);
-      return;
+      s.mode="assist";
+      if(!this.command({kind:"launch"}))return;
+      s.race={gates:cmd.gates.map(({x,y,z})=>point(x,y,z)),next:0};
+      return true;
     }
+    if (cmd.kind === "launch" && s.armed) return;
     if (!s.armed) {
       if (cmd.kind === "home" || cmd.kind === "land") return;
       if (s.energy < 10) {
@@ -605,7 +720,7 @@ export class Pilot {
         lastEnergy: s.energy,
         wet:s.wet,snow:s.snow,
         course: s.yaw,
-        lock: s.lock,
+        lock: s.lock,subject:s.subject,
         t: s.t,
         armed: true,
         started: s.t,
@@ -629,9 +744,12 @@ export class Pilot {
     }
     this.axes = [0, 0, 0, 0];
     if (cmd.kind === "home") {
-      if (s.stops.length || s.survey) s.failed = true;
+      if (s.stops.length || s.survey) {
+        s.recalled=!s.failed;
+        s.failed=true;
+      }
       this.home();
-      return;
+      return s.mode==="auto" ? true : undefined;
     }
     if (cmd.kind === "land") {
       if (height(this.w.field, s.p.x, s.p.y, 1) > 0.25) {
@@ -647,9 +765,10 @@ export class Pilot {
       s.returning = false;
       s.landHere = true;
       s.capture = 0;
-      return;
+      return true;
     }
     if (cmd.kind !== "go" || !cmd.stops.length) return;
+    this.clearAdvice();
     s.mode = "auto";
     if (cmd.limit!==undefined) s.speedLimit = clamp(cmd.limit,1,14);
     if (cmd.tuning) this.c={...this.c,style:"Custom",tuning:cmd.tuning,lessons:[]};
@@ -662,6 +781,7 @@ export class Pilot {
     s.mission = cmd.challenge ?? -1;
     s.done = [];
     s.failed = false;
+    s.recalled = false;
     s.photos = 0;
     s.lastQuality = -1;
     s.load = s.mission === 11 ? 0.32 : 0;
@@ -676,6 +796,7 @@ export class Pilot {
     return;
   }
   private prepend(stops: Stop[]) {
+    this.clearAdvice();
     const s = this.s;
     s.tracking=s.seek=s.found=false;
     s.survey=0;
@@ -758,11 +879,22 @@ export class Pilot {
     const s = this.s,
       stop = s.stops.shift();
     if (!stop) return;
-    s.done.push(stop);
-    if (stop.action === "drop") s.load = 0;
+    // An abandoned survey candidate contributes no photographic evidence.
+    if(!s.tracking || !stop.shot || stop.takenAt!==undefined) s.done.push(stop);
+    if (stop.action === "drop") {
+      if(stop.takenAt===undefined || (stop.quality??0)<10 || dist(s.p,stop)>1 ||
+         s.actors.some((a,i)=>flat(a,stop)<this.w.actors[i].radius+1.5)){
+        s.failed=true;
+        this.home();
+        this.say("Drop zone unconfirmed · cargo retained","投放区未确认，携货返航");
+        return;
+      }
+      s.load=0;
+    }
     if (stop.action === "fault") s.fault = true;
     if (stop.action==="interrupt") {
       s.dropoutUntil=s.t+1.4;
+      s.caution=s.bypass=0;
       s.freshScans=0;
       s.learned=Infinity;
       s.range=[];
@@ -822,8 +954,13 @@ export class Pilot {
       // Check the end of the stopping envelope as well as the corridor.
       // A reachable point against a wall can otherwise trigger repeated
       // protective stops during the last metre of approach.
-      const ahead=offset(q,towards(p,q),1.25);
-      if(s.blind) return this.frontier.corridor(q,ahead);
+      const ahead=offset(q,towards(p,q),1.8);
+      if(s.blind) {
+        // Include the reverse approach at the previous station; otherwise
+        // the stopping margin can intersect an unseen wall on the way home.
+        if(!this.frontier.corridor(q,ahead))return false;
+        return this.frontier.corridor(p,offset(p,towards(q,p),1.8));
+      }
       return peak(this.w.field,s.p,q,1.05,true)<Math.min(s.p.z,q.z)-1 &&
         peak(this.w.field,q,ahead,.65,true)<q.z-.75;
     },s.history,s.seek && !s.found);
@@ -861,6 +998,8 @@ export class Pilot {
           const anchor=s.blind && s.fix?s.fix.p:s.p;
           const q=offset(anchor,towards(anchor,goal.look)+Math.PI/2,side);
           if(!this.frontier.corridor(anchor,q)) continue;
+          if(s.blind && (!this.frontier.corridor(q,offset(q,towards(anchor,q),1.8)) ||
+              !this.frontier.corridor(anchor,offset(anchor,towards(q,anchor),1.8)))) continue;
           if(!s.blind && (peak(this.w.field,s.p,q,.95,true)>q.z-1 ||
             !visible(this.w.field,q,goal.look) || occluded(q,goal.look,this.w.actors,s.actors))) continue;
           s.trail.push({...anchor});
@@ -868,6 +1007,27 @@ export class Pilot {
           s.stops[0]={...goal,...q,review:true,takenAt:undefined,quality:undefined};
           s.route=[q];s.capture=0;s.phase="cruise";s.settled=s.wait=0;
           this.say("Reframing from the surveyed corridor","沿实测通道平移，重新观察");
+          return true;
+        }
+      }
+      // A facade nominated by the survey can be hidden by a canopy. Take
+      // one independent panorama towards a measured opening. This must
+      // never substitute a different subject for a specific search.
+      if(goal?.look && goal.shot && !s.seek && !goal.place && !goal.action &&
+         goal.takenAt===undefined && !s.dropoutUntil && s.energy>20 &&
+         s.t>=s.scan && s.t-s.scan<.14 && s.range.length===25) {
+        const anchor=s.blind?s.fix?.p:s.p;
+        let best=5, direction=0;
+        for(let i=2;i<23;i++){
+          if(Math.abs(i-12)<5) continue;
+          const free=Math.min(...s.range.slice(i-2,i+3));
+          if(free>best){best=free;direction=i-12;}
+        }
+        if(anchor && direction && (!s.blind || (s.fix?.confidence??0)>=.65)){
+          s.stops[0]={...anchor,heading:angle(s.yaw+direction*.105),shot:true,
+            name:this.c.zh?"环境全景":"Survey panorama"};
+          s.route=[];s.phase="observe";s.wait=s.settled=s.coverage=s.capture=0;
+          this.say("View blocked · photographing the open sector","视线被挡，转向开阔区域拍摄");
           return true;
         }
       }
@@ -892,6 +1052,9 @@ export class Pilot {
     for (const side of [0.55, -0.55, 1, -1]) {
       const next = vantage(this.w.field, s.p, target, Math.min(12, s.sight * 0.55), side);
       if (!next || flat(next, s.p) < 2 || !visible(this.w.field, next, target)) continue;
+      const eye=point(next.x,next.y,next.z+.17);
+      if(dist(eye,target)>s.sight || framing(this.w.field,eye,target,this.w.actors,s.actors)<67 ||
+         (goal.review && s.done.some(q=>q.place===goal.place && flat(next,q)<=2)))continue;
       if (occluded(next,target,this.w.actors,s.actors) ||
           !this.reachable([next,...s.stops.slice(1)],s.goHome)) continue;
       s.stops[0] = { ...goal, ...next, look: target, action: "retry", review: true };
@@ -984,6 +1147,7 @@ export class Pilot {
     s.capture=++s.iteration;
   }
   private sensed=-1;
+  private approach=new Approach();
   private match?:{p:Point; yaw:number; ranges:number[]; range:number; sequence:number; t:number};
   private sweep?:{t:number; yaw:number; front:number; sequence:number; speed:number;closing:number};
   sense() {
@@ -1005,7 +1169,23 @@ export class Pilot {
     } else s.fix=localize(s.fix,s.t,s.p,s.v,s.a,!s.dropoutUntil);
     s.policy=undefined;
     s.actors = this.w.actors.map((a) => moving(a, s.t));
-    if (s.dropoutUntil>s.t) { this.sweep=this.match=undefined; return; }
+    if(s.subject!==undefined){
+      const i=s.subject, q=s.actors[i],body=this.w.actors[i];
+      const target=q && body && point(q.x,q.y,q.z+body.size*.6);
+      const eye=point(s.p.x,s.p.y,s.p.z+.17);
+      // Occlusion suspends the lock. Do not silently switch identities.
+      s.lock=target && !s.dropoutUntil && dist(eye,target)<s.sight &&
+        visible(this.w.field,eye,target) &&
+        !occluded(eye,target,this.w.actors.filter((_,j)=>j!==i),s.actors.filter((_,j)=>j!==i))
+        ? target:undefined;
+    }
+    if (s.dropoutUntil>s.t) {
+      this.approach.clear();
+      this.sweep=this.match=undefined;
+      s.caution=s.bypass=0;
+      s.learned=Infinity;
+      return;
+    }
     if (s.dropoutUntil && s.t-s.scan>=.0499 && s.freshScans<3) {
       s.freshScans++;
       if (s.freshScans===3) {
@@ -1041,23 +1221,38 @@ export class Pilot {
     const reference=this.match;
     if(reference && !s.dropoutUntil && reference.sequence===s.sequence &&
        s.t>reference.t && s.t-reference.t<=.23 && s.speed>.25){
-      const match=register(reference,{p:s.fix.p,yaw:s.yaw,ranges:s.range,range});
+      const current={p:s.fix.p,yaw:s.yaw,ranges:s.range,range};
+      const match=register(reference,current);
       if(match){
         // Depth is quantised to 50 cm. Use it as a weak horizontal constraint,
         // never as a substitute for a lost receiver or clearance measurements.
-        const weight=s.blind?.018:Math.min(.09,match.count*.004);
+        const support=trustMatch(reference,current,match);
+        s.alignments++;
+        const weight=(s.blind?.018:Math.min(.09,match.count*.004))*clamp((support-.48)/.34,0,1);
         s.fix.p.x+=match.x*weight;s.fix.p.y+=match.y*weight;
         s.fix.matches=match.count;
-        if(s.blind) {
+        if(s.blind && weight>0) {
           s.corrections++;
           // Incremental matches limit growth, but do not prove absolute accuracy.
           s.fix.error=Math.max(.015,s.fix.error-.00002);
-        } else s.fix.error=Math.max(s.fix.error,flat(s.fix.p,s.p));
+        } else if(!s.blind) s.fix.error=Math.max(s.fix.error,flat(s.fix.p,s.p));
       }
     }
     if(!reference || s.t-reference.t>=.15 || s.t<=reference.t || reference.sequence!==s.sequence)
       this.match={p:s.fix.p,yaw:s.yaw,ranges:s.range,range,sequence:s.sequence,t:s.t};
     s.scan = s.t;
+    const forward=s.v.x*Math.sin(s.yaw)+s.v.y*Math.cos(s.yaw);
+    // The counterfactual concerns a forward approach, never a sideways pan,
+    // descent or a missing measurement. Manual flight is advisory only.
+    const supported=!s.dropoutUntil && s.armed && forward>1 &&
+      forward>.85*s.speed && Math.abs(s.rate)<.35 && Math.min(...s.range.slice(11,14))<range-.01;
+    if(!supported)this.approach.clear();
+    const risk=supported?this.approach.sample(s.range,s.speed,s.t,s.yaw,s.sequence):0;
+    if(supported && s.mode==="auto")s.riskSamples++;
+    // Smooth only the advisory channel. The stopping envelope and motor
+    // reserve below remain immediate even after a handover.
+    s.caution=supported?(s.mode==="auto"?.32:.7)*risk+
+      (s.mode==="auto"?.68:.3)*(s.caution??0):0;
     s.lane=s.mode==="assist" && c.assist==="lane" ? laneHeading(s.p,s.yaw,this.w.lanes??[]) : undefined;
     s.bypass=s.mode==="assist" && c.assist==="bypass" && this.axes[1]>.1 && !this.axes[0] && !this.axes[3]
       ? opening(s.range,clamp(4+s.speed*1.4,6,18),s.bypass) : 0;
@@ -1089,8 +1284,10 @@ export class Pilot {
     }
   }
   finish(crash = false) {
+    this.approach.clear();
     const s = this.s;
     s.reason = "";
+    s.caution=0;
     s.armed = false;
     s.phase = crash ? "crash" : "landed";
     s.crash = crash;
@@ -1099,9 +1296,11 @@ export class Pilot {
     s.a = point();
     s.rate = 0;
     s.speed = 0;
+    const inspected=s.done.filter(q=>q.place && documented(q));
     const ok =
       !crash &&
       !s.failed &&
+      (!s.race || s.race.time!==undefined) &&
       (!s.seek || s.found) &&
       s.returning &&
       flat(s.p, s.origin) < 0.6 &&
@@ -1110,12 +1309,19 @@ export class Pilot {
       (s.mission !== 4 || (s.day >= 16 && s.day < 19)) &&
       (s.mission !== 6 || this.c.weather === "fog") &&
       (s.mission !== 7 || (s.peakAcceleration < 5 && s.energy > 90)) &&
-      (s.mission !== 11 || !s.load) &&
+      (s.mission !== 8 || inspected.length>=3) &&
+      (s.mission !== 9 || inspected.length>=2) &&
+      (s.mission !== 11 || (!s.load && s.done.some(q=>q.action==="drop" && documented(q)))) &&
+      (s.mission !== 13 || s.done.some(q=>q.action==="beacon" && documented(q))) &&
       (s.mission !== 14 || s.checks > 0) &&
       (s.mission !== 15 || s.fault) &&
       (s.mission !== 16 || s.done.filter(q=>q.action==="panel" && q.takenAt!==undefined).length===2) &&
       (s.mission !== 17 || s.checks===1);
     s.result = ok ? "complete" : crash ? "impact" : "incomplete";
+    if(!crash && s.recalled && s.returning && flat(s.p,s.origin)<.6) {
+      this.say("Returned as requested · mission ended early","已按指令返航落地，原任务提前结束");
+      return;
+    }
     this.say(
       crash ? "Impact · repair required" : ok ? "Home · landed" : "Landed · objective incomplete",
       crash ? "碰撞，等待修复" : ok ? "任务完成，已返航落地" : "已落地，目标未完成",
@@ -1141,8 +1347,12 @@ export class Pilot {
       auto = s.mode === "auto",
       manual = s.mode === "manual";
     const nav=s.blind && s.fix?s.fix.p:p;
-    if(s.blind && !auto && nav.z>.7 && (!s.trail.length || dist(nav,s.trail[s.trail.length-1])>1.5))
-      s.trail.push({...nav});
+    if(s.blind && !auto && s.fix && s.fix.confidence>=.65 && nav.z>.7) {
+      // A takeover during the initial ascent can precede the first survey
+      // station. Keep the launch column on the breadcrumb route.
+      if(!s.trail.length) s.trail.push({...s.origin,z:nav.z});
+      if(dist(nav,s.trail[s.trail.length-1])>1.5) s.trail.push({...nav});
+    }
     if(auto && s.blind && (!s.fix || s.fix.confidence<.65)) {
       s.failed=true;this.command({kind:"hold"});
       this.say("Odometry uncertain · holding","相对定位不可靠，保持悬停");
@@ -1197,10 +1407,23 @@ export class Pilot {
         // A school circuit contains short legs. Limit its authority on
         // long traversals so a turn sample cannot throttle the whole route.
         const advice=s.policy && !s.dropoutUntil && s.t-s.scan<.14 && d>2 ? s.policy:undefined;
-        const speed = Math.min(approach, Math.max(approach * 0.78, s.learned), limit*(advice?.throttle??1));
+        const normal = Math.min(approach, Math.max(approach * 0.78, s.learned), limit*(advice?.throttle??1));
+        // A command can soften cruise speed on complex legs. It can never
+        // move a waypoint, initiate flight, or change a requested speed.
+        const pace=!s.returning && Number.isFinite(g?.pace)?clamp(g!.pace!, .85,1):1;
+        const guided=Math.min(normal,limit*pace);
+        const hazard=advice && Math.abs(angle(yaw-s.yaw))<.33 ?
+          clamp((s.caution-.32)/.48,0,1):0;
+        const speed=Math.min(guided,limit*(1-.42*hazard));
+        if(s.lastRisk!==s.scan){
+          s.lastRisk=s.scan;
+          if(guided<normal-.005)s.languageAdjustments++;
+          if(speed<guided-.005)s.riskAdjustments++;
+        }
         if(advice?.visual && s.visualStamp!==s.scan &&
           ((Math.abs(advice.visual.turn-advice.turn)*clamp((d-2)/5,0,1)>.001) ||
-          (speed<Math.min(approach,Math.max(approach*.78,s.learned),limit*advice.visual.throttle)-.005 &&
+          (speed<Math.min(approach,Math.max(approach*.78,s.learned),limit*advice.visual.throttle,
+            limit*pace,limit*(1-.42*hazard))-.005 &&
            advice.throttle<advice.visual.throttle))) {
           s.visualControl++;s.visualStamp=s.scan;
         }
@@ -1216,6 +1439,9 @@ export class Pilot {
         if (g?.look && flat(nav,g.look)>=.35) rate = angle(towards(nav, g.look) - s.yaw) * 2.6;
         else if (g?.heading !== undefined) rate = angle(g.heading - s.yaw) * 2.6;
         this.arrive();
+      } else if(s.blind && s.tracking && s.survey>0 && s.phase==="hold" &&
+                s.speed<.25 && Math.abs(v.z)<.3 && !s.dropoutUntil && s.t-s.scan<.14) {
+        if(!this.explore()) this.home();
       }
     } else {
       const [right, forward, up, yaw] = this.axes;
@@ -1271,7 +1497,8 @@ export class Pilot {
       const range=lidar(c)?55:Math.min(36,s.sight);
       if(clearance<range-.01 && closing>0) {
         const space=Math.max(0,clearance-Math.max(2.25,Math.min(c.spacing,5)));
-        const target=Math.min(Math.sqrt(1.32*force*space),space*.95);
+        const ease=clamp((s.caution??0)/.8,0,1);
+        const target=Math.min(Math.sqrt((1.32-.51*ease)*force*space),space*.95);
         if(closing>target){
           vx-=(closing-target)*east;vy-=(closing-target)*north;
           s.reason="clearance";
@@ -1289,6 +1516,13 @@ export class Pilot {
       const near = s.actors.some((q, i) => {
         const obj = this.w.actors[i],
           next = moving(obj, s.t + 0.6);
+        // Closest approach inside the whole interval, including a fast
+        // crossing that is already clear at both endpoint samples.
+        const dx=q.x-p.x,dy=q.y-p.y;
+        const rx=(next.x-q.x)/.6-v.x,ry=(next.y-q.y)/.6-v.y;
+        const eta=clamp(-(dx*rx+dy*ry)/(rx*rx+ry*ry || 1),0,.6);
+        const gap=p.z+v.z*eta-q.z-(next.z-q.z)*eta/.6;
+        if(gap>=-.6 && gap<=obj.size+.75 && Math.hypot(dx+rx*eta,dy+ry*eta)<obj.radius+1.6)return true;
         return (
           p.z >= q.z - 0.6 &&
           p.z <= q.z + obj.size + 0.75 &&
@@ -1318,7 +1552,7 @@ export class Pilot {
         if (Number.isFinite(top) && p.z < 100 && (near || (auto && s.phase !== "landing"))) {
           // Keep the survey plane when stopped at a static obstruction.
           // Do not climb blindly into a different, unmeasured cross section.
-          vz=surveying && !near && clear>.4 && speed<.5?0:Math.max(vz,2);
+          vz=(s.blind || (surveying && clear>.4 && speed<.5)) && !near?0:Math.max(vz,2);
         }
         if (auto && s.avoid > 2 && !near) {
           if (surveying) {
@@ -1381,6 +1615,18 @@ export class Pilot {
       p.z = ceiling;
       v.z = Math.min(0, v.z);
     }
+    if(s.race && s.race.time===undefined) {
+      const lap=s.race;
+      if(auto) {
+        if(s.returning || s.phase==="landing") s.failed=true;
+        s.race=undefined;
+      }
+      else if(crossedGate(lap.gates[lap.next-1]??s.origin,lap.gates[lap.next],p,v,dt)
+          && ++lap.next===lap.gates.length){
+        lap.time=s.flight;
+        this.say("Finish · return to save","完成冲线，返航落地后保存成绩");
+      }
+    }
     s.length += s.speed * dt;
     s.furthest = Math.max(s.furthest, flat(p, s.origin));
     s.peakAcceleration = Math.max(s.peakAcceleration, Math.hypot(a.x, a.y));
@@ -1421,6 +1667,7 @@ export class Clock {
     if (pilot.s.paused || pilot.s.crash) return;
     if (delta < 0 || delta > 0.5) {
       this.gaps++;
+      if(pilot.s.armed)pilot.s.clockGaps++;
       pilot.command({ kind: "pause", value: true });
       pilot.say("Clock gap · paused", "时钟中断，已暂停");
       return;

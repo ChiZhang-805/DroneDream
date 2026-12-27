@@ -1027,7 +1027,24 @@ export function isDesktopRuntime(): boolean {
   return getTauriCore() !== null;
 }
 
-export type FlightModel = { name: string; digest: string; size: number; vram: number };
+export type FlightModel = { name: string; digest: string; size: number; vram: number; pack?:string };
+export type ModelPack = { id:string; name:string; digest:string; total:number; received:number;
+  installed:boolean; update:boolean; busy:boolean };
+export type ModelAction="list"|"download"|"pause"|"cancel"|"verify"|"remove"|"import";
+export function modelLibrary(id="",action:ModelAction="list"):Promise<ModelPack[]> {
+  return invokeDesktop("model_library",value=>expectArray(value,"catalog").map(item=>{
+    const m=expectRecord(item,"pack");
+    return {id:expectString(m.id,"id"),name:expectString(m.name,"name"),digest:expectString(m.digest,"digest"),
+      total:expectNonNegativeNumber(m.total,"total"),received:expectNonNegativeNumber(m.received,"received"),
+      installed:expectBoolean(m.installed,"installed"),update:expectBoolean(m.update,"update"),busy:expectBoolean(m.busy,"busy")};
+  }),{id,action});
+}
+export function localSculptor(start:boolean,cpu=false){
+  return invokeDesktop("model_sculpt",()=>undefined,{start,cpu});
+}
+export function worldStore(action:"list"|"save"|"put"|"open"|"read",key="",payload=""){
+  return invokeDesktop("world_store",value=>expectArray(value,"world").map(s=>expectString(s,"world entry")),{action,key,payload});
+}
 
 export function flightModels(): Promise<FlightModel[]> {
   return invokeDesktop("flight_models", (value) =>
@@ -1043,7 +1060,8 @@ export function flightModels(): Promise<FlightModel[]> {
   );
 }
 
-export function flightSuggestion({ name, digest }: FlightModel, prompt: string, world = false): Promise<string> {
+export function flightSuggestion({ name, digest, pack }: FlightModel, prompt: string, world = false,image?:string): Promise<string> {
+  if(pack) return invokeDesktop("model_draft",reply=>expectString(reply,"draft"),{id:pack,digest,prompt,world,image:image??null});
   return invokeDesktop("flight_suggestion", (reply) => expectString(reply, "draft"), {
     name, digest, prompt, world,
   });

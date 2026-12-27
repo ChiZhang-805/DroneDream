@@ -1,4 +1,5 @@
-import { recognize, type Vision } from "./world/mind";
+import { recognize, type Vision } from "./view/vision";
+import {score} from "./view/replay";
 import type { Lens } from "./view/camera";
 import type { Config, State } from "./control/pilot";
 import type { Point, Viewpoint } from "./world/space";
@@ -27,6 +28,14 @@ export type Sample = Pick<
   | "length"
   | "flight"
 > & { wet?:number; snow?:number; vision?:State["vision"]; fix?:State["fix"]; policy?:State["policy"]; weather?:string; shirts?:Config["shirts"]; checkpoint?: State; settings?: Config; photoScore?:number };
+// Keep a small, immutable summary in the gallery index. Older replays
+// have no counters. Do not infer participation from an installed model.
+function activity(s:State) {
+  const {flight,length,visionUpdates,visualControl,alignments,corrections,
+    riskSamples,riskAdjustments,languageAdjustments,clockGaps}=s;
+  return {flight,length,visionUpdates,visualControl,alignments,corrections,
+    riskSamples,riskAdjustments,languageAdjustments,clockGaps};
+}
 export type Entry = {
   key: string;
   asset?:string;
@@ -46,6 +55,7 @@ export type Entry = {
   yaw?: number;
   look?: Point;
   coverage?:number;
+  rendered?:{name:string;hits:number;depth?:number[]};
   metrics?: ReturnType<typeof analyze>;
   subject?:Vision;
   score?: number;
@@ -56,9 +66,16 @@ export type Entry = {
   time?: number;
   outcome?: string;
   reviews?: number;
+  activity?: ReturnType<typeof activity>;
   error?: number;
   events?: State["events"];
 };
+export function photoLabel(e:Entry) {
+  // Earlier photos used the internal site key as their title. Only a
+  // verified in-frame label can replace that placeholder in the gallery.
+  return e.kind==="photo" && e.rendered?.hits && /^Landmark [0-9]+$/.test(e.label)
+    ? e.rendered.name : e.label;
+}
 export type CameraKey = { fov?:number; t: number; view: number; pan: number; pitch: number; zoom: number; distance: number; lift: number };
 export type RecordData = Entry & { blob?: Blob; track?: Sample[]; state?: State };
 export function sample(s: State): Sample {
@@ -233,9 +250,12 @@ export function record(
     coverage: s.capture && s.coverage>=0 ? s.coverage : undefined,
     place: s.capture ? s.stops[0]?.place : undefined,
     ...(kind === "track" ? {
+      score:score(s),
       outcome:s.result,
-      reviews:s.done.filter(stop=>stop.review && stop.takenAt!==undefined).length,
-      error:Math.hypot(s.p.x-s.origin.x,s.p.y-s.origin.y)
+      reviews:s.reviews,
+      activity:activity(s),
+      error:s.returning && s.phase==="landed" && !s.crash?
+        Math.hypot(s.p.x-s.origin.x,s.p.y-s.origin.y):undefined
     } : {}),
     yaw: s.yaw,
     look: s.capture ? s.stops[0]?.look : undefined,
@@ -246,7 +266,7 @@ export function record(
     lens: l,
     p: s.p,
     height: s.p.z,
-    label: s.stops[0]?.name || s.message || c.name,
+    label: (kind==="track"?s.message:s.stops[0]?.name) || s.message || c.name,
     kind,
     ...(kind === "photo" ? {} : { track, events: s.events, ...(kind === "save" ? { state: s, config: c } : {}) }),
   };
@@ -259,6 +279,21 @@ export function palette(frames:Uint8ClampedArray[],w:number,h:number) {
   if(!frames.length || w<8 || h<8 || frames.some(a=>a.length!==4*w*h)) throw Error("input");
   const bands=Array.from({length:3},()=>[0,0,0,0]);
   let green=0,water=0,rise=0,edges=0;
+  const skyline=Array(8).fill(0) as number[];
+  // A coarse silhouette prior, not metric depth. Average the first strong
+  // edge under the sky across columns and video frames to reject thin wires.
+  for(const rgb of frames) for(let x=0;x<w;x++) {
+    const bin=Math.floor(x*8/w);
+    let y=1;
+    for(;y<h*.8;y++){
+      const i=(y*w+x)*4;
+      if(rgb[i+3]>=128 && Math.abs(rgb[i]-rgb[x*4])+Math.abs(rgb[i+1]-rgb[x*4+1])+
+        Math.abs(rgb[i+2]-rgb[x*4+2])>112)break;
+    }
+    skyline[bin]+=1-y/h;
+  }
+  for(let i=0;i<8;i++)skyline[i]=Math.round(100*skyline[i]/
+    ((Math.ceil((i+1)*w/8)-Math.ceil(i*w/8))*frames.length))/100;
   for(const rgb of frames) for(let y=0;y<h;y++) for(let x=0;x<w;x++){
     const i=4*(y*w+x),band=bands[y<h*.33?0:y<h*.66?1:2];
     const [r,g,b]=[rgb[i],rgb[i+1],rgb[i+2]];
@@ -272,7 +307,7 @@ export function palette(frames:Uint8ClampedArray[],w:number,h:number) {
   if(bands.some(v=>!v[3])) throw Error("input");
   const colors=bands.map(avg=>"#"+avg.slice(0,3).map(c=>Math.round(c/avg[3]).toString(16).padStart(2,"0")).join(""));
   const total=w*h*frames.length;
-  return {sky:colors[0],horizon:colors[1],ground:colors[2],cover:Math.min(.95,green*2/total),
+  return {skyline,sky:colors[0],horizon:colors[1],ground:colors[2],cover:Math.min(.95,green*2/total),
     water:Math.min(.78,water*2/total),relief:Math.min(.95,(rise*1.4+edges)/total)};
 }
 
@@ -370,7 +405,7 @@ export async function compare(a:string,b:string){
   return changes(await load(a),await load(b),96,54);
 }
 
-export function analyze(canvas: HTMLCanvasElement, depth:number[]=[]) {
+export function analyze(canvas: HTMLCanvasElement, depth:number[]=[], generated=false) {
   const small = document.createElement("canvas");
   small.width = 96;
   small.height = 54;
@@ -397,13 +432,13 @@ export function analyze(canvas: HTMLCanvasElement, depth:number[]=[]) {
   const score = Math.round(
     100 * Math.min(1, contrast / 25) * Math.min(1, edges / n / 6) * Math.max(0, 1 - Math.abs(128 - mean) / 128),
   );
-  return { subject:recognize(data,96,54,depth),score, brightness: Math.round(mean), contrast: Math.round(contrast),
+  return { subject:recognize(data,96,54,depth,generated),score, brightness: Math.round(mean), contrast: Math.round(contrast),
     detail: Math.round(edges/n), center: Math.round(100 * subject / Math.max(1,edges)) };
 }
 export function measure(canvas: HTMLCanvasElement) {
   return analyze(canvas).score;
 }
-export async function picture(canvas: HTMLCanvasElement, e: RecordData, s: State, minimum: number) {
+export async function picture(canvas: HTMLCanvasElement, e: RecordData, s: State, minimum: number, generated=false) {
   const l = e.lens,
     out = document.createElement("canvas");
   const ratio = l.aspect || canvas.width / canvas.height;
@@ -429,10 +464,12 @@ export async function picture(canvas: HTMLCanvasElement, e: RecordData, s: State
   ctx.globalAlpha = Math.abs(l.temperature) / 360;
   ctx.fillStyle = l.temperature > 0 ? "#ffb34d" : "#68b8ff";
   ctx.fillRect(0, 0, w, h);
-  e.metrics = analyze(out,s.capture && !s.stops[0]?.reshoot && s.range[12]<s.sight-.01?s.range:[]);
+  e.metrics = analyze(out,e.rendered?.depth ??
+    (s.capture && !s.stops[0]?.reshoot && s.range[12]<s.sight-.01?s.range:[]),generated);
   e.subject=e.metrics.subject;
   e.quality = e.metrics.score;
-  if (e.quality < minimum) throw new Error("Low contrast");
+  if(e.rendered && !e.rendered.hits) throw new Error("Landmark out of frame");
+  if (!Number.isFinite(e.quality) || e.quality < minimum) throw new Error("Low contrast");
   e.blob = await new Promise<Blob>((resolve, reject) =>
     out.toBlob((b) => (b ? resolve(b) : reject(Error("Capture failed"))), "image/jpeg", 0.94),
   );
@@ -450,7 +487,27 @@ export function download(blob: Blob, name: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-export function video(canvas:HTMLCanvasElement, failed:()=>void, aspect=0, music?:File) {
+// A locally synthesised arpeggio. No downloads or microphone permission.
+export function soundtrackBuffer(ctx:AudioContext, duration:number){
+  const rate=ctx.sampleRate;
+  const buffer=ctx.createBuffer(1,Math.ceil(rate*Math.min(60,duration)),rate);
+  const data=buffer.getChannelData(0),beat=duration/Math.max(8,8*Math.round(duration/3.5));
+  const chords=[[0,4,7,11],[-5,0,4,7],[-3,0,4,7],[-7,-3,0,5]];
+  for(let n=0;n*beat<duration && n<256;n++){
+    const chord=chords[Math.floor(n/8)%4];
+    const note=chord[[0,2,1,3,2,1,2,3][n%8]];
+    const hz=220*2**(note/12);
+    const from=Math.floor(n*beat*rate);
+    for(let j=0;j<2*rate && from+j<data.length;j++){
+      const t=j/rate,phi=2*Math.PI*t*hz;
+      const amp=.115*Math.min(1,t*16)*Math.exp(-2.5*t)*Math.min(1,(data.length-from-j)/(.6*rate));
+      data[from+j]+=amp*(Math.sin(phi)+.19*Math.sin(2*phi)+(n%4===0?.6*Math.sin(.5*phi):0));
+    }
+  }
+  return buffer;
+}
+
+export function video(canvas:HTMLCanvasElement, failed:()=>void, aspect=0, music?:File|number) {
   const output = document.createElement("canvas");
   const ratio = aspect || canvas.width/canvas.height;
   const even = (v:number)=>Math.max(2,Math.floor(v/2)*2);
@@ -468,14 +525,21 @@ export function video(canvas:HTMLCanvasElement, failed:()=>void, aspect=0, music
     }
     if (soundtrack && soundtrack.state!=="closed") void soundtrack.close();
   };
+  let source:AudioBufferSourceNode|undefined;
   let rec:MediaRecorder;
   try {
     if (music) {
       soundtrack=new AudioContext();
       const mix=soundtrack.createMediaStreamDestination();
-      audio=new Audio(URL.createObjectURL(music));
-      audio.loop=true;
-      soundtrack.createMediaElementSource(audio).connect(mix);
+      if(typeof music==="number"){
+        source=soundtrack.createBufferSource();
+        source.buffer=soundtrackBuffer(soundtrack,music);
+        source.connect(mix);
+      }else{
+        audio=new Audio(URL.createObjectURL(music));
+        audio.loop=true;
+        soundtrack.createMediaElementSource(audio).connect(mix);
+      }
       stream.addTrack(mix.stream.getAudioTracks()[0]);
       void soundtrack.resume().catch(failed);
     }
@@ -493,9 +557,9 @@ export function video(canvas:HTMLCanvasElement, failed:()=>void, aspect=0, music
       rec.stop();
     });
   };
-  rec.onstart=play;
-  rec.onpause=()=>audio?.pause();
-  rec.onresume=play;
+  rec.onstart=()=>{source?.start();play();};
+  rec.onpause=()=>{audio?.pause();void soundtrack?.suspend().catch(failed);};
+  rec.onresume=()=>{void soundtrack?.resume().catch(failed);play();};
   rec.onerror = () => {
     broken = true;
   };

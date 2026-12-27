@@ -39,10 +39,10 @@ import { listen, sound } from "./view/audio";
 import { area, drawRoute, readTrip } from "./control/missions";
 import { entries, item, type Entry, type RecordData } from "./library";
 import { modes } from "./control/pilot";
-import { visionName } from "./world/mind";
+import { visionName } from "./view/vision";
 import { loadWorld, mapName } from "./world/load";
 import { Panels, Photo } from "./Panels";
-import { flat, nearPlace } from "./world/space";
+import { flat, nearPlace, placeName } from "./world/space";
 import type { Frame } from "./control/runtime";
 import "./flight.css";
 
@@ -98,10 +98,12 @@ export function Flight() {
   const map = mapName(source.map)!;
   const s = frame?.s;
   const arrival=r?.w.field.atlas?.design.next;
-  const mapLabel=arrival && s && s.p.y>=192?arrival.title:prefs.labels[source.map] || map[zh ? 2 : 1];
+  const mapLabel=arrival && s && s.p.y>=192?arrival.title:r?.mapLabel(source.map) || prefs.labels[source.map] || map[zh ? 2 : 1];
   const replay = r?.replay;
   const ready = r && s && frame && !error;
   const pick = selected && r?.pin ? nearPlace(r.w.places,r.pin) : undefined;
+  const photoCount = r?.summary ? files.filter(e=>e.kind==="photo" && r.sameFlight(e.session)).length : 0;
+  const reviewCount = r?.summary?.reviews ?? 0;
   const best = r?.summary ? files.filter(e=>e.kind==="photo" && e.session===r.summary?.session)
     .sort((a,b)=>{
       const rank=(e:Entry)=>(e.quality??0)+(e.subject?.label==="facade" && e.subject.confidence>=.65 && s?.tracking?(s.seek?110:24):0);
@@ -156,6 +158,7 @@ export function Flight() {
       if(view.surfaces?.missing()) tell(t("本机缺少部分神经素材，暂用同尺寸轮廓","Some local surfaces are missing. Using their original bounds."));
       else if(view.simplified) tell(t("机型外观资源不可用，暂用简化外观","Aircraft mesh unavailable. Using a simplified model."));
       runtime.local=local.current;
+      runtime.local.expand=prefs.expanding?.includes(source.map)?source.map:undefined;
       runtime.changeWorld=(id,raw)=>{
         if(signal.aborted || !runtime || runtime.s.armed || runtime.rec || runtime.replay) return;
         imported.current=raw;
@@ -340,7 +343,9 @@ export function Flight() {
         } else setStroke(samples);
         return;
       }
-      const from = hit(a[0], a[1]),
+      const actor=a[3]?undefined:r.view.pickActor((a[0]-rect.left)/rect.width,(a[1]-rect.top)/rect.height);
+      r.pickedActor=actor?.index;
+      const from = actor?.point??hit(a[0], a[1]),
         to = a[3] ? hit(e.clientX, e.clientY) : undefined;
       if (!from || (a[3] && !to)) {
         tell(t("请点击地面或建筑", "Select terrain or a building"));
@@ -556,7 +561,7 @@ export function Flight() {
             {r.summary && !panel && !quick && !replay && !s.armed && !selected && !r.drawn.length && (
               <div className="dd-card">
                 <div className="dd-row">
-                  <strong>{s.message}</strong>
+                  <strong>{r.summary.label}</strong>
                   <span>{r.summary.score}/100</span>
                   <button aria-label={t("关闭","Close")} onClick={()=>{r.summary=undefined;}}><X/></button>
                 </div>
@@ -564,10 +569,10 @@ export function Flight() {
                 {s.seek && <small>{s.found?t("已拍到疑似建筑立面","Photographed a possible facade"):
                   t("探索结束，尚无清晰建筑证据","Survey ended without clear building evidence")}</small>}
                 {best && <div className="dd-best"><Photo e={best}/></div>}
-                <small>{time(s.flight)} · {s.length.toFixed()} m · {Math.max(0,s.lastEnergy-s.energy).toFixed(1)}% ·
-                  {" "}{files.filter(e=>e.kind==="photo" && r.sameFlight(e.session)).length} {t("张照片","photos")}</small>
-                <small>{s.done.filter(q=>q.review && q.takenAt!==undefined).length} {t("次重观","second looks")}
-                  {s.returning && !s.crash && " · "+t("落点误差 ","Touchdown error ")+flat(s.origin,s.p).toFixed(2)+" m"}</small>
+                <small>{time(Math.round(s.flight))} · {s.length.toFixed()} m · {Math.max(0,s.lastEnergy-s.energy).toFixed(1)}% ·
+                  {" "}{photoCount} {t("张照片",photoCount===1?"photo":"photos")}</small>
+                <small>{reviewCount} {t("次重观",reviewCount===1?"second look":"second looks")}
+                  {r.summary.error!==undefined && " · "+t("落点误差 ","Touchdown error ")+r.summary.error.toFixed(2)+" m"}</small>
                 <div className="dd-row">
                   <button disabled={!r.summary.saved || !files.some(e=>e.key===r.summary?.key)}
                     onClick={()=>{if(r.summary) void r.play(r.summary.key);}}>{t("三维回放","Replay")}</button>
@@ -581,9 +586,12 @@ export function Flight() {
               <button onClick={()=>{
                 r.send({kind:"go",stops:r.drawn,home:true}); r.drawn=[];setStroke([]);
               }}>{t("沿线飞行并返航","Fly & return")}</button>
+              {!s.armed && <button disabled={r.drawn.length<2} onClick={()=>{
+                r.race(r.drawn);r.drawn=[];setStroke([]);
+              }}>{t("开始竞速","Race")}</button>}
               <button onClick={()=>{r.drawn=[];setStroke([]);}}>{t("取消","Cancel")}</button>
             </div>}
-            {prefs.guide && !prefs.sorties && !replay && !panel && !s.paused && !s.crash && !r.summary && !selected && !message && !r.drawn.length && (
+            {prefs.guide && !replay && !panel && !s.paused && !s.crash && !r.summary && !selected && !message && !r.drawn.length && (
               <button
                 className="dd-guide"
                 onClick={() => {
@@ -591,18 +599,24 @@ export function Flight() {
                   r.persist();
                 }}
               >
-                {!s.armed
-                  ? t("按 T 起飞或输入地标", "T to launch or type a landmark")
-                  : s.p.z < 3
-                    ? r.controls.keys[5]+t(" 上升 · "," climb · ")+r.controls.keys[4]+t(" 下降"," descend")
-                    : t("1 / 2 / 3 切换驾驶 · R 返航", "1 / 2 / 3 change pilot · R returns")}
+                {!s.armed?t("1/4 · 按 T 起飞","1/4 · Press T to launch"):
+                  s.returning?t("4/4 · 正在返航，等待安全落地","4/4 · Returning, wait for touchdown"):
+                  s.p.z<3?"2/4 · "+r.controls.keys[5]+t(" 上升 · "," climb · ")+r.controls.keys[4]+t(" 下降"," descend"):
+                  s.furthest<6?"3/4 · "+r.controls.keys[0]+t(" 向前飞出 6 米"," · fly 6 m from home"):
+                  t("4/4 · 按 R 返航降落","4/4 · Press R to return and land")}
                 <X />
               </button>
             )}
+            {!replay && !panel && !message && s.race && (s.armed || s.result==="complete") &&
+              <span>{t("赛门","Gates")} {s.race.next}/{s.race.gates.length} · {(s.race.time??s.flight).toFixed(1)} s
+                {s.race.time && s.armed?t(" · R 返航保存"," · R to return & save"):""}</span>}
+            {!replay && s.subject!==undefined && s.mode==="assist" && prefs.config.assist==="focus" &&
+              <button onClick={()=>r.send({kind:"focus"})}>{s.lock?t("目标跟踪中","Tracking"):t("目标遮挡，等待重现","Occluded · waiting")} ×</button>}
             {message && <span role="status">{message}</span>}
             {selected && !s.paused && !s.crash && !replay && (
               <div>
-                {pick && <small>{t("地图标注","Map label")} · {zh ? pick.name : pick.en}</small>}
+                {pick && <small>{t("地图标注","Map label")} · {placeName(pick,zh)}</small>}
+                <button onClick={()=>{if(r.order("寻找最佳机位"))select(false);}}>{t("最佳机位拍照","Best shot")}</button>
                 {[t("飞到这里", "Go here"), t("环绕这里", "Orbit here"), t("这栋楼的背面", "Behind here")].map(
                   (a) => (
                     <button
@@ -617,7 +631,7 @@ export function Flight() {
                   ),
                 )}
                 <button onClick={()=>{
-                  r.send({kind:"focus",point:r.pin});
+                  r.send({kind:"focus",point:r.pin,actor:r.pickedActor});
                   r.config({assist:"focus"});
                   r.switch("assist");
                   select(false);
@@ -635,11 +649,15 @@ export function Flight() {
             data-result={replay ? "" : s.result}
             data-shots={s.photos}
             data-flight={s.flight}
-            data-gaps={frame.gaps}
+            data-gaps={s.clockGaps}
             data-quality={s.lastQuality}
             data-advice={s.recommendations}
             data-vision={s.visionUpdates}
             data-fusion={s.visualControl}
+            data-alignments={s.alignments}
+            data-risk={s.riskSamples}
+            data-slowdowns={s.riskAdjustments}
+            data-pace={s.languageAdjustments}
             data-blind={s.blind}
             data-matches={s.corrections}
             data-revisits={s.revisits}
@@ -662,7 +680,9 @@ export function Flight() {
                 </span>
               </div>
             )}
-            <div className="dd-perf" data-testid="timing">
+            <div className="dd-perf" data-testid="timing"
+              title={t("× 表示仿真时间与实际时间的比值，FPS 表示每秒绘制的画面数。",
+                "× compares simulation time with elapsed time. FPS counts rendered frames per second.")}>
               {!replay && frame.wall > 0 && <span>{(frame.seconds / frame.wall).toFixed(2)}×</span>}{" "}
               {Math.round(r.fps)} FPS
             </div>
@@ -673,6 +693,7 @@ export function Flight() {
                 {!replay && s.vision && <> · {t("画面推测","Appearance")} {visionName(s.vision,zh)}</>}
                 {!replay && s.fix && <> · {s.blind?t("无 GPS · 估计误差","GPS-free · estimated error"):t("定位估计","Pose estimate")} ±{s.fix.error.toFixed(2)} m</>}
                 {!replay && s.fix?.matches && <> · {t("测距匹配","Matched rays")} {s.fix.matches}</>}
+                {!replay && s.mode==="auto" && s.caution>.32 && <> · {t("前方风险","Approach risk")} {Math.round(s.caution*100)}%</>}
                 {!replay && s.policy && <> · {t("航向建议","Yaw advice")} {(s.policy.turn*180/Math.PI).toFixed()}° · {Math.round(s.policy.throttle*100)}%</>}
                 {!replay && <br/>}
                 {!replay && (s.reason==="traffic"?t("避让移动物体","Yielding to moving traffic"):
@@ -687,6 +708,9 @@ export function Flight() {
           <div className="dd-command">
             {r.latencyMs>500 && !s.crash ? <span>{t("等待飞行数据，已暂停输入","Waiting for telemetry · controls suspended")}</span> : s.reason ? (
               <span>{s.reason === "range" ? t("等待连续测距，正在保持位置","Holding for fresh depth samples") : s.reason === "traffic" ? t("避让动态物体", "Yielding") : s.mode==="assist" && s.speed<.18 ? t("前方受阻，侧移或后退","Blocked · strafe or reverse") : t("净空制动", "Braking")}</span>
+            ) : !replay && s.mode==="manual" && s.armed && !s.paused && !s.dropoutUntil &&
+                s.t-s.scan>=0 && s.t-s.scan<.14 && s.caution>=.65 ? (
+              <span role="status">{t("前方碰撞风险 · 减速或转向","Obstacle ahead · slow down or turn")}</span>
             ) : s.message && !replay && s.t - (s.events.at(-1)?.t ?? 0) < 3.4 ? (
               <span data-testid="note">{s.message}</span>
             ) : replay ? (

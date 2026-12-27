@@ -24,6 +24,20 @@ def test_camera_pacing_respects_driver_profile_and_explicit_overrides():
     assert child == original
 
 
+def test_camera_disk_cache_changes_only_for_private_software_rendering():
+    source = {"GALLIUM_DRIVER": "llvmpipe", "XDG_CACHE_HOME": "/home/cache"}
+    overrides = ({}, {"MESA_SHADER_CACHE_DISABLE": "false"}, {"MESA_SHADER_CACHE_DIR": "/shared"})
+    for override in overrides:
+        original = {**source, **override}
+        for path in ("/home/cache", "/flight/cache"):
+            child = {**original, "XDG_CACHE_HOME": path}
+            selection.pace_camera(child, original, "responsive-control")
+            expected = override.get("MESA_SHADER_CACHE_DISABLE")
+            if path == "/flight/cache" and not override:
+                expected = "true"
+            assert child.get("MESA_SHADER_CACHE_DISABLE") == expected
+
+
 # 功能：
 #   只模拟平台与驱动探测，不触碰真实显卡或操作系统环境。
 # 输入：

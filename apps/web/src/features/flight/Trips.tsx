@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { download } from "./library";
+import {placeName} from "./world/space";
 import { recipe, title } from "./world/mind";
 import { presets } from "./control/pilot";
 import { actions, planLocally, itinerary, readTrip, shareTrip, type Itinerary } from "./control/missions";
@@ -23,7 +24,10 @@ export function Trips({ r, close }: {r: Session; close: () => void}) {
   const [foreign,change]=useState<{id:string;raw:string}>();
   const saved = p.templates[w.map];
   const names = zh ? ["拍照","环绕","换角度重拍","途经","只观察"] : ["Photo","Orbit","Second angle","Pass by","Look only"];
-  const label = (id:string) => zh ? w.places.find(q => q.en === id)?.name ?? id : id;
+  const label = (id:string) => {
+    const place=w.places.find(q=>q.en===id);
+    return place?placeName(place,zh):id;
+  };
   const cancelDraft=()=>{
     task.current?.abort();task.current=undefined;wait(false);change(undefined);show(false);tell("");
   };

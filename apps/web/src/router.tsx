@@ -6,7 +6,7 @@ import {
 } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
 
-import { AppShell } from "./AppShell";
+import { Loading } from "./components/States";
 import { isDesktopRuntime } from "./desktop/bridge";
 import { restoredHostedConsolePath } from "./consoleRouting";
 import { getDesktopStartupGateSession } from "./desktop/startupGate";
@@ -31,7 +31,13 @@ function appRoutes(desktopRuntime: boolean): RouteObject[] {
   return [
     {
       path: "/",
-      element: <AppShell />,
+      // Direct local flight must not initialize account refresh or the
+      // engineering shell. Its sibling routes retain their own startup gates.
+      HydrateFallback: Loading,
+      lazy: async () => {
+        const { AppShell } = await import("./AppShell");
+        return { Component: AppShell };
+      },
       children: [
         {
           index: true,
@@ -220,6 +226,7 @@ function appRoutes(desktopRuntime: boolean): RouteObject[] {
     },
     {
       path: "/fly",
+      HydrateFallback: Loading,
       lazy: async () => {
         const { Flight } = await import("./features/flight/Flight");
         return { Component: Flight };

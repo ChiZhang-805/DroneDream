@@ -516,6 +516,23 @@
   justify-content: flex-start;
   padding-top: 12px;
 }
+.dd-flight .dd-panel .dd-stats {
+  width: 100%;
+  margin: 0;
+  border: 0;
+}
+.dd-stats dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  margin: 4px 0 10px;
+  font-size: 13px;
+}
+.dd-stats dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
 .dd-panel article a {
   padding: 0;
 }

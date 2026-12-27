@@ -29,9 +29,11 @@ export function compose(l: Lens, pose: State, frames: CameraKey[], cursor: numbe
   }
   if (!l.director || !pose.armed || l.comfort) return l;
   const { phase } = pose;
-  const vision=pose.vision;
-  if(phase==="observe" && pose.stops[0]?.look && vision?.label==="facade")
-    return {...l,view:1,shot:0,pan:0,zoom:1};
+  const vision=pose.vision && pose.t>=pose.vision.t && pose.t-pose.vision.t<.65?pose.vision:undefined;
+  if(phase==="observe" && pose.stops[0]?.look && vision?.label==="facade"){
+    const clarity=clamp(vision.confidence,0,1)*(1-clamp(Math.abs(vision.balance)*2,0,1));
+    return {...l,view:1,shot:0,pan:0,zoom:1+.16*clarity};
+  }
   if(phase==="cruise" && pose.range.length===25 && pose.flight>4) {
     const left=Math.min(...pose.range.slice(0,8)),right=Math.min(...pose.range.slice(-8));
     if(Math.min(left,right)<7 || vision?.label==="canopy")
@@ -90,6 +92,9 @@ export function reel(track: Sample[],elapsed:number,length:number) {
 // Keep the user's setting as the ceiling. Sustained poor frames reduce
 // rendering cost. A single slow frame or tab switch cannot cause a change.
 export class Quality {
+  private stalls=0;
+  private smooth=0;
+  economy=false;
   private samples:number[]=[];
   recommended?:number;
   measure(l:Lens,fps:number,busy:boolean) {
@@ -104,6 +109,17 @@ export class Quality {
   private recovery = 0;
   tier = 3;
   update(l: Lens, fps: number, busy: boolean) {
+    // A saturated graphics queue can take longer than a normal sampling
+    // window. Only adapt the spectator pass, never observation photos.
+    if(!l.adaptive || l.quality===4){
+      this.stalls=this.smooth=0;
+      this.economy=false;
+    }else if(!busy && fps>0){
+      this.stalls=fps<10?this.stalls+1:0;
+      this.smooth=fps>Math.min(36,(l.fps||60)*.85)?this.smooth+1:0;
+      if(this.stalls>=2){this.economy=true;this.tier=0;}
+      if(this.smooth>=15)this.economy=false;
+    }
     if (!l.adaptive || l.quality === 4 || busy) {
       this.pressure = this.recovery = 0;
       if (!l.adaptive || l.quality === 4) this.tier = 3;

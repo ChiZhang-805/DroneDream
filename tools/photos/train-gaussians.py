@@ -16,6 +16,7 @@ import json
 import math
 import random
 import time
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -60,6 +61,22 @@ class PhotoScene:
             )
         definition = receipt.get("definition", {})
         self.image_folder = definition.get("images", "images")
+        self.archive = None
+        if "archive" in definition:
+            name = definition["archive"]
+            if (Path(name).name != name or not name.endswith(".zip")
+                    or Path(self.image_folder).anchor or ".." in Path(self.image_folder).parts):
+                raise ValueError("Invalid linked photo source")
+            with zipfile.ZipFile(self.root.parent / name) as bundle:
+                binding = hashlib.sha256()
+                prefix = self.image_folder.split("/")[0] + "/"
+                for entry in bundle.infolist():
+                    if entry.filename.startswith(prefix):
+                        record = [entry.filename, entry.file_size, entry.CRC]
+                        binding.update(json.dumps(record).encode())
+                if binding.hexdigest() != definition["index"]:
+                    raise ValueError("Linked scene changed, prepare the camera block again")
+            self.archive = zipfile.ZipFile(self.root.parent / name)
         if "calibrated_views" in definition:
             self.views = json.loads((self.root / definition["calibrated_views"]).read_bytes())
             for view in self.views:
@@ -69,6 +86,8 @@ class PhotoScene:
                 positions, colors = seed["positions"], seed["colors"]
         else:
             self.views, positions, colors = self._colmap_inputs(definition)
+        if any(Path(v["name"]).anchor or ".." in Path(v["name"]).parts for v in self.views):
+            raise ValueError("Invalid photograph path")
         if receipt.get("registered_views", len(self.views)) != len(self.views) or receipt.get(
             "seed_points", len(positions)
         ) != len(positions):
@@ -76,6 +95,8 @@ class PhotoScene:
         centers = np.array([np.linalg.inv(v["w2c"])[:3, 3] for v in self.views])
         self.center = centers.mean(0)
         self.radius = float(np.linalg.norm(centers - self.center, axis=1).max())
+        if not self.radius > 0 or not math.isfinite(self.radius):
+            raise ValueError("Calibrated views require a finite, non-zero baseline")
         for view in self.views:
             c2w = np.linalg.inv(view["w2c"])
             c2w[:3, 3] = (c2w[:3, 3] - self.center) / self.radius
@@ -110,10 +131,11 @@ class PhotoScene:
         return views, np.array([p.xyz for p in points]), np.array([p.color for p in points])
 
     def _read_image(self, name, factor):
-        original = self.root / self.image_folder / name
-        reduced = self.root / f"{self.image_folder}_{factor}" / name
+        base = zipfile.Path(self.archive) if self.archive is not None else self.root
+        original = base / self.image_folder / name
+        reduced = base / f"{self.image_folder}_{factor}" / name
         path = reduced if factor != 1 and reduced.exists() else original
-        with Image.open(path) as source:
+        with path.open("rb") as fp, Image.open(fp) as source:
             image = source.convert("RGB")
             if factor != 1 and path == original:
                 image = image.resize(

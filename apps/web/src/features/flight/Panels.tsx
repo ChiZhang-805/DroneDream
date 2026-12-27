@@ -3,14 +3,15 @@ import { Link } from "react-router-dom";
 import { BUILD_HAS_SIM_WORKSPACE } from "../../edition";
 import { isDesktopRuntime } from "../../desktop/bridge";
 import { Check, Download, Heart, Play, Trash2, X } from "lucide-react";
-import { badges, challenges, equipment, presets, queueKey, type Config } from "./control/pilot";
+import { badges, challenges, defaults, equipment, presets, queueKey, type Config } from "./control/pilot";
 import { shots, views, cn, panels, skies, weather, viewNames, type Lens } from "./view/camera";
 import {design,motifsOf,withMotifs,tile,sector,span,windowGrid,type Atlas} from "./world/atlas";
 import { campusDigest, maps, mapName, offline, offlineSupported } from "./world/load";
-import { compare, reference, download, item, write, occupied, annotate, allowance, budgets, setBudget, type Entry, type RecordData } from "./library";
-import { suggest, outline, visionName, type Concept } from "./world/mind";
+import { compare, reference, download, photoLabel, item, write, occupied, annotate, allowance, budgets, setBudget, type Entry, type RecordData } from "./library";
+import { suggest, outline, type Concept } from "./world/mind";
+import {visionName} from "./view/vision";
 import { describeWorld } from "./world/genie";
-import { packWorld, unpackWorld, completeScene, reviseSubject, sculpt } from "./world/neural";
+import { packWorld, unpackWorld, completeScene, reviseSubject, sculpt, savedWorlds, restoreWorld } from "./world/neural";
 import { Resources } from "./Resources";
 import { remodel } from "./world/art";
 import { Trips } from "./Trips";
@@ -18,7 +19,7 @@ import { standard, bind, available, bindPad, padKeys } from "./control/controls"
 import { challengeReason } from "./control/missions";
 import { course, preference, type train, type survey } from "./control/academy";
 import type { Session } from "./session";
-import { height, sidestep, type Point } from "./world/space";
+import { height, sidestep, placeName, type Point } from "./world/space";
 
 export function Range({
   label,
@@ -153,6 +154,33 @@ function ComparePhotos({before,after,zh}:{before:Entry;after:Entry;zh:boolean}) 
     <small>{zh?"光照、天气与位置差异都可能改变画面。":"Lighting, weather and pose can all change the view."}</small>
   </details>;
 }
+export function FlightDetails({entry,zh}:{entry:Entry;zh:boolean}){
+  const a=entry.activity;
+  if(entry.kind!=="track" || !a)return null;
+  const t=(cn:string,en:string)=>zh?cn:en;
+  const outcome=entry.outcome==="complete"?t("任务完成","Completed"):
+    entry.outcome==="impact"?t("碰撞","Impact"):t("任务未完成","Incomplete");
+  return <details className="dd-stats">
+    <summary>{t("飞行详情","Flight details")} · {outcome}</summary>
+    <dl>
+      <dt>{t("空中时间与航程","Air time and distance")}</dt>
+      <dd>{a.flight.toFixed(1)} s · {a.length.toFixed(0)} m</dd>
+      {entry.error!==undefined && <><dt>{t("返航落点误差","Home error")}</dt><dd>{entry.error.toFixed(2)} m</dd></>}
+      <dt>{t("有效重观","Accepted second looks")}</dt><dd>{entry.reviews}</dd>
+      <dt>{t("视觉更新","Vision updates")}</dt><dd>{a.visionUpdates}</dd>
+      <dt>{t("视觉参与调向或调速","Visual steering or speed changes")}</dt><dd>{a.visualControl}</dd>
+      <dt>{t("定位匹配评估","Alignment checks")}</dt><dd>{a.alignments}</dd>
+      {a.corrections>0 && <><dt>{t("无卫星定位修正","GPS-free corrections")}</dt><dd>{a.corrections}</dd></>}
+      <dt>{t("指令调速","Instruction pacing")}</dt><dd>{a.languageAdjustments}</dd>
+      <dt>{t("风险评估","Risk checks")}</dt><dd>{a.riskSamples}</dd>
+      <dt>{t("风险降速","Risk slowdowns")}</dt><dd>{a.riskAdjustments}</dd>
+      <dt>{t("空中时钟中断","Clock gaps in flight")}</dt><dd>{a.clockGaps}</dd>
+    </dl>
+    <small>{t("调整按控制采样计数，一次转弯或减速可能包含多次调整。",
+      "Changes count control samples. One turn or slowdown can span several samples.")}</small>
+  </details>;
+}
+
 export function Photo({ e }: { e: Entry }) {
   const [url, set] = useState("");
   useEffect(() => {
@@ -171,7 +199,7 @@ export function Photo({ e }: { e: Entry }) {
   }, [e.key]);
   return url ? (
     <a href={url} download="DroneDream.jpg">
-      <img src={url} alt={e.label} />
+      <img src={url} alt={photoLabel(e)} />
     </a>
   ) : null;
 }
@@ -323,7 +351,7 @@ function Chart({ r, entries }: { r: Session; entries: Entry[] }) {
           .filter((e) => e.map === w.map && e.kind === "photo")
           .map((e) => (
             <circle key={e.key} {...dot(e.p)} r={Math.max(8,f.w*.018)}
-              role="button" tabIndex={0} aria-label={e.label}
+              role="button" tabIndex={0} aria-label={photoLabel(e)}
               onClick={()=>pick(e)}
               onKeyDown={ev=>{if(ev.key==="Enter" || ev.key===" ") {ev.preventDefault();ev.stopPropagation();pick(e);}}}
               fill={picked?.key===e.key ? "#ffb091" : "white"}/>
@@ -466,6 +494,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
   const [part,pickPart]=useState(0);
   const [direction,direct]=useState(()=>w.field.atlas?describeWorld(w.field.atlas.design):"");
   const [extending,extend]=useState(r.local.expand===w.map);
+  const [shelf,refreshWorlds]=useState<string[]>([]);
   const subjectFor=(plan:Concept,i:number,words:string)=>
     plan.subjects?.[i] ?? (i===0 && motifsOf(plan.spec.design).length===1?words:motifsOf(plan.spec.design)[i]?.name??words);
   const subjectName=(plan:Concept,i:number)=>{
@@ -510,7 +539,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
     pickPart(0);displayShape("");showError("");
     const cancel=new AbortController();
     generation.current=cancel;think(true);
-    const timeout=window.setTimeout(()=>cancel.abort(),24000);
+    const timeout=window.setTimeout(()=>cancel.abort(),r.local.model?.pack?270000:24000);
     try {
       const plan=await suggest(words,cancel.signal,r.inference);
       if(generation.current!==cancel) return;
@@ -539,7 +568,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
       },0):undefined;
     return ()=>{window.clearTimeout(timer);generation.current?.abort();generation.current=undefined;};
   },[panel,r]);
-  const choices=[...new Set([...maps.map(m=>m[0]),p.map,...p.worlds])].flatMap(id=>mapName(id)?[mapName(id)!]:[]);
+  const choices=panel===1?[...new Set([...maps.map(m=>m[0]),p.map,...p.worlds])].filter(id=>r.mapLabel(id)):[];
   const [spot, inspect] = useState("");
   const [free, storage] = useState<number>();
   const [album, filter] = useState(0);
@@ -644,13 +673,35 @@ export function Panels({ r, panel, close, load, entries }: Props) {
         <>
           <Choice
             label={t("地图", "Map")}
-            value={choices.findIndex((m) => m[0] === p.map)}
-            items={choices.map((m) => p.labels[m[0]] || m[zh ? 2 : 1])}
+            value={choices.indexOf(p.map)}
+            items={choices.map(id=>r.mapLabel(id)!)}
             disabled={locked}
-            set={(i) => load(choices[i][0], c.kit)}
+            set={(i) => load(choices[i], c.kit)}
           />
-          <details>
+          <details onToggle={e=>{if(e.currentTarget.open)void savedWorlds().then(refreshWorlds).catch(()=>status(t("无法读取本机存档","Local saves unavailable")));}}>
             <summary>{t("保存与分享世界","Save & share a world")}</summary>
+            {w.map.startsWith("dream.")&&<button disabled={locked||packing} onClick={async()=>{
+              pack(true);
+              try{
+                if(!isDesktopRuntime())await navigator.storage?.persist?.().catch(()=>false);
+                await r.checkpoint(true);
+                if(!r.worldSaved)throw Error();
+                refreshWorlds(await savedWorlds());
+                status(isDesktopRuntime()?t("已保存到本机，所有版本共享","Saved on this PC across editions"):
+                  t("已保存到浏览器，清理数据前请导出","Saved in browser. Export before clearing site data."));
+              }catch{status(t("请检查存储空间和素材","Check storage and assets"));}
+              finally{pack(false);}
+            }}>{t("保存到本机","Save locally")}</button>}
+            {shelf.map(map=><button key={map} disabled={locked||packing} onClick={async()=>{
+              pack(true);
+              try{
+                const state=await restoreWorld(map);
+                if(r.aborted||r.s.armed||r.rec||r.replay)return;
+                p.climates[map]={hour:state.hour,weather:state.weather,cycle:state.cycle,regions:state.regions,art:state.art};
+                r.changeWorld?.(map);
+              }catch{status(t("存档损坏、空间不足或本机已有不同布局","Saved world is damaged, out of space or conflicts with local geometry"));}
+              finally{pack(false);}
+            }}>{t("打开","Open")} · {r.mapLabel(map)}</button>)}
             <small>{t("包含布局、地标、天气和本地神经形体。照片、对话和飞行记录不会导出。",
               "Includes the layout, landmarks, weather and local meshes. No photos, chat or flight history.")}</small>
             {w.map.startsWith("dream.") && <button disabled={locked||packing} onClick={async()=>{
@@ -685,8 +736,8 @@ export function Panels({ r, panel, close, load, entries }: Props) {
           </details>
           {w.map.startsWith("dream.") && <label>{t("世界名称","World name")}
             <input key={w.map} maxLength={32} defaultValue={p.labels[w.map]??""}
-              placeholder={mapName(w.map)?.[zh?2:1]}
-              onBlur={e=>{p.labels[w.map]=e.target.value.trim();r.persist();}}/>
+              placeholder={r.mapLabel(w.map)}
+              onBlur={e=>r.renameWorld(e.target.value)}/>
           </label>}
           <details open={r.idea && panel===1?true:undefined}>
             <summary>{t("想象一个世界","Imagine a world")}</summary>
@@ -731,6 +782,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
                   finally{if(generation.current===cancel){generation.current=undefined;think(false);}}
                 }}/>
             </details>
+            <small>{t("输入「直接创建世界：」加描述可跳过预览。","Type ‘create world now:’ followed by a description to skip preview.")}</small>
             <small>{t("试试「竹林，穿过云海进入水晶之城」，向北飞越云带。","Try “forest through the clouds into a crystal city”, then fly north.")}</small>
             <label><input type="checkbox" checked={neural} disabled={locked || thinking}
               onChange={e=>{setNeural(e.target.checked);showError("");}}/>
@@ -846,7 +898,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
           {!w.indoor && <details>
             <summary>{t("双机协同测绘","Paired survey")}</summary>
             <small>{t("在独立仿真中同时试飞，分区测距，合并覆盖范围。","Two simulated pilots scan separate sectors and merge their coverage.")}</small>
-            <button disabled={locked || testing} onClick={()=>{
+            {[false,true].map(formation=><button key={Number(formation)} disabled={locked || testing} onClick={()=>{
               if(trial.current)return;
               const worker=trial.current=new Worker(new URL("./control/runtime.ts",import.meta.url),{type:"module"});
               setTesting(true);showTeam(undefined);
@@ -857,8 +909,9 @@ export function Panels({ r, panel, close, load, entries }: Props) {
               };
               worker.onmessage=e=>finish(e.data);
               worker.onerror=()=>finish();
-              worker.postMessage({kind:"survey",world:w,config:c});
-            }}>{testing?t("正在试飞…","Flying…"):t("开始双机试飞","Run paired flight")}</button>
+              worker.postMessage({kind:"survey",world:w,config:c,formation});
+            }}>{testing?t("正在试飞…","Flying…"):formation?t("并排编队","Line abreast"):t("分区测绘","Split survey")}</button>)}
+            {team?.formationError!==undefined && <small>{t("编队最大偏差","Peak formation error")} {team.formationError.toFixed(2)} m</small>}
             {team && <Team run={team} zh={zh}/>}
           </details>}
           {s.blind && <small>{t("无 GPS · 相对定位","GPS-free · odometry")} · {s.corrections} {t("次测距修正","scan corrections")} · {s.revisits} {t("次重访校准","revisit corrections")}</small>}
@@ -918,12 +971,12 @@ export function Panels({ r, panel, close, load, entries }: Props) {
               onClick={()=>inspect(q.en===spot ? "" : q.en)}
             >
               {p.observed[p.map].includes(q.en) && <Check />}
-              {zh ? q.name : q.en} · {Math.round(Math.hypot(s.p.x-q.x,s.p.y-q.y))} m
+              {placeName(q,zh)} · {Math.round(Math.hypot(s.p.x-q.x,s.p.y-q.y))} m
               {p.visited[p.map].includes(q.en) && !p.observed[p.map].includes(q.en) && t(" · 路过"," · Passed")}
             </button>
           ))}
           {subject && <article>
-            <strong>{zh ? subject.name : subject.en}</strong>
+            <strong>{placeName(subject,zh)}</strong>
             <small>{t("建议观察距离","Suggested distance")} {subject.distance.toFixed()} m
               {" · "}{t("水平位置","East / north")} {subject.x.toFixed()} / {subject.y.toFixed()} m</small>
             {p.observed[p.map].includes(subject.en) && <>
@@ -960,6 +1013,18 @@ export function Panels({ r, panel, close, load, entries }: Props) {
       {panel === 2 && (
         <>
           <Trips r={r} close={close}/>
+          <details>
+            <summary>{t("探索与巡检","Discovery & inspection")}</summary>
+            <button disabled={locked || s.paused || s.crash} onClick={()=>{if(r.order("搜寻未拍地标"))close();}}>
+              {t("拍摄未记录地标并返航 · 最多四处","Photograph up to four new landmarks & return")}</button>
+            {w.field.atlas?.design.next && <button disabled={locked||s.paused||s.crash} onClick={()=>{if(r.order("穿越云海"))close();}}>
+              {t("穿越云海并悬停","Cross the clouds & hold")}</button>}
+            {w.field.atlas && <small>{t("隐藏景观","Secrets")} · {p.discoveries[p.map]?.length??0}/{w.field.atlas.design.next?3:2}
+              {t(" · 试试晨昏或积雪后拍摄地标"," · Photograph a landmark at twilight or after snowfall")}</small>}
+            <small>{t("试试「30秒后下雪」。计时只在飞行时推进。","Try “in 30 seconds snow”. Only flying time counts.")}</small>
+            {p.cues[p.map]?.map(({at,update},i)=><small key={i}>{Math.ceil(at-(p.airtime[p.map]??0)-(s.armed?s.flight:0))} s · {update.weather} {update.hour}</small>)}
+            {!!p.cues[p.map]?.length && <button onClick={()=>{r.order("取消天气计划");r.sync({...r.frame});}}>{t("取消天气计划","Clear schedule")}</button>}
+          </details>
           {!locked && <div className="dd-row">
             {challengeReason(w,s,c,4) && <button onClick={()=>cfg({hour:17.5,cycle:false})}>{t("切至黄昏","Set dusk")}</button>}
             {challengeReason(w,s,c,6) && <button onClick={()=>cfg({weather:"fog"})}>{t("切至雾天","Set fog")}</button>}
@@ -970,6 +1035,14 @@ export function Panels({ r, panel, close, load, entries }: Props) {
           <button className="wide" disabled={locked || s.paused || s.crash || s.energy<=20}
             onClick={()=>{r.send({kind:"scout",blind:true});close();}}>{t("无 GPS · 从零探索并返航","Explore without GPS or prior map")}</button>
           <small>{t("本地指令 · 不调用云端","Local commands · no cloud calls")} · {r.latency.toFixed(1)} ms · $0</small>
+          <details>
+            <summary>{t("自定义竞速","Custom race")}</summary>
+            <small>{t("按住 Ctrl 拖动画出赛道，依次穿过青色赛门，再按 R 返航。切到自主驾驶会中止计时。","Ctrl-drag a course, fly through the teal gates, then press R to return. Autopilot cancels the attempt.")}</small>
+            {p.circuits[p.map] && <button disabled={locked || s.crash || s.paused} onClick={()=>{
+              r.race(p.circuits[p.map].gates);close();
+            }}>{t("重跑赛道","Race again")} · {p.circuits[p.map].gates.length}
+              {p.circuits[p.map].best && " · "+p.circuits[p.map].best!.toFixed(2)+" s"}</button>}
+          </details>
           <p>{t("选择挑战立即起飞。也可以在下方输入指令。", "Launch a challenge or type a command below.")}</p>
           <div className="dd-grid">
             {challenges.map((a,i)=>({a,i,reason:challengeReason(w,s,c,i)}))
@@ -987,6 +1060,16 @@ export function Panels({ r, panel, close, load, entries }: Props) {
               </button>
             ))}
           </div>
+          <details>
+            <summary>{t("职业任务进度","Field assignments")}</summary>
+            {[[8,9,16],[11],[13]].map((jobs,i)=><p key={i}>
+              {[t("巡检","Inspection"),t("配送","Delivery"),t("搜救","Search & rescue")][i]} · {jobs.filter(id=>p.missions.includes(id)).length}/{jobs.length}
+              {jobs.filter(id=>!p.missions.includes(id)).map(id=><button key={id}
+                disabled={locked || s.paused || s.crash || !!challengeReason(w,s,c,id)}
+                onClick={()=>{if(r.order("",id))close();}}>{challenges[id][zh?1:0]}</button>)}
+            </p>)}
+            <small>{t("记录合格照片后返航。投放区有人或照片不合格时会保留货物。","Return with usable photos. The aircraft keeps cargo if the drop zone is occupied or the photo fails.")}</small>
+          </details>
           <h3>
             {t("飞行成就", "Achievements")} · {p.badges.length}/8
           </h3>
@@ -1058,6 +1141,12 @@ export function Panels({ r, panel, close, load, entries }: Props) {
               {equipment(c).mass.toFixed(2)} kg · {equipment(c).power.toFixed()} W ·{" "}
               {t("模拟悬停", "estimated hover")} {((60 * equipment(c).wh) / equipment(c).power).toFixed()} min
             </p>
+            <small>{t("保留 20% 电量的悬停时间","Hover time with 20% reserve")} {Math.round(60*equipment(c).wh*Math.max(0,s.energy-20)/100/equipment(c).power)} min
+              · {t("相对标准装配","vs stock")} {Math.round((equipment(c).power/equipment(defaults).power-1)*100)}% W</small>
+            <div className="dd-row">
+              <button onClick={()=>cfg({battery:1.5,blades:1.08,motor:1,frameMass:-.15,payload:0})}>{t("长航时","Endurance")}</button>
+              <button onClick={()=>cfg({battery:1,blades:1,motor:1.2,frameMass:-.15,payload:0})}>{t("竞速装配","Race kit")}</button>
+            </div>
             <button
               onClick={() => {
                 p.service.unshift(t("已维护并充电", "Serviced & charged"));
@@ -1081,7 +1170,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
           </p>
           <p>
             {t("探索网格面积约","Explored cells ≈")} {(visitedArea/1000000).toFixed(3)} km²
-            <br/>{t("常飞地图","Most flown")} · {mapName(favorite(p.airtime)??"")?.[zh?2:1] ?? "—"}
+            <br/>{t("常飞地图","Most flown")} · {r.mapLabel(favorite(p.airtime)??"") ?? "—"}
             <br/>{t("常用机型","Top aircraft")} · {favorite(p.fleet) ?? "—"}
             <br/>{t("返航成功", "Home")} {p.success} · {t("全程自主", "Autonomous")} {p.automatic} ·{" "}
             {Object.keys(p.tiles).filter((k) => p.tiles[k].length).length} {t("地图", "maps")}
@@ -1215,9 +1304,9 @@ export function Panels({ r, panel, close, load, entries }: Props) {
             <article key={e.key}>
               {e.kind === "photo" && <Photo e={e} />}
               <strong>
-                {e.kind === "save" ? (e.key.startsWith("resume/") ? t("自动续飞","Autosave") : t("存档","Save")) : e.kind === "track" ? t("三维回放","3D replay") : e.label}
+                {e.kind === "save" ? (e.key.startsWith("resume/") ? t("自动续飞","Autosave") : t("存档","Save")) : e.kind === "track" ? t("三维回放","3D replay") : photoLabel(e)}
                 {e.score !== undefined && " · " + e.score + "/100"}{" "}
-                · {p.labels[e.map] || mapName(e.map)?.[zh ? 2 : 1]}
+                · {r.mapLabel(e.map)}
               </strong>
               <small>
                 {new Date(e.stamp).toLocaleString()} · {e.height.toFixed(1)} m · {e.config.name} · {e.config.kit} ·{" "}
@@ -1225,6 +1314,7 @@ export function Panels({ r, panel, close, load, entries }: Props) {
               </small>
               <small>{(e.size/1048576).toFixed(2)} MiB
                 {e.asset && byKey.has(e.asset) && t(" · 共享原图"," · shared image")}</small>
+              <FlightDetails entry={e} zh={zh}/>
               {e.kind==="photo" && <input aria-label={t("照片备注","Photo note")} maxLength={120}
                 defaultValue={e.note??""} placeholder={t("给这个机位留个备注","Add a note about this viewpoint")}
                 onBlur={ev=>{
@@ -1239,7 +1329,8 @@ export function Panels({ r, panel, close, load, entries }: Props) {
                   onClick={()=>load(e.map,e.config.kit)}>
                   {t("切换至原地图和机型","Load original map and aircraft")}
                 </button>}
-              {e.subject && <small>{t("主体推测","Likely subject")} · {visionName(e.subject,zh)}
+              {e.rendered && <small>{t("仿真取景","In frame (simulation)")} · {e.rendered.name}</small>}
+              {e.subject && <small>{t("画面分类","Visual estimate")} · {visionName(e.subject,zh)}
                 {Math.abs(e.subject.balance)>.12 && t(" · 主体纹理偏侧，建议调整构图"," · Detail is off centre. Try reframing.")}</small>}
               {e.metrics && <p>
                 {t("画面","Image")} {e.metrics.score}/100 · {t("亮度","Light")} {e.metrics.brightness}
@@ -1519,6 +1610,8 @@ export function Panels({ r, panel, close, load, entries }: Props) {
               set={i=>{r.heroFirst=!!i;}}/>
             <Choice label={t("片段速度","Clip speed")} disabled={!!r.rec} value={[.5,1,2].indexOf(r.clipRate)}
               items={["0.5×","1×","2×"]} set={i=>{r.clipRate=[.5,1,2][i];}}/>
+            <label>{t("自动配乐","Generate music")}<input type="checkbox" checked={p.scoreMusic}
+              disabled={!!r.rec || !!r.music} onChange={e=>{p.scoreMusic=e.target.checked;r.persist();r.sync({...r.frame});}}/></label>
             <label>{t("本机配乐","Local soundtrack")}<input type="file" accept="audio/*" disabled={!!r.rec}
               onChange={e=>{r.music=e.target.files?.[0];e.target.value="";}}/></label>
             {r.music && <button disabled={!!r.rec} onClick={()=>{r.music=undefined;}}>{r.music.name} ×</button>}

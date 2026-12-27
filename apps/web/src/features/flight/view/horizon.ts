@@ -73,13 +73,16 @@ function materials(a:Atlas) {
       float shore=.041*(fogField-.5)+.034*(brush(land*.33)-.5);
       shore+=.018*(brush(land*.82+phase)-.5);
       float inlet=brush(land*.139+phase)*.64+.36*brush(land*.49);
-      float bank=footprint.g+(inlet-.5)*.55;
+      float banksAndStreams=footprint.g*255.-128.;
+      float bank=max(0.,banksAndStreams/127.)+(inlet-.5)*.55;
       // Blend access banks into the channel with a smooth union so the
       // waterline never forms a hard corner at a projected footprint.
       float valley=stream-river*.93;
       float bankEdge=.28*(max(launch,bank)-.32);
       float fillet=max(.042-abs(valley-bankEdge),0.);
       float edge=max(valley,bankEdge)+fillet*fillet/.168+shore;
+      float crossing=clamp(-banksAndStreams/128.,0.,1.);
+      edge=mix(edge,min(edge,max(.24*(launch-.32),.106-.22*crossing+.68*shore)),smoothstep(.0,.32,crossing));
       float feather=max(.006,fwidth(edge));
       float water=step(.005,river)*(1.-smoothstep(-feather,feather,edge));
       float banks=step(.005,river)*(1.-smoothstep(.0,.056,abs(edge)));
@@ -262,11 +265,16 @@ function materials(a:Atlas) {
         float up=clamp(inverseTransformDirection(normalize(vNormal),viewMatrix).y,0.,1.);
         vec2 face=vec2(worldSpot.x+worldSpot.z*.77,worldSpot.y);
         float fissure=brush(face*vec2(.88,.17)+phase);
-        float ledge=worldSpot.y*.93+brush(worldSpot.xz*.23)*1.2+fissure*.5;
+        float fold=brush(worldSpot.xz*.092+phase);
+        float ledge=worldSpot.y*.68+fold*2.35+brush(worldSpot.xz*.23)*1.2+fissure*.5;
         vec2 drain=worldSpot.xz*.43+vec2(.39*fissure,-.15*worldSpot.y);
         float hollow=abs(brush(drain)-.46);
         float chute=(1.-smoothstep(.012,.115,hollow))*smoothstep(.14,.71,1.-up);
-        float bed=1.-smoothstep(.02,.15+min(.42,fwidth(ledge)),fract(ledge));
+        // Strata end at fractures. Fade unresolved strata rather than
+        // widening them into dark stripes across a whole distant slope.
+        float span=fwidth(ledge);
+        float bed=(1.-smoothstep(.012,.11+.42*span,abs(fract(ledge)-.5)))
+          *(1.-smoothstep(.12,.5,span))*smoothstep(.21,.76,fold);
         float grove=brush(worldSpot.xz*.28+worldSpot.y*.16);
         float detail=.5*brush(face*3.7)+.3*brush(worldSpot.yz*6.86-worldSpot.x*.4)+.2*brush(face*12.1);
         float broken=brush(worldSpot.xz*1.25+.45*worldSpot.y+.46*detail);
@@ -274,7 +282,7 @@ function materials(a:Atlas) {
         vec3 stone=mix(vec3(.073,.091,.105),vec3(.46,.377,.27),.7*fissure+.3*detail);
         float talus=(1.-smoothstep(.12,2.4,worldSpot.y))*(.3+.7*broken);
         stone=mix(stone,vec3(.41,.285,.173)*(.53+detail),talus);
-        stone*=.89+.17*grove+.14*broken-.29*bed*nearWeight-.32*chute;
+        stone*=.89+.17*grove+.14*broken-.17*bed*nearWeight-.32*chute;
         vec3 moss=mix(vec3(.019,.11,.056),vec3(.245,.47,.084),grove);
         float lush=canopy*smoothstep(.47,.91,up+.32*broken+.21*grove-.32*detail-.2*talus-.16*chute);
         diffuseColor.rgb=mix(stone,moss*(.61+detail*.6+.24*broken),lush);
@@ -417,11 +425,11 @@ function crown(b:Block){
     (b.group<0 || (b.h>.58*b.w && b.d>.58*b.w));
 }
 const rockType=(b:Block)=>seedFor(3541,Math.round(b.x*10),Math.round(b.y*10))%65536;
-function geometry(b:Block,distant=false,compact=false) {
+function geometry(b:Block,distant=false,compact=false,spatial:boolean|"basins"=false) {
   const form=b.form;
   if(b.fork) return fork(distant);
   if(crown(b)) return canopy(form==="cone",distant || b.sapling===true,compact || (distant && !!b.sapling));
-  if((b.group<0 || b.crag) && form==="gem") return ridge(distant,rockType(b),compact,!!b.crag);
+  if((b.group<0 || b.crag) && form==="gem") return ridge(distant,rockType(b),compact,!!b.crag,spatial);
   switch(form) {
     case "hoop":return new T.TorusGeometry(.5,.054,distant?7:16,distant?32:96);
     case "cone":return new T.ConeGeometry(.5,1,distant?7:12);
@@ -458,7 +466,7 @@ function batches(a:Atlas,i:number,j:number,material:T.Material,distant:boolean,c
   const transform=new T.Object3D(),color=new T.Color();
   for(const blocks of shapes.values()){
     const terrain=blocks[0].group<0 && blocks[0].form==="gem";
-    const geometryForTile=geometry(blocks[0],distant,compact);
+    const geometryForTile=geometry(blocks[0],distant,compact,a.design.basins?"basins":a.design.spatial);
     const mesh=new T.InstancedMesh(geometryForTile,material,blocks.length);
     const codes=new Float32Array(blocks.length);
     let animated=false;
@@ -471,7 +479,7 @@ function batches(a:Atlas,i:number,j:number,material:T.Material,distant:boolean,c
       mesh.setMatrixAt(k,transform.matrix);
       mesh.setColorAt(k,color.set(b.color));
       codes[k]=b.flow?(b.flow===1?10:11):b.form==="roof"?9:terrain?8:b.leaded?-2:b.finish==="glass" && b.form!=="box"?-1:finishes.indexOf(b.finish);
-      animated ||= b.wave!==0;
+      animated ||= b.wave!==0 || !!b.hand;
     }
     geometryForTile.setAttribute("surfaceKind",new T.InstancedBufferAttribute(codes,1));
     mesh.castShadow=mesh.receiveShadow=!distant;
@@ -569,7 +577,8 @@ function paths(data:T.DataTexture["image"]["data"],width:number,corner:T.Vector2
           const y=a.v+(b.v-a.v)*t-(b.u-a.u)*wave;
           const k=4*(Math.round(y)*width+Math.round(x));
           if(data[k]>100) break;
-          if(river>.005 && data[k+1]<95){
+          if(river>.005 && data[k+1]<90) break;
+          if(river>.005 && data[k+1]<175){
             const north=-y-corner.y-.5;
             const channel=Math.sin((x+corner.x+.5)*.014+Math.sin(north*.025+phase)*.38+.13*Math.sin(north*.06));
             if(Math.abs(channel)<river*.93+.022) break;
@@ -597,6 +606,21 @@ export function horizon(map:string,atlas:Atlas) {
   const ground=new T.Mesh(new T.PlaneGeometry(2400,2400),floor);
   ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
   const live=new Map<string,{i:number;j:number;draws:Batch[];distant:boolean;compact:boolean}>();
+  const simple=new T.MeshLambertMaterial();
+  let meadowVisible=false;
+  // A temporary display pass for severely frame-limited devices. Leave
+  // measured shapes, animated water, optical rendering and the atlas intact.
+  function preview(enabled:boolean){
+    if(enabled)meadowVisible=grass.mesh.visible;
+    grass.mesh.visible=!enabled && meadowVisible;
+    for(const row of live.values()){
+      const beyond=Math.max(Math.abs(row.i-lastX),Math.abs(row.j-lastY))>1;
+      for(const {mesh,shared} of row.draws) {
+        mesh.visible=!enabled || !beyond;
+        if(!shared)mesh.material=enabled?simple:solid;
+      }
+    }
+  }
   const imprint=uniforms.imprint.value;
   const lastRay=new T.Vector3();
   // Project solids once into a soft distant shadow mask. Sampling along
@@ -639,7 +663,12 @@ export function horizon(map:string,atlas:Atlas) {
   const drawFootprints=(x:number,y:number,water:number,extra?:string)=>{
     lastWater=water;
     const {data,width}=imprint.image;
-    if(!extra) data.fill(0);
+    if(!extra) {
+      data.fill(0);
+      // Signed bank field. Positive values keep foundations dry, negative
+      // values connect the water below bridges without painting over solids.
+      for(let k=1;k<data.length;k+=4) data[k]=128;
+    }
     uniforms.corner.value.set((x-2.5)*span,(y-2.5)*span);
     for(const {i,j} of extra?[live.get(extra)!]:live.values()){
       const ox=(i-x+2)*span,oy=(j-y+2)*span;
@@ -663,11 +692,35 @@ export function horizon(map:string,atlas:Atlas) {
           for(let u=Math.max(0,Math.ceil(px-reach));u<=Math.min(width-1,px+reach);u++){
             const at=4*(v*width+u)+1;
             const falloff=(reach-Math.sqrt((u-px)**2+(v-py)**2))/margin;
-            if(falloff>0) data[at]=Math.max(data[at],Math.min(255,255*falloff));
+            if(falloff>0) data[at]=Math.max(data[at],Math.min(255,128+127*falloff));
           }
       }
     }
     const doors:Block[]=[];
+    if(water>.005) for(const {i,j} of live.values()){
+      for(const b of tile(atlas,i,j).blocks) if(b.crossing){
+        const x0=b.x-uniforms.corner.value.x-.5,y0=b.y-uniforms.corner.value.y-.5;
+        const c=Math.cos(b.yaw),s=Math.sin(b.yaw),reach=b.w*1.52;
+        for(let v=Math.max(0,Math.ceil(y0-reach));v<=Math.min(width-1,y0+reach);v++)
+          for(let u=Math.max(0,Math.ceil(x0-reach));u<=Math.min(width-1,x0+reach);u++){
+            const k=4*(v*width+u);
+            if(data[k]>100) continue;
+            const along=((u-x0)*c+(v-y0)*s)/b.w,across=((v-y0)*c-(u-x0)*s)/b.w;
+            const bend=.095*Math.sin(across*4)*Math.min(1,Math.abs(across));
+            const distance=Math.hypot((along-bend)/(.29+.07*Math.abs(across)),across/1.32);
+            if(distance>=1.16) continue;
+            // Preserve a sloping bank around trunks and piers on the
+            // collision grid, even as neighbouring tiles stream in.
+            let root=9;
+            for(let a=Math.max(v-2,0);a<=Math.min(width-1,v+2);a++)
+              for(let z=Math.max(u-2,0);z<=Math.min(width-1,u+2);z++)
+                if(data[4*(a*width+z)]>100) root=Math.min(root,(a-v)**2+(z-u)**2);
+            if(root<=1) data[k+1]=Math.max(data[k+1],224);
+            else data[k+1]=Math.max(root===2?105:0,
+              Math.min(data[k+1],Math.max(0,400*(distance-.84))));
+          }
+      }
+    }
     for(const row of live.values()) for(const batch of row.draws)
       for(const b of batch.blocks) if(b.door) doors.push(b);
     if(doors.length) {
@@ -729,6 +782,7 @@ export function horizon(map:string,atlas:Atlas) {
   };
   let lastX=Infinity,lastY=Infinity;
   const shade=new T.Color();
+  const hand=new T.Object3D();
   let shapeRevision=-1;
   function update(s:State,c:Config,replay=false,quality=2) {
     const x=sector(s.p.x),y=sector(s.p.y);
@@ -753,7 +807,7 @@ export function horizon(map:string,atlas:Atlas) {
         const form=blocks[0].form;
         if(shared || form==="roof" || form==="box") continue;
         const old=mesh.geometry;
-        mesh.geometry=geometry(blocks[0],far,small);
+        mesh.geometry=geometry(blocks[0],far,small,atlas.design.basins?"basins":atlas.design.spatial);
         mesh.geometry.setAttribute("surfaceKind",old.getAttribute("surfaceKind"));
         old.dispose();
         mesh.computeBoundingSphere();mesh.boundingSphere!.radius+=5;
@@ -836,8 +890,19 @@ export function horizon(map:string,atlas:Atlas) {
     for(const sector of live.values()) for(const batch of sector.draws){
       const {mesh,blocks,animated}=batch;
       if(animated){
-        for(const [k,b] of blocks.entries()) if(b.wave){
+        for(const [k,b] of blocks.entries()) if(b.wave || b.hand){
           const dz=b.wave*Math.sin(s.t*.54+b.phase);
+          if(b.hand){
+            const sign=b.inverted?-1:1;
+            const angle=s.day*2*Math.PI/b.hand;
+            hand.position.set(b.x,b.z+(b.inverted?b.h:0)+dz,-b.y);
+            hand.rotation.set(0,b.yaw,sign*angle+(b.inverted?Math.PI:0),"YXZ");
+            hand.translateY(b.h/2);
+            hand.scale.set(b.w,b.h,b.d);
+            hand.updateMatrix();
+            mesh.setMatrixAt(k,hand.matrix);
+            continue;
+          }
           mesh.instanceMatrix.array[k*16+13]=(batch.centres?.[k]??b.z+b.h*.5)+(b.flow?dz*.5:dz);
           if(b.flow) mesh.instanceMatrix.array[k*16+5]=b.h+dz;
         }
@@ -873,9 +938,38 @@ export function horizon(map:string,atlas:Atlas) {
     actors:atlas.design.cloudSea?[]:[-1,1].map((sign,i)=>({kind:i?2:0,from:point(1.6*sign,4),to:point(1.6*sign,14),
       speed:.75+.27*i,size:1.8,radius:.37})),
   };
+  // A photo is independently checked against the actual rendered instances.
+  // Never feed scene identities into the flight worker or the optical model.
+  function framed(camera:T.PerspectiveCamera,name:string,actors:T.Object3D[]){
+    const place=world.places.find(p=>p.en===name);
+    if(!place) return;
+    const target=new T.Vector3(place.x,place.z,-place.y);
+    const byMesh=new Map<T.Object3D,Block[]>();
+    for(const sector of live.values()) for(const {mesh,blocks} of sector.draws)
+      if(mesh.visible && mesh.parent) byMesh.set(mesh,blocks);
+    if(!Array.from(byMesh.values()).some(blocks=>blocks.some(b=>b.site?.x===place.x && b.site.y===place.y))) return;
+    const candidates=[...byMesh.keys(),ground,...actors.filter(a=>a.visible)];
+    const ray=new T.Raycaster();
+    ray.far=camera.position.distanceTo(target)+place.distance+2;
+    // A tilted shutter and a level body scanner do not measure the same
+    // surfaces. Sample the seven centre bearings from the actual photo eye.
+    const depth:number[]=[];
+    let hits=0;
+    for(const y of [-.15,0,.15]) for(let i=-3;i<=3;i+=y===0?1:3){
+      const x=i*.04;
+      ray.setFromCamera(new T.Vector2(x,y),camera);
+      const first=ray.intersectObjects(candidates,true)[0];
+      if(y===0) depth.push(first?.distance??0);
+      if(i%3!==0) continue;
+      if(first?.instanceId===undefined) continue;
+      const site=byMesh.get(first.object)?.[first.instanceId]?.site;
+      if(site?.x===place.x && site.y===place.y)hits++;
+    }
+    return {name:place.name,hits,depth};
+  }
   function dispose(){
     for(const id of live.keys()) drop(id);
-    bank.dispose();grass.dispose();imprint.dispose();solid.dispose();
+    bank.dispose();grass.dispose();imprint.dispose();solid.dispose();simple.dispose();
   }
-  return {world,view:{scene,obstacles,stream:{bank,update,dispose,count:()=>live.size}}};
+  return {world,view:{scene,obstacles,stream:{bank,update,preview,framed,dispose,count:()=>live.size}}};
 }

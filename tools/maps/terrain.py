@@ -1,14 +1,14 @@
 """Distil eroded radial landforms for the offline WebGL mesh generator."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
-import torch
-from torch import nn
-
 
 def basins(n, device):
+    import torch
+
     # Periodic in azimuth. A single summit and a common foot make the decoder
     # independent of a particular mesh resolution or tessellation.
     x = torch.arange(64, device=device)[None, None, :] * (torch.pi / 32)
@@ -53,14 +53,151 @@ def basins(n, device):
     return style, coords, h.flatten(1)
 
 
-def train(dest, steps):
+def tiles(folder):
+    """Decode Terrarium once per tile, preserving the original elevation datum."""
+    import numpy as np
+    from PIL import Image
+
+    records = json.loads((folder / "sources.json").read_text(encoding="utf8"))
+    seen = set()
+    for name, info in sorted(records.items()):
+        if not name.replace("-", "").isalpha():
+            raise ValueError("Invalid tile name")
+        path = folder / (name + ".png")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest in seen or digest != info["sha256"]:
+            raise ValueError("Repeated or changed elevation tile")
+        seen.add(digest)
+        with Image.open(path) as image:
+            if image.mode != "RGB" or image.size != (256, 256):
+                raise ValueError("Expected RGB Terrarium heights")
+            r, g, b = np.asarray(image, dtype=np.float32).transpose(2, 0, 1)
+        yield name, info, 256 * r + g + b / 256 - 32768
+
+
+def neighborhoods(coords):
+    """Assign whole connected components to one split, including corner contacts."""
+    positions = {tuple(pt): i for i, pt in enumerate(coords)}
+    if len(positions) != len(coords):
+        raise ValueError("Repeated terrain coordinates")
+
+    def patch(x, y):
+        return [(x+i, y+j) for j in (-1, 0, 1) for i in (-1, 0, 1)]
+
+    unseen = set(positions)
+    groups = {}
+    while unseen:
+        origin = min(unseen)
+        todo = [origin]
+        while todo:
+            point = todo.pop()
+            if point not in unseen:
+                continue
+            unseen.remove(point)
+            groups[point] = origin
+            todo.extend(p for p in patch(*point) if p in unseen)
+    # NW to SE. Only use neighborhoods with nine actual measured tiles.
+    for pt in sorted(positions):
+        nearby = patch(*pt)
+        if all(p in positions for p in nearby):
+            yield groups[pt], [positions[p] for p in nearby]
+
+
+def blocks(folder, output):
+    """Cache a coarse context for predicting a missing tile from its neighbors."""
+    import numpy as np
+
+    coords, names, digests, heights = [], [], [], []
+    for name, info, height in tiles(folder):
+        zoom, x, y = info["url"].split("/")[-3:]
+        if zoom != "12" or not y.endswith(".png"):
+            raise ValueError("Expected a zoom 12 terrain tile")
+        coords.append((int(x), int(y[:-4])))
+        names.append(name)
+        digests.append(info["sha256"])
+        heights.append(height.reshape(64, 4, 64, 4).mean(axis=(1, 3)))
+    samples = list(neighborhoods(coords))
+    if not samples:
+        raise ValueError("No continuous terrain")
+    regions, patches = zip(*samples, strict=True)
+    unique = sorted(set(regions), key=lambda r: hashlib.sha256(str(r).encode()).digest())
+    if len(unique) < 2:
+        raise ValueError("Need isolated regions to assess spatial generalization")
+    hold = set(unique[::5])
+    test = np.array([r in hold for r in regions])
+    index = np.array(patches).reshape(-1, 3, 3)
+    if np.intersect1d(index[test], index[~test]).size:
+        raise ValueError("A measured tile occurs in both splits")
+    tmp = output.with_suffix(".building")
+    with tmp.open("xb") as stream:
+        np.savez_compressed(stream, height_m=heights, xy=coords, zoom=12, names=names,
+                            sha256=digests, region=regions, patch=index, test=test)
+    with np.load(tmp, allow_pickle=False) as batch:
+        if not np.array_equal(batch["height_m"], heights):
+            raise ValueError("Changed terrain data")
+    tmp.replace(output)
+    print(len(unique), "regions", len(samples)-test.sum(), "train", test.sum(), "held out")
+
+
+def mountains(folder, device):
+    """Sample real summit profiles and join smoothly to the mesh footprint."""
+    import numpy as np
+    import torch
+    from scipy.ndimage import map_coordinates, maximum_filter
+
+    profiles, origins = [], set()
+    y = np.linspace(0, 1, 25)[:, None]
+    theta = np.arange(64)[None, :] * np.pi / 32
+    radius = 42 * (1 - y)
+    for name, _, height in tiles(folder):
+        rows, cols = np.where(height == maximum_filter(height, size=41))
+        peaks = []
+        for j, i in zip(rows, cols, strict=True):
+            if min(i, j, 255 - i, 255 - j) < 43:
+                continue
+            sample = map_coordinates(height, [j + radius * np.sin(theta),
+                                              i + radius * np.cos(theta)], order=1)
+            foot = np.percentile(sample[0], 20)
+            rise = height[j, i] - foot
+            if rise < 35 or sample.max() > height[j, i] + .12 * rise:
+                continue
+            normalized = np.clip((sample - foot) / rise, 0, 1)
+            falloff = np.clip(y / .32, 0, 1)
+            surface = normalized * falloff**2 * (3 - 2 * falloff)
+            peaks.append((rise, i, j, surface))
+        selected = []
+        for _, i, j, surface in sorted(peaks, key=lambda p: -p[0]):
+            if any(np.hypot(i - x, j - y0) < 64 for x, y0 in selected):
+                continue
+            profiles.append(surface)
+            origins.add(name)
+            selected.append((i, j))
+            if len(selected) == 5:
+                break
+    if not profiles:
+        raise ValueError("No valid relief samples")
+    print("Real peaks", len(profiles), "across", len(origins), "tiles")
+    return torch.tensor(np.stack(profiles), dtype=torch.float32, device=device).flatten(1)
+
+
+def train(dest, steps, terrain=None):
+    import torch
+    from torch import nn
+
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.manual_seed(8123)
     torch.set_float32_matmul_precision("high")
     style, xy, z = basins(96, device)
+    if terrain:
+        real = mountains(terrain, device)
+        z = torch.cat([z, real])
+        style = torch.cat([style, torch.randn((len(real), 8), device=device).clamp(-2, 2)])
     codes = nn.Parameter(style)
-    net = nn.Sequential(nn.Linear(21, 48), nn.Tanh(), nn.Linear(48, 32), nn.Tanh(),
-                        nn.Linear(32, 1)).to(device)
+    # More catchments need more capacity. The offline decoder shares the
+    # coordinate projection across all profiles in a bank.
+    width, neck = (64, 48) if len(z) > 160 else (48, 32)
+    net = nn.Sequential(nn.Linear(21, width), nn.Tanh(), nn.Linear(width, neck), nn.Tanh(),
+                        nn.Linear(neck, 1)).to(device)
     opt = torch.optim.Adam([*net.parameters(), codes], lr=.004)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps, eta_min=.00015)
     test = torch.rand_like(z) < .12
@@ -85,8 +222,10 @@ def train(dest, steps):
         opt.step()
         schedule.step()
     with torch.no_grad():
+        # Decode whole rings once so slope evaluation also covers the azimuth seam.
         i, j = test.nonzero().T
-        x = torch.cat([xy[j], codes[i].mul(4096).round() / 4096], dim=1)
+        x = torch.cat([xy.repeat(len(codes), 1),
+                       (codes.mul(4096).round() / 4096).repeat_interleave(len(xy), 0)], dim=1)
         layers = []
         for m in net:
             if isinstance(m, nn.Linear):
@@ -95,17 +234,36 @@ def train(dest, steps):
                 x = nn.functional.linear(x, w[:, :-1] / 4096, w[:, -1] / 4096)
             else:
                 x = m(x)
-        error = (x.flatten() - z[i, j]).abs().mean().item()
+        residual = x.reshape_as(z) - z
+        error = residual[i, j].abs().mean().item()
         print(device, "held-out vertices", len(i), "normalized MAE", error)
+        if terrain:
+            measured = residual[i, j].abs()[i >= 96].mean().item()
+            print("Measured terrain, held-out vertices MAE", measured)
+            for axis, partner in (("angular", across), ("radial", up)):
+                valid = (i >= 96) & (partner[j] != j)
+                delta = residual[i, j] - residual[i, partner[j]]
+                print(axis, "slope MAE at held-out vertices", delta[valid].abs().mean().item())
+            if not measured < .06:
+                raise RuntimeError("Relief error too large on measured peaks")
         if not error < .06:
             raise RuntimeError("Terrain reconstruction error too large")
         data = {"codes": codes.mul(4096).round().int().tolist(), "layers": layers}
-        dest.write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf8")
+        tmp = dest.with_suffix(".building")
+        tmp.write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf8")
+        tmp.replace(dest)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dest", type=Path)
     parser.add_argument("--steps", type=int, default=14000)
+    parser.add_argument("--terrain", type=Path, help="Verified Terrarium tile collection")
+    parser.add_argument("--blocks", action="store_true", help="Only prepare spatial context")
     args = parser.parse_args()
-    train(args.dest, args.steps)
+    if args.blocks:
+        if not args.terrain or args.dest.suffix != ".npz":
+            parser.error("Use --terrain and an .npz destination for blocks")
+        blocks(args.terrain, args.dest)
+    else:
+        train(args.dest, args.steps, args.terrain)

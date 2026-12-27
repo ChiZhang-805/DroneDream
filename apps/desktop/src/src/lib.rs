@@ -31,6 +31,7 @@ mod lab_calibration;
 mod live_recording;
 #[cfg(dronedream_agent)]
 mod map_import;
+mod models;
 mod preferences;
 mod prerequisites;
 #[cfg(target_os = "windows")]
@@ -41,6 +42,7 @@ mod runtime_installer;
 mod runtime_keepalive;
 mod webview2_preflight;
 mod window_chrome;
+mod worlds;
 #[cfg(not(target_os = "windows"))]
 mod caption_menu {
     #[tauri::command]
@@ -145,6 +147,10 @@ pub fn run() {
 
     #[cfg(dronedream_field)]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        worlds::world_store,
+        models::model_library,
+        models::model_draft,
+        models::model_sculpt,
         window_chrome::set_edition_caption,
         caption_menu::configure_caption_menu,
         caption_menu::focus_caption_menu,
@@ -209,6 +215,10 @@ pub fn run() {
 
     #[cfg(all(dronedream_hardware_domain, not(dronedream_lab), not(dronedream_field)))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        worlds::world_store,
+        models::model_library,
+        models::model_draft,
+        models::model_sculpt,
         window_chrome::set_edition_caption,
         caption_menu::configure_caption_menu,
         caption_menu::focus_caption_menu,
@@ -273,6 +283,10 @@ pub fn run() {
 
     #[cfg(dronedream_lab)]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        worlds::world_store,
+        models::model_library,
+        models::model_draft,
+        models::model_sculpt,
         window_chrome::set_edition_caption,
         caption_menu::configure_caption_menu,
         caption_menu::focus_caption_menu,
@@ -338,6 +352,10 @@ pub fn run() {
 
     #[cfg(all(not(dronedream_hardware_domain), not(dronedream_field)))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        worlds::world_store,
+        models::model_library,
+        models::model_draft,
+        models::model_sculpt,
         window_chrome::set_edition_caption,
         caption_menu::configure_caption_menu,
         caption_menu::focus_caption_menu,
