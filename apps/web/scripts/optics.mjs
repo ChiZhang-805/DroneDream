@@ -136,9 +136,18 @@ async function collectSites(page,file){
       const kinds=['钟楼','步行桥','灯塔','风车'];
       const themes=['山谷小镇','海边','森林村落','云端城市','田野','雪山边','梦幻岛屿','小河畔'];
       const materials=['红砖','金色','白色','蓝色','木制','黑色','银色'];
-      const pair=[['钟楼','石桥'],['风车','灯塔'],['木桥','风车'],['灯塔','钟楼'],
-        ['城堡','热气球'],['石桥','灯塔'],['风车','钟楼'],['飞艇','星环拱门']][id%8];
-      const words='生成'+themes[(id*5+Math.floor(id/8))%8]+'，'+
+      const series=Math.floor(id/2000);
+      const riverside=series%3===2;
+      const pair=(riverside?
+        [['城堡','热气球'],['塔楼','飞艇'],['风车','钟楼'],['红砖房','石桥'],
+          ['松林','码头'],['灯塔','城堡'],['山坡','磨坊'],['飞艇','星环拱门']]:
+        [['钟楼','石桥'],['风车','灯塔'],['木桥','风车'],['灯塔','钟楼'],
+          ['城堡','热气球'],['石桥','灯塔'],['风车','钟楼'],['飞艇','星环拱门']])[id%8];
+      // A second waypoint sees the subject from a different bearing.
+      // Swap foreground and background, retaining whole-world holdouts.
+      const oblique=series%2 || riverside;
+      if(oblique)pair.reverse();
+      const words='生成'+(riverside?'小河畔':themes[(id*5+Math.floor(id/8))%8])+'，'+
         pair.map((name,i)=>materials[(id*3+i)%7]+name).join('和');
       const signal=new AbortController().signal;
       const data=await loadWorld(address(outline(words,3053+id*773).spec),signal);
@@ -154,10 +163,12 @@ async function collectSites(page,file){
         for(const p of w.places.slice(0,3)){
           const label=kinds.indexOf(p.name)+1;
           for(let i=0;i<(label?12:6);i++){
-            const pos=vantage(w.field,w.home,p,p.distance*(i<4?1:[.87,1.1,1.25][i%3]),
+            const pos=vantage(w.field,w.home,p,oblique?[p.distance,12,.9*p.distance,1.16*p.distance][i%4]:
+              p.distance*(i<4?1:[.87,1.1,1.25][i%3]),
+              oblique?[0,.55,-.55,.7,-.7,1,-1,.3,-.3,1.5,-1.5,Math.PI][i]:
               i===0?0:i===1?.75:i===2?-.75:i*.71);
             if(!pos?.look)continue;
-            const cfg={...defaults,hour:[16.5,11,8,13,17,10][(i+id)%6],
+            const cfg={...defaults,hour:(oblique?[6.5,17.8,18.2,7,15,12]:[16.5,11,8,13,17,10])[(i+id)%6],
               weather:['clear','clear','cloud','rain','snow'][(id+i)%5]};
             s.t+=.3;s.day=cfg.hour;s.p={x:pos.x,y:pos.y,z:pos.z};s.capture=1;
             s.stops=[{...pos,place:p.en}];

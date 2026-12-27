@@ -339,7 +339,8 @@ export function crossedGate(origin:Point,gate:Point,p:Point,v:Point,dt:number) {
 // survey frames separate, since they can still carry range information.
 export const minimumPhoto = (stop?:Stop) => stop?.place && stop.look ? 30 : 10;
 export const documented = (stop:Stop) => !!stop.shot && stop.takenAt!==undefined &&
-  Number.isFinite(stop.quality) && stop.quality!>=minimumPhoto(stop);
+  Number.isFinite(stop.quality) && stop.quality!>=minimumPhoto(stop) &&
+  (!stop.identify || stop.observed===stop.identify);
 
 export function restore(home:Point,saved?:State) {
   const state=initial(home);
@@ -1040,8 +1041,32 @@ export class Pilot {
     }
     if (!goal?.look || goal.action || goal.ring || goal.reshoot) return false;
     const target = goal.look;
+    // A second view can lose the silhouette even with an unobstructed ray.
+    // Approach from the other side of a confirmed bearing, never reuse its image.
+    const prior=goal.identify && goal.place && goal.review && !goal.side &&
+      [...s.done].reverse().find(q=>q.place===goal.place && q.observed===goal.identify && documented(q));
+    const site=prior && this.w.places.find(p=>p.en===goal.place);
+    if(prior && site && !s.dropoutUntil && s.energy>20){
+      const sign=angle(towards(site,s.p)-towards(site,prior))>=0?-1:1;
+      for(const rotation of [.38*sign,-.38*sign,.6*sign]){
+        const next=vantage(this.w.field,prior,site,site.distance,rotation);
+        if(!next?.look || flat(next,s.p)<=2 ||
+           s.done.some(q=>q.place===goal.place && flat(next,q)<=2) ||
+           Math.abs(angle(towards(site,next)-towards(site,prior)))<.24) continue;
+        const eye=point(next.x,next.y,next.z+.17);
+        if(dist(eye,next.look)>s.sight || !visible(this.w.field,eye,next.look) ||
+           occluded(eye,next.look,this.w.actors,s.actors) ||
+           framing(this.w.field,eye,next.look,this.w.actors,s.actors)<67 ||
+           !this.reachable([next,...s.stops.slice(1)],s.goHome)) continue;
+        s.stops[0]={...goal,...next,action:"retry",review:true};
+        this.plan();
+        this.say("Rechecking from a new angle","换个角度重新辨认地标");
+        return true;
+      }
+    }
     const suggestion=sidestep(this.w.field,this.w.actors,s.actors,s.p,target,s.sight);
-    if (suggestion && this.reachable([suggestion.p,...s.stops.slice(1)],s.goHome)) {
+    if (suggestion && !(goal.review && s.done.some(q=>q.place===goal.place && flat(suggestion.p,q)<=2)) &&
+        this.reachable([suggestion.p,...s.stops.slice(1)],s.goHome)) {
       s.stops[0]={...goal,...suggestion.p,action:"retry",review:true};
       this.plan();
       const metres=Math.abs(suggestion.side);

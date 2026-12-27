@@ -92,12 +92,21 @@ def quantize(model):
     return weights
 
 
-def identify(source, output, steps):
+def identify(sources: list[Path], output: Path, steps: int):
     """Train a pixel-only classifier. World identifiers only determine the partition."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(207)
-    with source.open(encoding="utf8") as stream:
-        ids, labels, cells = zip(*(json.loads(row) for row in stream), strict=True)
+    rows = []
+    worlds = set()
+    for source in sources:
+        with source.open(encoding="utf8") as stream:
+            captured = [json.loads(row) for row in stream]
+        ids_in_file = {row[0] for row in captured}
+        if not ids_in_file or worlds.intersection(ids_in_file):
+            raise ValueError("Empty or overlapping landmark capture")
+        worlds.update(ids_in_file)
+        rows.extend(captured)
+    ids, labels, cells = zip(*rows, strict=True)
     raw = torch.tensor(cells, device=device, dtype=torch.float32).reshape(len(ids), 9, 12, 5)
     y = torch.tensor(labels, device=device)
     if not torch.isfinite(raw).all() or y.min() < 0 or y.max() > 4:
@@ -847,7 +856,7 @@ if __name__ == "__main__":
     parser.add_argument("--stream", type=int, default=0,
                         help="Independent training samples with fixed evaluation sets")
     parser.add_argument("--optics", type=Path, nargs="+")
-    parser.add_argument("--sites", type=Path)
+    parser.add_argument("--sites", type=Path, nargs="+")
     parser.add_argument("--flights", type=Path, nargs="+")
     parser.add_argument("--wide", action="store_true", help="Use a wider student network")
     parser.add_argument("--mirror", action="store_true", help="Fit reflected manoeuvres jointly")

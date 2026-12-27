@@ -571,7 +571,7 @@ export function Flight() {
                 {best && <div className="dd-best"><Photo e={best}/></div>}
                 <small>{time(Math.round(s.flight))} · {s.length.toFixed()} m · {Math.max(0,s.lastEnergy-s.energy).toFixed(1)}% ·
                   {" "}{photoCount} {t("张照片",photoCount===1?"photo":"photos")}</small>
-                <small>{reviewCount} {t("次重观",reviewCount===1?"second look":"second looks")}
+                <small>{reviewCount} {t("次有效重观",reviewCount===1?"accepted second look":"accepted second looks")}
                   {r.summary.error!==undefined && " · "+t("落点误差 ","Touchdown error ")+r.summary.error.toFixed(2)+" m"}</small>
                 <div className="dd-row">
                   <button disabled={!r.summary.saved || !files.some(e=>e.key===r.summary?.key)}

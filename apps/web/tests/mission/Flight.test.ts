@@ -5,7 +5,7 @@ import {network,codebook,dense} from "../../src/features/flight/models/infer";
 import {Bundled} from "../../src/features/flight/Resources";
 import {FlightDetails} from "../../src/features/flight/Panels";
 import { Clock, defaults, Pilot, queueKey, equipment, interpolate, type World } from "../../src/features/flight/control/pilot";
-import { dist, point, height, path, visible, raster, opening, laneHeading, occluded, framing, nearPlace, surface, runner, sidestep } from "../../src/features/flight/world/space";
+import { dist, flat, point, height, path, visible, raster, opening, laneHeading, occluded, framing, nearPlace, surface, runner, sidestep } from "../../src/features/flight/world/space";
 import type { Lens } from "../../src/features/flight/view/camera";
 import { bind, bindPad, mapped, standard, stickValue, inputs, pilotAxes } from "../../src/features/flight/control/controls";
 import { changes, palette, sample, photoLabel, record, occupied } from "../../src/features/flight/library";
@@ -66,6 +66,30 @@ describe("flight activities",()=>{
     expect(identify(appearance(pixels.fill(128)))).toBeUndefined();
     expect(identify(Array(540).fill(NaN))).toBeUndefined();
     expect(identify([])).toBeUndefined();
+  });
+  it("requires a fresh identification when a confirmed subject disappears on review",()=>{
+    const {world:w,view}=horizon("base",outline("黄昏海岸，白色灯塔和木质风车",1).spec);
+    try{
+      const p=new Pilot(w,defaults);
+      const {cmd}=request(w,p.s,p.c,"去识别风车，换个角度再观察，然后回来");
+      expect(cmd).toMatchObject({kind:"go",stops:[{identify:"Windmill"},{review:true,identify:"Windmill"}]});
+      p.command(cmd!);
+      const frames=[];
+      for(let i=0;i<120*120;i++){
+        p.step();
+        if(p.s.capture){
+          const image=recognize(new Uint8Array(96*54*4),96,54,[]);
+          frames.push({...p.s.p});
+          p.command({kind:"capture",id:p.s.capture,ok:true,quality:90,
+            subject:frames.length===2?image:{...image,landmark:{name:"Windmill",score:.96}}});
+        }
+        if(!p.s.armed)break;
+      }
+      expect(frames).toHaveLength(3);
+      expect(flat(frames[0],frames[2])).toBeGreaterThan(2);
+      expect(flat(frames[1],frames[2])).toBeGreaterThan(2);
+      expect(p.s).toMatchObject({result:"complete",reviews:1,photos:2});
+    }finally{view.stream.dispose();}
   });
   it("keeps a clear but unrecognised named subject open for a second view",()=>{
     const spec=outline("生成一个清晨的山谷小镇，红砖钟楼和白色石桥",1).spec;
