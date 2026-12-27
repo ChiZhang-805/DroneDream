@@ -592,7 +592,7 @@ export function composition(words:string,seed:number,surprise=false) {
       ["drum",-2.4,-1.96,.26,1.36,.82,12.8,"#7ddff6",0,"water",5,1.2]
     ]);
   }
-  if(field||/花|blossom|flowers/i.test(words.replace(/樱花|桃花林|花瓶|花盆|cherry blossoms?/ig,""))){
+  if((field && dream)||/花|blossom|flowers/i.test(words.replace(/樱花|桃花林|花瓶|花盆|cherry blossoms?/ig,""))){
     const petals:Part[]=[["drum",0,0,0,.46,.46,6,"#557b51"],["orb",0,0,5.8,3,3,1.8,"#ffd962",0,"light"]];
     for(let i=0;i<10;i++) {
       const a=i*Math.PI/5;
@@ -630,6 +630,14 @@ export function composition(words:string,seed:number,surprise=false) {
       if(shape.contour)motifs[motifs.length-1].contour=shape.contour;
       descriptions.set(label,phrase);
     }
+  }
+  // In an ordinary pasture a flower is ground cover, not a six metre
+  // landmark. Leave room for explicitly requested props and real animals.
+  if(field && !motifs.length && !arid && !dream){
+    add(pick("草甸","Meadow"),[
+      ["orb",0,0,0,1.2,.84,.36,"#7e944b",0,"leaf"],
+      ["orb",.38,.13,0,.84,.59,.28,"#9caa62",28,"leaf"]
+    ]);
   }
   if(!motifs.length || motifs.every(m=>m.rare)) {
     const p:Part[]=[];
@@ -734,14 +742,14 @@ export function composition(words:string,seed:number,surprise=false) {
     !islands && !cloudSea && !dream;
   // Parse environmental modifiers separately from subjects. Keep unknown
   // nouns and explicitly named objects at the launch site.
-  const scenery=words.replace(/穿过|飞到|飞向|向前|阳光|日出|日落|夕阳|一种|(?:云雾)?缭绕|云雾|雾气|尽头|穿行|河畔|海岸线|海岸|海边|沙滩|海面|海洋|大海|太平洋|大西洋|印度洋|湖畔|下雨|飘雪|火星|月球|沿着|一条|两侧|两旁|深处|远处|附近|山脚|山麓|蜿蜒|斜坡|陡壁|密布|薄雾|宁静|幽静|安静|温暖|茂盛|稻田|田园|农田|农场|松树|松树林|针叶林|雨林|丛林|飞越|我想|想去|走进|飞往|开阔|广阔|无边|无垠|没有积雪|没有雪|无雪|[从沿条风光照云雾]/g,"");
+  const scenery=words.replace(/河边|河岸|小河|溪边|湖边|山林|林中|林间|旁边|穿过|飞到|飞向|向前|阳光|日出|日落|夕阳|一种|(?:云雾)?缭绕|云雾|雾气|尽头|穿行|河畔|海岸线|海岸|海边|沙滩|海面|海洋|大海|太平洋|大西洋|印度洋|湖畔|下雨|飘雪|火星|月球|沿着|一条|两侧|两旁|深处|远处|附近|山脚|山麓|蜿蜒|斜坡|陡壁|密布|薄雾|宁静|幽静|安静|温暖|茂盛|稻田|田园|农田|农场|松树|松树林|针叶林|雨林|丛林|飞越|我想|想去|走进|飞往|开阔|广阔|无边|无垠|没有积雪|没有雪|无雪|[从沿条风光照云雾]/g,"");
   const other=(herd.length?scenery.replace(/牧场|草地|牧草|[边旁有里和与的群在]/g,""):scenery).replace(/生成|世界|一片|一个|想要|我要|飞过|看一看|看看|阳光|日出|午后|灿烂|蓝天|白云|雪白|蓝色|春天|夏天|冬天|秋日|我要去|来|去|飞到|飞向|间|真实|蜿蜒|溪水|山间|树林|一座|高耸|巍峨|飞进|带我|探索|穿越|飞行|场景|清晨|朝阳|晚霞|日落|夕阳|黎明|黄昏|晨光|阳光|晴天|雨中|夏日|秋天|树林|森林|林海|松林|针叶|冷杉|云杉|白雪|雪原|冰雪|大雪|积雪|冰川|悬崖|峡谷|山脊|山峰|山谷|丘陵|山地|荒漠|沙漠|高原|戈壁|河流|溪流|草原|草甸|田野|麦田|红岩|砂岩|丹霞|绿色|原始|自然|连绵|起伏|覆盖|壮丽|茂密|陡峭|梦幻|雪|峰|山|沙丘|森林|冬季|[和在深的上中下与有天里大群、，。,\s]|[a-z-]+/gi,"");
-  const extra=words.toLowerCase().match(/[a-z]+/g)?.some(w=>!/^(?:quiet|peaceful|tranquil|deep|vast|winding|along|into|misty|foggy|glacial|dense|summer|rainy|hazy|rainforest|woodland|coast|coastal|ocean|shore|beach|sea|farmland|cropland|wheat|rice|paddy|coniferous|evergreen|snowfield|snowy|mars|martian|no|without|a|the|in|of|through|from|over|with|at|to|and|by|green|blue|red|rock|sunset|sunrise|golden|hour|autumn|summer|winter|wild|rain|morning|snow|snowy|capped|covered|free|pine|alpine|mountains?|ranges?|jagged|peaks?|glaciers?|valleys?|hills?|rolling|dunes?|ridges?|meadows?|fields?|forests?|trees?|river|canyons?|desert|landscape|world|fly|create|generate)$/.test(w));
+  const extra=words.toLowerCase().match(/[a-z]+/g)?.some(w=>!/^(?:quiet|peaceful|tranquil|deep|vast|winding|along|into|misty|foggy|glacial|dense|summer|rainy|hazy|rainforest|woodland|coast|coastal|ocean|shore|beach|sea|farmland|cropland|wheat|rice|paddy|coniferous|evergreen|snowfield|snowy|mars|martian|no|without|a|the|in|of|through|from|over|with|at|to|and|by|green|blue|red|rock|sunset|sunrise|golden|hour|autumn|summer|winter|wild|rain|morning|snow|snowy|capped|covered|free|pine|alpine|while|beside|pastures?|grasslands?|mountains?|ranges?|jagged|peaks?|glaciers?|valleys?|hills?|rolling|dunes?|ridges?|meadows?|fields?|forests?|trees?|river|canyons?|desert|landscape|world|fly|create|generate)$/.test(w));
   const wild=natural && !settled && !other && !extra && !motifs.some(m=>m.asset || m.solid || m.island || m.rare);
   const landform=natural && (relief || wild)?(shore?.14:farms?.075:gentle?.36:arid?.48:
     nature && !/山|峡谷|valley|mountain/i.test(words)?.24:.98):0;
   const label=wild?(shore?coast?pick("海岸","Coast"):pick("远海","Open sea"):
-    farms?pick("田野","Farmland"):dry?pick("赤岩荒野","Badlands"):snowfield?pick("冰川山谷","Glacial valley"):
+    farms?pick("田野","Farmland"):herd.length && gentle?pick("牧场","Pasture"):dry?pick("赤岩荒野","Badlands"):snowfield?pick("冰川山谷","Glacial valley"):
     forest?pick("林海","Woodlands"):gentle?pick("起伏丘陵","Rolling hills"):pick("群山","Highlands")):title;
   // These are relative frequencies of *neighbourhoods*, not a list of
   // allowed objects. A fantasy district can have both orchards and streets.

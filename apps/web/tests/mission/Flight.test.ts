@@ -133,6 +133,12 @@ describe("living scenery",()=>{
       mesh.geometry.dispose();
     }
   });
+  it("keeps the herd on the river banks without adding a giant flower to natural grassland",()=>{
+    const bank=outline("生成一片河边的草原，旁边的云杉林和白桦林里有两匹马在小跑，一头奶牛低头吃草",2646853559).spec as Atlas;
+    expect(bank.design.wilderness).toBe(true);
+    expect(bank.design.motifs.map(m=>m.name)).not.toContain("花冠");
+    expect(pasture(bank).map(a=>a.animal?.species)).toEqual(["horse","horse","cow"]);
+  });
   it("separates simultaneous animal actions and respects excluded lists",()=>{
     const scene=(s:string)=>outline(s,54).spec.design?.herd;
     expect(scene("3匹马在奔跑与一头奶牛在吃草的草原")).toEqual([

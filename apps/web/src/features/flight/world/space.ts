@@ -294,9 +294,12 @@ export function pasture(atlas:Atlas) {
       // Older recordings keep their original circular path and clock.
       const routes=atlas.design.roam && orbit?
         [trail(atlas.seed,index,-1,orbit),trail(atlas.seed,index,1,orbit)]:undefined;
-      for(let k=0;k<150;k++){
-        const sign=(k+index)%2?1:-1,scale=k<2?13.6:9+Math.floor(k/12)*1.75;
-        const angle=k<2?.53:k<84?((k%12)-5.5)*.21:k*2.4;
+      // Expand behind the launch corridor as well when a bank divides
+      // the meadow. Keep the full swept circle inside the sampled tile.
+      for(let k=0;k<(atlas.design.roam?550:150);k++){
+        const sign=(k+index)%2?1:-1;
+        const scale=k>=150?7+33*Math.sqrt((k-150)/400):k<2?13.6:9+Math.floor(k/12)*1.75;
+        const angle=k>=150?k*2.399963:k<2?.53:k<84?((k%12)-5.5)*.21:k*2.4;
         const x=sign*Math.sin(angle)*scale,y=Math.cos(angle)*scale;
         if(!available(x,y,radius+orbit))continue;
         const path:Point[]=[];

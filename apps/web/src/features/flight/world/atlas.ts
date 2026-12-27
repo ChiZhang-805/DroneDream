@@ -826,6 +826,10 @@ function create(a:Atlas,i:number,j:number):Tile {
         // Leave a small clearing for a requested herd. Do not flatten
         // the terrain, reroute water or manufacture a path through rock.
         if(a.design.herd && Math.hypot(Math.abs(ex)-6.9,ny-11.7)<12.2)continue;
+        // Keep a second grazing patch on each bank when a herd needs to
+        // share a wooded riverside. Leave the water and terrain untouched.
+        if(a.design.roam && a.design.water && (a.design.herd?.length??0)>1 &&
+           Math.hypot(Math.abs(ex)-18,ny-17)<9.6)continue;
         const z=sampleGrid(ground.height,p,q);
         const roots=a.design.ecotone?growth(a.design,ground,p,q,ex,ny):undefined;
         const g=roots?.suitability??sampleGrid(ground.canopy,p,q);
