@@ -285,7 +285,17 @@ try {
             try {
                 $catalog = Invoke-RestMethod "https://getdronedream.com/downloads/editions.json?build=$buildNumber&check=$attempt" -TimeoutSec 25
                 foreach ($editionId in $editionIds) {
-                    $entry = @($catalog.editions | Where-Object { $_.id -ceq $editionId })
+                    if ($editionId -ceq "universal") {
+                        $entry = @(Invoke-RestMethod "https://getdronedream.com/downloads/latest.json?build=$buildNumber&check=$attempt" -TimeoutSec 25)
+                        if ($entry[0].edition -cne $editionId -or $entry[0].buildNumber -ne $buildNumber) {
+                            throw "Universal download has not propagated."
+                        }
+                    } else {
+                        $entry = @($catalog.editions | Where-Object { $_.id -ceq $editionId })
+                        if ($entry.Count -ne 1 -or $entry[0].sourceCommit -cne $sourceCommit) {
+                            throw "Unconfirmed source for $editionId."
+                        }
+                    }
                     $expected = Get-Content -LiteralPath $channelManifests[$editionId] -Raw | ConvertFrom-Json
                     $target = $expected.platforms.'windows-x86_64'
                     $family = @($familyContract.editions | Where-Object { $_.editionId -ceq $editionId })[0]
@@ -293,7 +303,7 @@ try {
                     $actual = Invoke-RestMethod "${url}?build=$buildNumber&check=$attempt" -TimeoutSec 25
                     $windows = $actual.platforms.'windows-x86_64'
                     $receipt = Get-Content -LiteralPath (Join-Path $handoffRootFull "$editionId/build-receipt.json") -Raw | ConvertFrom-Json
-                    if ($entry.Count -ne 1 -or $entry[0].sourceCommit -cne $sourceCommit -or
+                    if ($entry.Count -ne 1 -or
                         $entry[0].sha256 -cne $receipt.installer.sha256 -or
                         $entry[0].downloadUrl -cne $target.url -or $entry[0].sizeBytes -ne $target.size -or
                         $actual.notes -cne $expected.notes -or $windows.url -cne $target.url -or

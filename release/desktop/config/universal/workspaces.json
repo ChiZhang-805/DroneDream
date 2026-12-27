@@ -115,7 +115,7 @@
     },
     {
       "path": "apps/web/src/styles.css",
-      "sha256": "c767b213b42e00ed90d2490300debbec0a93e2c4482b9537de3b9fc1de61a730",
+      "sha256": "0425408c1b18a8be390176207bbdced87f305335a5a54e4225235384c4d9cff7",
       "donorEdition": "lab",
       "donorBlob": "96deedb311f92dc2b7a058f9a61324509f9dd702",
       "integration": "semantic-universal-workspaces-and-canonical-navigation-theme"

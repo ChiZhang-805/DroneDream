@@ -39,7 +39,7 @@
     "sourceFiles": [
       {
         "path": "apps/web/src/AppShell.tsx",
-        "sha256": "1eb9cdd721d1f33322fd2d25585d2ea8596397e9316a41545dc9d2279da0a5fa"
+        "sha256": "35a6c43616fe8e8be276e5af53f7a14878db056903cea2e123af908e72a0f1c5"
       },
       {
         "path": "apps/web/src/components/EditionSettings.tsx",
@@ -59,7 +59,7 @@
       },
       {
         "path": "apps/web/src/styles.css",
-        "sha256": "c767b213b42e00ed90d2490300debbec0a93e2c4482b9537de3b9fc1de61a730"
+        "sha256": "0425408c1b18a8be390176207bbdced87f305335a5a54e4225235384c4d9cff7"
       },
       {
         "path": "apps/web/src/theme/ThemeProvider.tsx",
@@ -112,7 +112,7 @@
   "integratedWorkspaceUiContract": {
     "contractId": "dronedream-universal-integrated-workspaces/v2",
     "manifest": "release/desktop/config/universal/workspaces.json",
-    "sha256": "47d3593cb11000a1d003ff4c6723987b4670bdf65f23296a9f84e52280b98c87",
+    "sha256": "917f74e09cdacda3a3d4d232393ff80013ef19880034b1ba0f06a717dd454abc",
     "sourceFileCount": 12,
     "workspaceModes": [
       "sim",
@@ -168,7 +168,7 @@
       "sourceFiles": [
         {
           "path": "apps/web/src/pages/AutonomyPlatform.tsx",
-          "sha256": "80a3b746703978f5a2f8b41b9f770620fb4f53aadc17b2a0cceed30f6b42e57d"
+          "sha256": "243b888d672a11193580864bc05cb59644658e2337cc599080686d717146c348"
         },
         {
           "path": "apps/web/src/features/autonomy/agentCore.ts",

@@ -1,4 +1,4 @@
-﻿[CmdletBinding(DefaultParameterSetName = "Contract")]
+[CmdletBinding(DefaultParameterSetName = "Contract")]
 param(
     [Parameter(Mandatory = $true, ParameterSetName = "Release")]
     [string]$InstallerPath,
@@ -31,7 +31,7 @@ if ($PSCmdlet.ParameterSetName -eq "Release") {
     if ($env:GITHUB_ACTIONS -ceq "true" -and
         $env:GITHUB_REPOSITORY -ceq "ChiZhang-805/DroneDream" -and
         $env:GITHUB_REF -ceq "refs/heads/main" -and
-        $env:HANDOFF_TAG -ceq "five-edition-v1.0.0-build-2455" -and
+        $env:HANDOFF_TAG -ceq "five-edition-v1.0.0-build-2456" -and
         $env:REVIEWED_HANDOFF) {
         $review = $env:REVIEWED_HANDOFF | ConvertFrom-Json -AsHashtable
         if ($review.commit -cne $env:GITHUB_SHA -or $review.commit -cnotmatch '^[a-f0-9]{40}$' -or
@@ -41,7 +41,7 @@ if ($PSCmdlet.ParameterSetName -eq "Release") {
             (Get-AuthenticodeSignature -LiteralPath $installer).Status -ne "NotSigned") {
             throw "Installer is not the reviewed updater-only candidate."
         }
-        Write-Warning "Reviewed build 2455 has no Windows publisher signature."
+        Write-Warning "Reviewed build 2456 has no Windows publisher signature."
     } else {
         $publisher = Get-VerifiedPublisher $installer
     }

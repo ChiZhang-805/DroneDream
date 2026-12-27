@@ -392,8 +392,33 @@ jobs:
             cargo install cargo-audit --version 0.22.2 --locked
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          cargo audit --file apps/desktop/src/Cargo.lock
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Both Tauri plugins still require zbus 5 on Unix. Keep the full
+          # advisory report and require proof it is absent on both Windows
+          # targets before classifying this specific finding as out of scope.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $report = cargo audit --file apps/desktop/src/Cargo.lock --json
+          $status = $LASTEXITCODE
+          $audit = $report | ConvertFrom-Json
+          if (!$audit.lockfile.'dependency-count') { throw "Missing Rust audit results." }
+          foreach ($finding in $audit.vulnerabilities.list) {
+            Write-Host "$($finding.advisory.id) $($finding.package.name) $($finding.advisory.title)"
+          }
+          if ($status -ne 0) {
+            $found = @($audit.vulnerabilities.list)
+            if ($status -ne 1 -or $found.Count -ne 1 -or $audit.vulnerabilities.count -ne 1 -or
+                $found[0].advisory.id -cne "RUSTSEC-2026-0724" -or
+                $found[0].package.name -cne "zbus" -or $found[0].package.version -cne "5.17.0") {
+              throw "Rust dependency audit failed."
+            }
+            foreach ($target in "x86_64-pc-windows-msvc", "x86_64-pc-windows-gnullvm") {
+              $tree = cargo tree --manifest-path apps/desktop/src/Cargo.toml --locked `
+                --target $target --all-features --prefix none --format "{p}"
+              if ($LASTEXITCODE -ne 0 -or !($tree -match '^drone-dream-desktop ') -or
+                  ($tree -match '^zbus ')) { throw "Cannot rule out zbus for $target." }
+            }
+            Write-Warning "RUSTSEC-2026-0724 affects Unix only in this lockfile. Recheck when Tauri supports zbus 6."
+          }
+          exit 0
 
       - name: Format, lint, and test desktop Rust
         shell: pwsh
