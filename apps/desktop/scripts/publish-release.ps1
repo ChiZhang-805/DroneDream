@@ -44,7 +44,7 @@ function Get-ReleaseOrNull {
     $previousErrorActionPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = "SilentlyContinue"
-        $output = (& gh release view $Tag --repo $Repository --json tagName,targetCommitish,assets,isDraft,isPrerelease 2>$null | Out-String).Trim()
+        $output = (& gh release view $Tag --repo $Repository --json tagName,targetCommitish,assets,isDraft,isPrerelease,body 2>$null | Out-String).Trim()
         $releaseViewExitCode = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $previousErrorActionPreference
@@ -164,6 +164,7 @@ try {
     }
 
     $expectedAssetNames = @($releaseAssets | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object)
+    $policyLink = "[Code signing policy](https://github.com/$Repository/blob/$sourceCommit/SECURITY.md#code-signing-policy)"
     $release = Get-ReleaseOrNull -Tag $releaseTag
     if ($null -eq $release) {
         if ($PSCmdlet.ShouldProcess("$Repository release $releaseTag", "create and upload 20 signed assets")) {
@@ -172,7 +173,7 @@ try {
                 "--repo", $Repository,
                 "--target", $sourceCommit,
                 "--title", "DroneDream five-edition $version (build $buildNumber)",
-                "--notes", "Five synchronized Windows x64 editions from source $sourceCommit. This immutable release is the download and in-app update source.",
+                "--notes", "Five synchronized Windows x64 editions from source $sourceCommit. This immutable release is the download and in-app update source.`n`n$policyLink",
                 "--prerelease",
                 "--latest=false"
             ) + @($releaseAssets)
@@ -204,9 +205,16 @@ try {
     }
     if ([bool]$release.isDraft) {
         if ($PSCmdlet.ShouldProcess("$Repository release $releaseTag", "publish the verified signed draft")) {
+            $draftNotes = [string]$release.body
+            if ([string]::IsNullOrWhiteSpace($draftNotes)) {
+                $draftNotes = $policyLink
+            } elseif (-not $draftNotes.Contains($policyLink)) {
+                $draftNotes += "`n`n$policyLink"
+            }
             Invoke-GitHubCli -Arguments @(
                 "release", "edit", $releaseTag,
                 "--repo", $Repository,
+                "--notes=$draftNotes",
                 "--draft=false",
                 "--prerelease",
                 "--latest=false"
@@ -223,7 +231,7 @@ try {
         $channel = [string]$family.updaterChannelTag
         $manifestPath = [string]$channelManifests[$editionId]
         $manifestName = [IO.Path]::GetFileName($manifestPath)
-        $notes = "Authenticated updater metadata for $editionId build $buildNumber.`nbuild-number: $buildNumber`nsource-commit: $sourceCommit"
+        $notes = "Authenticated updater metadata for $editionId build $buildNumber.`nbuild-number: $buildNumber`nsource-commit: $sourceCommit`n`n$policyLink"
         $channelRelease = Get-ReleaseOrNull -Tag $channel
         if ($PublishOnly -and $PSCmdlet.ShouldProcess("$Repository release $channel", "publish $manifestName only")) {
             if ($null -eq $channelRelease) {

@@ -3338,6 +3338,7 @@ html[lang="zh-CN"] .site-hero h1 {
 
 .site-legal-document {
   width: min(920px, 100%);
+  overflow-wrap: anywhere;
   margin: 0 auto;
   color: rgba(235, 238, 250, .78);
   font-size: clamp(.95rem, 1.05vw, 1.08rem);
@@ -3383,6 +3384,7 @@ html[lang="zh-CN"] .site-hero h1 {
 .site-legal-document code { color: #f4c6ec; }
 .site-legal-document-links {
   display: flex;
+  flex-wrap: wrap;
   gap: .75rem;
   margin-top: 3.5rem;
   padding-top: 1.25rem;
@@ -3414,7 +3416,7 @@ html[lang="zh-CN"] .site-hero h1 {
 .site-footer p, .site-footer span { margin: 0; font-size: .68rem; }
 .site-footer a { display: inline-flex; align-items: center; gap: .45rem; color: #bfc8ff; font-size: .7rem; text-decoration: none; }
 .site-footer a svg { width: 20px; height: 20px; fill: currentColor; }
-.site-footer-policy-links { display: flex; align-items: center; gap: 1rem; }
+.site-footer-policy-links { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
 .site-footer-policy-links a { white-space: nowrap; }
 
 .dd-site a:focus-visible,
@@ -5002,8 +5004,26 @@ body:has(.dd-site[data-page="classic"]) {
 }
 
 .site-products-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .35rem 1rem;
   min-width: 0;
 }
+
+.site-signing-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 28px;
+  color: #494771;
+  font-size: .875rem;
+  font-weight: 500;
+  text-underline-offset: .2em;
+}
+.site-signing-link:hover { text-decoration: underline; }
+.site-classic-home .site-signing-link { margin-top: .7rem; color: #c2d4ff; }
 
 .site-products-intro h1 {
   margin: 0;

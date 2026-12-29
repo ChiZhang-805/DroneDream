@@ -129,6 +129,7 @@ export default defineConfig(({ mode, isPreview }) => {
           classic: `${projectRoot}classic/index.html`,
           privacy: `${projectRoot}privacy/index.html`,
           terms: `${projectRoot}terms/index.html`,
+          signing: `${projectRoot}code-signing/index.html`,
           organization: `${projectRoot}organization/index.html`,
           oauthConsent: `${projectRoot}oauth/consent/index.html`,
         },

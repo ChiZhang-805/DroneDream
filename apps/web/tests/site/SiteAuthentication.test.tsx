@@ -341,7 +341,8 @@ describe("public website account authentication", () => {
     expect(within(dialog).getByText(/These Terms of Service govern/)).toBeVisible();
 
     fireEvent.click(within(dialog).getByRole("tab", { name: "Code signing" }));
-    expect(within(dialog).getByText(/Status: Foundation eligibility approved/)).toBeVisible();
+    expect(within(dialog).getByText("Check the exact build you downloaded.")).toBeVisible();
+    expect(within(dialog).getByText("Unknown publisher")).toBeVisible();
     expect(within(dialog).queryByText("Effective date: October 20, 2026")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Privacy policy" })).toHaveAttribute(
       "href",

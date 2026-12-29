@@ -4,8 +4,6 @@ import remarkGfm from "remark-gfm";
 
 import policies from "../../../../SECURITY.md?raw";
 
-export type LegalDocument = "privacy" | "terms";
-
 const sections = policies.replace(/\r\n/g, "\n").split(/(?=^# )/mu);
 
 function section(title: string) {
@@ -32,6 +30,18 @@ const legalDocuments = {
   },
 };
 
+export type LegalDocument = keyof typeof legalDocuments;
+
+export function LegalLinks({ current }: { current?: LegalDocument }) {
+  return (
+    <nav className={current ? "site-legal-document-links" : "site-footer-policy-links"} aria-label="Legal documents">
+      <a aria-current={current === "privacy" ? "page" : undefined} href="/privacy/">Privacy Policy</a>
+      <a aria-current={current === "terms" ? "page" : undefined} href="/terms/">Terms of Service</a>
+      <a aria-current={current === "code-signing" ? "page" : undefined} href="/code-signing/">Code signing policy</a>
+    </nav>
+  );
+}
+
 function LegalLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
   const href = props.href?.startsWith("#")
     ? "https://github.com/ChiZhang-805/DroneDream/blob/main/SECURITY.md" + props.href
@@ -56,26 +66,17 @@ export function LegalPage({ document }: { document: LegalDocument }) {
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: LegalLink }}>
           {selected.source}
         </ReactMarkdown>
-        <nav className="site-legal-document-links" aria-label="Legal documents">
-          <a aria-current={document === "privacy" ? "page" : undefined} href="/privacy/">
-            Privacy Policy
-          </a>
-          <a aria-current={document === "terms" ? "page" : undefined} href="/terms/">
-            Terms of Service
-          </a>
-        </nav>
+        <LegalLinks current={document} />
       </article>
     </div>
   );
 }
 
-type PolicySection = keyof typeof legalDocuments;
-
 interface PolicyDialogProps {
   onClose: () => void;
 }
 
-const policySections = (Object.keys(legalDocuments) as PolicySection[]).map((id) => ({
+const policySections = (Object.keys(legalDocuments) as LegalDocument[]).map((id) => ({
   id,
   ...legalDocuments[id],
 }));
@@ -85,7 +86,7 @@ function policyBody(source: string): string {
 }
 
 export function PolicyDialog({ onClose }: PolicyDialogProps) {
-  const [activeSection, setActiveSection] = useState<PolicySection>("privacy");
+  const [activeSection, setActiveSection] = useState<LegalDocument>("privacy");
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const selectedPolicy = policySections.find((section) => section.id === activeSection)
     ?? policySections[0];

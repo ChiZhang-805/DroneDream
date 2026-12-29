@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { Check, Download } from "lucide-react";
+import { Check, Download, Shield } from "lucide-react";
 
 import universalLockup from "../../../../shared/brand/icons/universal-lockup.png";
 import {
@@ -174,6 +174,9 @@ export function ProductPage({
       <div className="site-products-shell">
         <header className="site-products-intro">
           <h1 id="site-products-title">Hey! Get Your Flight Agent.</h1>
+          <a className="site-signing-link" href="/code-signing/">
+            <Shield size={16} aria-hidden="true" /> Code signing policy
+          </a>
         </header>
 
         <ProductFlightline />

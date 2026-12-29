@@ -58,6 +58,7 @@ describe("DroneDream public website", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
     expect(container.querySelector(".site-account-avatar")).toBeVisible();
     expect(container.querySelector(".site-footer")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Code signing policy" })).toHaveAttribute("href", "/code-signing/");
     expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
       "href",
       "/privacy/",
@@ -104,6 +105,22 @@ describe("DroneDream public website", () => {
     expect(screen.getByRole("heading", { name: "3. Responsible use" })).toBeVisible();
   });
 
+  it("shows download checks and signing scope without requiring an account", () => {
+    window.history.replaceState(null, "", "/code-signing/");
+    renderSite();
+    expect(document.title).toBe("DroneDream Code Signing Policy");
+    expect(screen.getByRole("heading", { name: "Code signing policy" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "How to check a download" })).toBeVisible();
+    expect(screen.getByText("Unknown publisher")).toBeVisible();
+    expect(screen.getByRole("link", { name: "build 2457" })).toHaveAttribute(
+      "href", "https://github.com/ChiZhang-805/DroneDream/releases/tag/five-edition-v1.0.0-build-2457",
+    );
+    expect(screen.getByRole("link", { name: "SignPath Foundation" })).toHaveAttribute("href", "https://signpath.org/");
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute(
+      "href", "https://github.com/ChiZhang-805/DroneDream/blob/main/SECURITY.md#dronedream-privacy-policy",
+    );
+  });
+
   it("selects a mission card without tilting or navigating away", () => {
     renderSite();
 
@@ -124,6 +141,7 @@ describe("DroneDream public website", () => {
     expect(screen.getByRole("link", { name: "Manual" })).toHaveAttribute("href", "/classic/manual/");
     expect(screen.getByRole("link", { name: "Community" })).toHaveAttribute("href", "/classic/community/");
     expect(screen.getByRole("link", { name: "CLI Manual" })).toHaveAttribute("href", "/classic/cli/");
+    expect(screen.getByRole("link", { name: "Code signing policy" })).toHaveAttribute("href", "/code-signing/");
     classicHome.unmount();
 
     window.history.replaceState(null, "", "/classic/product/");
@@ -248,6 +266,7 @@ describe("DroneDream public website", () => {
 
     expect(screen.getByRole("heading", { name: "Hey! Get Your Flight Agent." })).toBeVisible();
     expect(container.querySelectorAll(".site-products-card")).toHaveLength(5);
+    expect(screen.getByRole("link", { name: "Code signing policy" })).toHaveAttribute("href", "/code-signing/");
     expect(screen.getByAltText("DroneDream Universal")).toBeVisible();
     expect(screen.getByAltText("DroneDream SIM")).toBeVisible();
     expect(screen.getByAltText("DroneDream LAB")).toBeVisible();

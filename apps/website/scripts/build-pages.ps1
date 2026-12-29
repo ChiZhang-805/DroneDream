@@ -297,13 +297,11 @@ foreach ($locale in @("en", "zh-CN")) {
         }
     }
 }
-$privacyHtml = Join-Path $outputDirectory "privacy\index.html"
-if (-not (Test-Path -LiteralPath $privacyHtml -PathType Leaf)) {
-    throw "The site build completed without producing the public privacy route."
-}
-$termsHtml = Join-Path $outputDirectory "terms\index.html"
-if (-not (Test-Path -LiteralPath $termsHtml -PathType Leaf)) {
-    throw "The site build completed without producing the public terms route."
+foreach ($policyRoute in @("privacy", "terms", "code-signing")) {
+    $policyHtml = Join-Path $outputDirectory "$policyRoute\index.html"
+    if (-not (Test-Path -LiteralPath $policyHtml -PathType Leaf)) {
+        throw "The site build completed without producing the public $policyRoute route."
+    }
 }
 
 # Publish parallel entry points for the classic browsing experience. The React
@@ -332,6 +330,7 @@ foreach ($marker in @(
     $sha256,
     $publishedAt,
     "SECURITY.md#code-signing-policy",
+    "/code-signing/",
     "SECURITY.md#dronedream-privacy-policy",
     "SECURITY.md#dronedream-terms-of-service",
     "Google user data",

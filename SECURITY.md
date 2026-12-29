@@ -66,15 +66,35 @@ advisory.
 
 # Code signing policy
 
-**Status: Foundation eligibility approved; production signing setup pending.**
-SignPath confirmed eligibility by email on 2026-10-29 and created the
-DroneDream [OSS] organization. The maintainer has activated their account.
-The production certificate and a successful production signing run are not yet
-confirmed. Current build 2181 has Tauri updater signatures, not SignPath
-Authenticode publisher signatures.
+**Check the exact build you downloaded.** The
+[release notes](https://github.com/ChiZhang-805/DroneDream/releases)
+identify the files for each build. A Tauri signature authenticates the update
+to DroneDream. A SHA-256 checksum lets you compare the file with the published
+digest. Neither establishes the publisher in Windows.
 
-For releases signed through the completed production setup, the acknowledgment will read:
+The five Windows installers in [build 2457](https://github.com/ChiZhang-805/DroneDream/releases/tag/five-edition-v1.0.0-build-2457)
+ship with Tauri update signatures and SHA-256 checksums. They have no Windows
+publisher signature. Windows may show **Unknown publisher**. A completed test
+signing does not authorize production signing.
+
+For Windows releases signed through the SignPath Foundation program, the
+following acknowledgment applies:
+
 “Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).”
+
+## How to check a download
+
+1. Match the edition, build and installer filename to its GitHub release.
+2. Run `Get-FileHash -Algorithm SHA256 -LiteralPath '.\installer.exe'` in
+   PowerShell with your actual file path. Compare the result with the
+   checksum for that exact installer.
+3. For a release advertised as signed by SignPath Foundation, open
+   **Properties → Digital Signatures → Details** on the installer. Verify
+   that Windows reports a valid signature from **SignPath Foundation**.
+   Check the installed application the same way.
+
+If a checksum differs or an advertised signature is missing, invalid or from
+an unexpected publisher, stop and [report the issue](#reporting-a-vulnerability).
 
 ## Scope
 
@@ -92,29 +112,28 @@ never be described as a Windows publisher signature.
 ## Team roles
 
 - **Authors and committers:** [Chi Zhang (@ChiZhang-805)](https://github.com/ChiZhang-805).
-- **Reviewers:** Chi Zhang reviews contributions from people who do not have
-  direct commit access. Security-sensitive build, installer, updater, and
-  signing changes are reviewed through pull requests before they reach the
-  release branch.
-- **Approver:** Chi Zhang is the release-signing approver. Every production
-  signing request requires an explicit manual approval in SignPath; a tag or
-  successful build alone is not approval to publish.
+- **Reviewers:** Chi Zhang reviews contributions from people without direct
+  commit access and reviews security-sensitive changes to the build,
+  installer, updater and signing configuration before release.
+- **Approver:** Chi Zhang must manually approve every production signing
+  request in SignPath. A tag or successful build alone cannot authorize signing.
 
+Team members must use multi-factor authentication on GitHub and SignPath.
 The project is currently maintained by one person. If another person receives
 write or signing authority, this section and the repository CODEOWNERS file
 must be updated before that authority is used.
 
-## Release process
+## Production signing process
 
 1. The release version is explicitly approved by the project owner and is
    synchronized across the Tauri, Cargo, npm, UI, updater, and website
    metadata. Ordinary changes do not silently increment the version.
-2. A release is built on a GitHub-hosted Windows runner from a tagged commit.
+2. GitHub Actions builds all five editions from the same public source commit.
    JavaScript and Rust dependencies are installed from committed lockfiles.
 3. Tests, linting, type checking, Rust formatting and Clippy, installer
    localization checks, Runtime planner checks, and the release-source policy
    audit must pass before signing.
-4. The unpacked DroneDream application executable is uploaded as a GitHub
+4. For each edition, the unpacked DroneDream executable is uploaded as a GitHub
    Actions artifact and submitted to SignPath with verified GitHub origin
    metadata. After manual approval, the signed executable is used to create
    the NSIS installer.
@@ -128,13 +147,13 @@ must be updated before that authority is used.
 7. GitHub publishes an immutable versioned release. The public website may be
    updated only with the identical installer bytes, checksum, and version.
 
-Unsigned artifacts from pull requests and ordinary workflow runs are retained
-only as short-lived test artifacts. They are not public releases and must not
-be presented as trusted-publisher installers.
+Test-signed artifacts are for integration checks only. They must never be
+distributed as production releases. A failed production verification blocks
+publication and keeps the existing update channels in place.
 
 ## Signing-key protection
 
-If accepted, the Authenticode private key will be generated and retained by SignPath in managed
+For Foundation signing, SignPath manages the Authenticode private key in
 hardware security infrastructure. It is not exported to this repository or to
 GitHub Actions. The separate Tauri updater private key is stored only as an
 encrypted GitHub Actions secret and in an access-controlled maintainer backup;
@@ -143,10 +162,11 @@ installer.
 
 ## Artifact restrictions
 
-Signed executable metadata must identify the product as `DroneDream`, and all
-product/file versions in one release must match the approved release version.
-The signing configuration must reject unexpected executable names or product
-metadata. Third-party binaries must not be re-signed as DroneDream binaries.
+Each application and installer must match the expected DroneDream edition,
+filename and product metadata in the [edition configurations](https://github.com/ChiZhang-805/DroneDream/blob/main/release/desktop/config/updates/families.json).
+Product and file versions must match the approved release version across
+all five editions. The signing configuration must reject unexpected metadata.
+Third-party binaries must not be re-signed as DroneDream binaries.
 
 The release workflow and all scripts that determine signed contents are owned
 by `@ChiZhang-805` through `.github/CODEOWNERS`. Changes to this policy, the

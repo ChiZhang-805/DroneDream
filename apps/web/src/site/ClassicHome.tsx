@@ -46,6 +46,7 @@ export function ClassicHome({ release, cliHref = "/cli/" }: ClassicHomeProps) {
               CLI Manual
             </a>
           </div>
+          <a className="site-signing-link" href="/code-signing/">Code signing policy</a>
         </div>
       </div>
     </section>

@@ -33,7 +33,7 @@ import { CommunityPage } from "./CommunityPage";
 import { ClassicHome } from "./ClassicHome";
 import { CliPage } from "./CliPage";
 import { HomeExperience } from "./HomeExperience";
-import { LegalPage, PolicyDialog } from "./LegalPage";
+import { LegalLinks, LegalPage, PolicyDialog, type LegalDocument } from "./LegalPage";
 import { ManualPage } from "./ManualPage";
 import { OAuthConsentPage } from "./OAuthConsent";
 import { DesktopProviderHandoffPage } from "./HandoffPage";
@@ -63,6 +63,24 @@ import {
   isWebsiteRelease,
   type WebsiteRelease,
 } from "./release";
+
+const legalPages = [
+  {
+    id: "privacy",
+    title: "DroneDream Privacy Policy",
+    description: "How DroneDream accesses, uses, stores, and shares account and service information.",
+  },
+  {
+    id: "terms",
+    title: "DroneDream Terms of Service",
+    description: "Terms governing use of the DroneDream website, accounts, cloud features, and official applications.",
+  },
+  {
+    id: "code-signing",
+    title: "DroneDream Code Signing Policy",
+    description: "How DroneDream signs Windows releases and how to check your installer.",
+  },
+] satisfies { id: LegalDocument; title: string; description: string }[];
 
 type AuthMode =
   | "sign-in"
@@ -619,6 +637,7 @@ export function SiteApp() {
   const path = window.location.pathname.replace(/\/+$/u, "") || "/";
   const classicMode = path === "/classic" || path.startsWith("/classic/");
   const routePath = classicMode ? path.slice("/classic".length) || "/" : path;
+  const legal = legalPages.find(({ id }) => routePath === "/" + id);
   const sitePage = routePath === "/manual"
     ? "manual"
     : routePath === "/product"
@@ -633,13 +652,9 @@ export function SiteApp() {
           ? "cli"
           : classicMode && routePath === "/"
             ? "classic"
-        : routePath === "/privacy"
-          ? "privacy"
-          : routePath === "/terms"
-            ? "terms"
-         : routePath === "/oauth/consent"
-           ? "oauth-consent"
-         : "home";
+          : routePath === "/oauth/consent"
+            ? "oauth-consent"
+            : legal?.id ?? "home";
   const oauthAuthorizationId = sitePage === "oauth-consent"
     ? authorizationIdFromLocation()
     : null;
@@ -696,27 +711,17 @@ export function SiteApp() {
     return () => { active = false; };
   }, [accountId]);
 
-  const pageMetadata = sitePage === "privacy"
+  const pageMetadata = legal ?? (sitePage === "cli"
     ? {
-        title: "DroneDream Privacy Policy",
-        description: "How DroneDream accesses, uses, stores, and shares account and service information.",
+        title: "DroneDream CLI",
+        description: "Commands for planning, flying, observing, and archiving DroneDream missions from one terminal.",
       }
-    : sitePage === "terms"
+    : sitePage === "classic"
       ? {
-          title: "DroneDream Terms of Service",
-          description: "Terms governing use of the DroneDream website, accounts, cloud features, and official applications.",
+          title: "DroneDream Classic",
+          description: "The one-screen Three.js DroneDream flight experience.",
         }
-      : sitePage === "cli"
-        ? {
-            title: "DroneDream CLI",
-            description: "Commands for planning, flying, observing, and archiving DroneDream missions from one terminal.",
-          }
-        : sitePage === "classic"
-          ? {
-              title: "DroneDream Classic",
-              description: "The one-screen Three.js DroneDream flight experience.",
-            }
-      : { title: copy.metaTitle, description: copy.metaDescription };
+      : { title: copy.metaTitle, description: copy.metaDescription });
 
   useEffect(() => {
     document.title = directProviderReturn || desktopProviderHandoff ? "" : pageMetadata.title;
@@ -1480,10 +1485,8 @@ export function SiteApp() {
             onRequireAccount={() => openAccount("sign-in")}
             routePrefix={routePrefix}
           />
-        ) : sitePage === "privacy" ? (
-          <LegalPage document="privacy" />
-        ) : sitePage === "terms" ? (
-          <LegalPage document="terms" />
+        ) : legal ? (
+          <LegalPage document={legal.id} />
         ) : desktopProviderHandoff ? (
           <DesktopProviderHandoffPage locale={locale} />
         ) : sitePage === "oauth-consent" && (
@@ -1518,17 +1521,14 @@ export function SiteApp() {
         )}
       </main>
 
-      {sitePage === "home" || sitePage === "privacy" || sitePage === "terms" ? (
+      {sitePage === "home" || legal ? (
         <footer className="site-footer">
           <div className="site-shell">
             <a className="site-footer-brand" href="/" aria-label="DroneDream home">
               <BrandLockup />
             </a>
             <p>{copy.footerLine}</p>
-            <nav className="site-footer-policy-links" aria-label="Legal documents">
-              <a href="/privacy/">Privacy Policy</a>
-              <a href="/terms/">Terms of Service</a>
-            </nav>
+            <LegalLinks />
           </div>
         </footer>
       ) : null}
